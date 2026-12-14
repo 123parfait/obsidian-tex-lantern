@@ -42,6 +42,8 @@ eq("leads to a formula", ["因此可得", "电磁转矩公式为：", "we get", 
   eq("by name: dq voltage equations", (tex("dq电压方程") ?? "").includes("\\omega_e L_q i_q"), true);
   // running text: short or everyday names do not trigger a guess at $
   eq("in text: 2-character names are not guessed from", formulasNamedIn("这里的动能 ").length, 0);
+  eq("in text: short names count where the words make them a name (0.4.4)", ["动能 ", "由动能可得", "动能公式为：", "根据功率", "功率为"].map(t => formulasNamedIn(t)[0]?.name ?? null), ["动能", "动能", "动能", "功率", "功率"]);
+  eq("in text: … and not in ordinary sentences", ["我们的功率很大", "这里的动能 "].map(t => formulasNamedIn(t).length), [0, 0]);
   eq("in text: everyday English words are not guessed from", [formulasNamedIn("pay attention to ").length, formulasNamedIn("a slip of paper ").length], [0, 0]);
   eq("in text: full names still are", [formulasNamedIn("由帕克变换可得 ")[0]?.name, formulasNamedIn("by maxwell's equations ")[0]?.name], ["帕克变换", "maxwell's equations"]);
   // every formula in the list has balanced braces and environments

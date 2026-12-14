@@ -21,6 +21,11 @@ export interface AskOptions {
   model: string;
   prompt: string;
   timeoutMs: number;
+  /** When the whole request must be over (epoch ms): waiting for another request and any second try included. */
+  deadline?: number;
+  /** The Check button: also find out which model the program really uses (onModel), where it can tell. */
+  check?: boolean;
+  onModel?: (model: string) => void;
   /** Called with the tokens the program reported for each request it sent (null = none reported). */
   onUsage?: (u: TokenUsage | null) => void;
   /** Called when the provider sends the request again after a failed first try (e.g. a plain start instead of the fast one). */
@@ -56,12 +61,15 @@ export interface AiProvider {
   inspect(configured: string): Promise<ToolState>;
   /** The command a visible terminal runs for install / sign in / update. */
   command(action: "install" | "login" | "update", exe: string | null): string;
-  /** One request → the reply text. Throw Error("NOT_SIGNED_IN") when sign-in is the problem, Error("busy") if busy. */
+  /**
+   * One request → the reply text. Throw Error("NOT_SIGNED_IN") when sign-in is the problem, Error("MODEL_UNAVAILABLE")
+   * when the account cannot use the model, Error("timeout") when time ran out, Error("busy") if busy.
+   */
   ask(o: AskOptions): Promise<string>;
   /** Close anything kept open (warm processes). */
   stop(): void;
   /** Start a process ahead of the first request, if this backend keeps one open (sends nothing, no quota). */
   warmUp?(command: string, model: string): void;
-  /** Stop a kept-open process that has been idle for a long time. */
-  sweep?(): void;
+  /** Stop a kept-open process that has been idle for a long time. True while one is still open. */
+  sweep?(): boolean;
 }

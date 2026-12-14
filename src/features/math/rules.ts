@@ -27,6 +27,8 @@ function typoCommand(word: string, from: number, pos: number, backslash: boolean
 function oneWord(content: string): boolean {
   const words = content.replace(/\\[A-Za-z]+/g, " ").match(/[一-龥]+|[A-Za-z]{3,}(?: [A-Za-z]{3,})*/g) ?? [];
   if (words.length !== 1) return false;
+  // the word hints change the word at the end only: "根号x" (something after the word) is read as a whole instead
+  if (!content.trimEnd().endsWith(words[0])) return false;
   const w = words[0].replace(/^的/, "");
   return ZH.some(z => z[0] === w) || EN.some(e => e[0] === w.toLowerCase()) || /^(?:开根号|平方根|开方|立方根|开立方)$/.test(w);
 }
@@ -190,7 +192,8 @@ export function mathRules(pos: number, content: string, mode: Mode, before: stri
   m = before.match(/(?:^|[^\\a-zA-Z])([a-zA-Z]{3,})$/);
   if (m && !/\\(text|mathrm|operatorname)\{[^}]*$/.test(before)) {
     const word = m[1];
-    const hits: Cmd[] = COMMANDS.filter(c => c.name.startsWith(word));
+    // the command spelled out in full comes before longer ones ("subset" → \subset, then \subseteq)
+    const hits: Cmd[] = COMMANDS.filter(c => c.name.startsWith(word)).sort((a, b) => Number(b.name === word) - Number(a.name === word));
     if (!hits.length && !/^[a-zA-Z]/.test(after)) { const t = typoCommand(word, pos - word.length, pos, false); if (t) return t; }
     if (hits.length) return hits.map(c => ({
       id: "cmd:" + c.name, from: pos - word.length, pos, insert: BS + c.name + (c.tpl ?? ""), replace: true,

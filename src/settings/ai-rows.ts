@@ -11,7 +11,7 @@ import { AiBudget, BUDGETS, BUDGET_ORDER, chooseAi } from "./settings";
 import { usageLines } from "./usage-text";
 import { KEYS, LANG, T } from "../i18n";
 import type { Row } from "./row";
-import { aiErrorText } from "../services/ai-errors";
+import { aiErrorText, aiHintText } from "../services/ai-errors";
 import { webReady, webRows } from "./api-rows";
 import { API_PRESETS, presetOf } from "../ai/providers/openai";
 import { modelRow } from "./model-row";
@@ -113,6 +113,14 @@ function cliRows(tab: RowsHost, provider: AiProvider): Row[] {
         actions(st.path, st.signedIn);
         s.aiReady = !!st.path && st.signedIn !== false; void save();
         if (st.path) { await p.refreshModels(provider, st.path, st.version); drawModel(); }
+        const found = status.descEl.getText();
+        // Found and signed in: one real short answer shows how long it takes, which model it really uses, and whether
+        // it works at all (a too-old Codex looks fine to the version check but cannot use its model)
+        if (st.path && st.signedIn !== false) {
+          status.setDesc(found + T("。正在让它回答一句…（会用一点点额度）", ". Asking it for one short answer… (uses a tiny bit of quota)"));
+          status.setDesc(found + await answerCheck(p, provider));
+          drawModel();
+        }
         void p.checkAiNow(); // the small ⚠ next to the status light follows
       } catch (e) { status.setDesc("✗ " + (e as Error).message); }
       b.setDisabled(false);
@@ -125,7 +133,24 @@ function cliRows(tab: RowsHost, provider: AiProvider): Row[] {
       if (v.path && v.version !== (s.aiModels[provider.id]?.version ?? null)) { await p.refreshModels(provider, v.path, v.version); draw(); }
     }).catch(() => { /* not installed */ });
   }));
-  rows.push({ name: T("程序路径", "Program path"), desc: T("一般留空，会自动找（包括 %USERPROFILE%\\.local\\bin\\claude.exe）", "Usually empty: found automatically (incl. %USERPROFILE%\\.local\\bin\\claude.exe)"),
+  rows.push({ name: T("程序路径", "Program path"), desc: T(`一般留空，会自动找到 ${provider.name}（「检测」会显示找到的是哪一个）`, `Usually empty: ${provider.name} is found automatically (Check shows which one)`),
     build: st => void st.addText(t => t.setPlaceholder(T("自动", "auto")).setValue(s.aiCommand).onChange(v => { s.aiCommand = v.trim(); save(); p.ai.stop(); })) });
   return rows;
+}
+
+/** One real short answer (the Check button): how long it took and the model it used, or what is wrong, in plain words. */
+async function answerCheck(p: AiCtx, provider: AiProvider): Promise<string> {
+  const s = p.settings, t0 = Date.now();
+  let model = "";
+  try {
+    await p.ai.ask("Reply with exactly: OK", { kind: "test", timeoutMs: 40000, check: true, onModel: m => { model = m; } });
+    const entry = s.aiModels[provider.id];
+    if (model && entry) { entry.actual = model; void p.saveNow(); }
+    const sec = ((Date.now() - t0) / 1000).toFixed(1);
+    return T(`。回答一句用了 ${sec} 秒${model ? `，用的模型是 ${model}` : ""}`, `. One answer took ${sec} s${model ? `, model ${model}` : ""}`);
+  } catch (e) {
+    const m = (e as Error).message;
+    if (m === "MODEL_UNAVAILABLE") return T("。但它用不了自己的模型，多半是版本太旧：点右边的「更新」，或在下面换一个模型", ". But it cannot use its model, most likely it is out of date: click Update, or pick another model below");
+    return T("。但回答时出错了：", ". But answering failed: ") + aiHintText(m).replace(/^⚠\s*/, "");
+  }
 }

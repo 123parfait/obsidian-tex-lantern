@@ -33,6 +33,13 @@ export function addStatusLight(plugin: AiCtx & ShellCtx) {
   warn.onClickEvent(async () => {
     const was = plugin.aiProblem;
     if (was?.provider.http) { new Notice(problemText(was, T).fix, 8000); return; } // a web API is fixed in the settings
+    // Too old shows only in a real answer (a version check cannot tell): update, then the next request shows if it works
+    if (was?.kind === "too-old") {
+      openTerminal(was.provider.command("update", null), LANG === "zh");
+      plugin.aiProblem = null; paint();
+      new Notice(T("更新好之后，再用一次 AI，或在设置里点「检测」确认", "When the update is done, use AI again or click Check in the settings to confirm"), 8000);
+      return;
+    }
     const p = await plugin.checkAiNow();
     if (!p) { new Notice(T("AI 又能用了", "AI works again")); return; }
     if (p.kind === "missing") openTerminal(p.provider.command("install", null), LANG === "zh");

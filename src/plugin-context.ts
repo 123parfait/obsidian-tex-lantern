@@ -68,6 +68,8 @@ export interface LearningCtx extends SettingsCtx {
   watchEdit(view: EditorView, from: number, to: number, text: string): void;
   trackEdit(view: EditorView, changes: ChangeDesc | null): void;
   rebuildIndex(): ReturnType<LearningService["rebuild"]>;
+  /** "Learn from the whole vault once": every note, unchanged ones skipped; how many were read. */
+  learnAll(): Promise<number>;
 }
 
 /** The practice note. */

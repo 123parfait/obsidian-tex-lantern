@@ -7,9 +7,11 @@ export const DEFAULT_SURE = 50;
 
 const BASE: [RegExp, number][] = [
   [/^remembered/, 98],                        // the same words you took an answer for before
+  [/^own-guess$/, 95],                        // your own formula, written after these words at least twice
   [/^spoken-math$/, 95],                      // math you said in words, every word of it read
   [/^formula-guess$/, 90],                    // a formula named right before the $ ("由勾股定理可得 $")
   [/^learned-math$/, 45],                     // the rest of a formula you wrote before (after the syntax rules)
+  [/^learned-(word|phrase)$/, 35],            // the rest of a word or phrase from your notes: a guess at what comes next
   [/^(open|close)-(inline|display)$/, 20],    // only the $ sign
   [/^(ai-formula|learned-guess)$/, 15],       // a whole-formula guess with nothing in the words saying which one
 ];

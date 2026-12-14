@@ -130,7 +130,7 @@ eq("habits page: import only TeX Lantern exports", [readHabits("{}"), readHabits
   const gate = new Promise<void>(r => { release = r; });
   const idx = new VaultIndex({ list: () => Object.keys(notes), read: async p => { if (p === "a.md") await gate; return notes[p]; }, enabled: () => true });
   const up = idx.update("a.md");          // read of a.md starts
-  idx.remove("a.md"); delete notes["a.md"]; // the user deletes a.md
+  void idx.remove("a.md"); delete notes["a.md"]; // the user deletes a.md
   release(); await up;                    // the old read finishes after the delete
   eq("deleted note is not indexed again", [idx.learner.has("a.md"), idx.learner.tag("go", 0).length], [false, 0]);
   let release2!: () => void;
@@ -139,7 +139,7 @@ eq("habits page: import only TeX Lantern exports", [readHabits("{}"), readHabits
   const idx2 = new VaultIndex({ list: () => ["c.md"], read: async p => { if (p === "c.md") await gate2; return notes[p] ?? ""; }, enabled: () => true });
   const scan = idx2.rebuild();
   await new Promise(r => setTimeout(r, 0));
-  idx2.rename("c.md", "d.md");            // renamed while the full read was on it
+  void idx2.rename("c.md", "d.md");       // renamed while the full read was on it
   release2(); await scan;
   eq("renamed note: no copy under the old name", idx2.learner.has("c.md"), false);
 }

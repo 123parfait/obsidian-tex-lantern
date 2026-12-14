@@ -1,9 +1,10 @@
-// When you leave a line you just wrote: count the syntax you typed yourself (learning/mastery.ts), and if the
+// When you leave a line you just wrote: count the syntax you typed yourself (learning/mastery.ts), remember a
+// formula you wrote after your own words (learning/own-words.ts), and if the
 // line has a problem with a sure fix (features/fix/line-check.ts), underline it. Only lines typed this session:
 // opening a note never underlines anything. Resting the cursor on an underlined line offers the fix (line-check.ts).
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
-import type { SettingsCtx } from "../plugin-context";
+import type { LearningCtx, SettingsCtx } from "../plugin-context";
 import { contextAt } from "../core";
 import { lineProblem } from "../features/fix";
 import { noteTyped } from "../learning/mastery";
@@ -32,7 +33,7 @@ export const underlineField = StateField.define<DecorationSet>({
   provide: f => EditorView.decorations.from(f),
 });
 
-export function makeLineLeave(plugin: SettingsCtx) {
+export function makeLineLeave(plugin: SettingsCtx & Pick<LearningCtx, "habits">) {
   return [underlineField, ViewPlugin.fromClass(class {
     /** Lines changed in this session (line starts, kept up to date) and whether the gray text wrote on them. */
     edited = new Set<number>();
@@ -65,7 +66,10 @@ export function makeLineLeave(plugin: SettingsCtx) {
       // Typed it yourself (the gray text didn't write this line): counts toward knowing it
       if (!this.fromGhost.has(line.from)) { noteTyped(s.learned, line.text); plugin.saveSoon(); }
       this.fromGhost.delete(line.from);
-      if (!s.enabled || !s.underlineProblems) return;
+      if (!s.enabled) return;
+      // A formula after your own words ("三相功率 $…$"): written so on two lines, those words bring it back
+      if (plugin.habits.learnLine(line.text)) plugin.saveSoon();
+      if (!s.underlineProblems) return;
       const next = line.number < u.state.doc.lines ? u.state.doc.line(line.number + 1).text : null;
       const prev = line.number > 1 ? u.state.doc.line(line.number - 1).text : null;
       const p = lineProblem(line.text, line.from, next, prev);

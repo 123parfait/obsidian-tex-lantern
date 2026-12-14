@@ -194,7 +194,7 @@ function exact(s: string, atTop: boolean): Match[] {
   if (fold && (isCallout(fold.rest) || ["框", "box"].includes(fold.rest))) { push("callout", { fold: true }, ["fold"]); return out; }
   const afterFold = fold ? fold.rest : t.rest;
   const kind = sideWord(afterFold, Object.keys(KIND_OF));
-  if (kind && (isCallout(kind.rest) || (!kind.rest && (fold || BARE_KINDS.includes(kind.word))) || ["框", "box"].includes(kind.rest)))
+  if (kind && (isCallout(kind.rest) || (!kind.rest && (fold || (BARE_KINDS.includes(kind.word) && afterFold === kind.word))) || ["框", "box"].includes(kind.rest)))
     push("callout", { kind: KIND_OF[kind.word], ...(fold ? { fold: true } : {}) }, ["kind", ...(fold ? ["fold" as const] : [])]);
   if (out.length) return out;
   // Code in a language: "python代码块", "code block in python", "js snippet"

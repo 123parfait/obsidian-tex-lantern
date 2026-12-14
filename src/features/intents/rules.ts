@@ -1,7 +1,7 @@
 import { Intent, Suggestion, allIntents } from "../../core";
 import { DEF_BY_ID } from "./defs";
 import { formatCommand, formatHint, formatHintEn } from "./format";
-import { addWords, norm, understand } from "./parse";
+import { addWords, norm, peel, understand } from "./parse";
 import { rememberEn as remember } from "./en-hints";
 import { TOPIC_IDS, topicOf } from "./topic";
 
@@ -29,9 +29,15 @@ export function intentRules(lineBefore: string, lineAfter: string, pos: number, 
   const from = pos - lineBefore.length;
   const extra = packIntents();
   const out: Suggestion[] = [];
-  const add = (id: string, tpl: string, hint: string, en: string) => {
+  // A bare word with nothing asking for it ("表格", "标题", "table"): it may be the start of a sentence ("表格里的数据不对"),
+  // so it is less sure and waits for a pause in typing (core/confidence.ts, editor/ghost-field.ts). "做个表格" is sure.
+  // "需要注意…" is the start of a sentence too: words in front that do not ask to make anything leave it bare
+  const forms = peel(norm(line)), core = forms[forms.length - 1];
+  const asks = forms.length > 1 && /做|插入|加|建|生成|帮|来|画|写|弄|给|make|add|insert|create|draw|write|give|need a|want a/i.test(forms[0].slice(0, forms[0].length - core.length));
+  const bare = !asks && !/[\d一二三四五六七八九十两×x*]/i.test(line) && (zh ? core.length <= 4 && line.length <= 6 : core.split(" ").length <= 2 && line.split(" ").length <= 3);
+  const add = (id: string, tpl: string, hint: string, en: string, sure?: number) => {
     if (out.some(o => o.id === "intent:" + id)) return;
-    out.push(remember({ id: "intent:" + id, from, pos, insert: tpl, replace: true, hint, math: false, label: id }, en));
+    out.push(remember({ id: "intent:" + id, from, pos, insert: tpl, replace: true, hint, math: false, label: id, sure: sure ?? (bare ? 40 : undefined) }, en));
   };
   // Your own words first (learned from AI answers you took)
   const mine = userWords[line.toLowerCase()] ?? userWords[norm(line)];
@@ -56,7 +62,7 @@ export function intentRules(lineBefore: string, lineAfter: string, pos: number, 
     if (f) out.push(remember({ id: "format:" + f.kind, from, pos, insert: f.out + "§", replace: true, hint: formatHint(f), math: false, label: "format:" + f.kind }, formatHintEn(f)));
   }
   // Guesses while still typing, or with a small typo
-  for (const m of found.filter(f => !f.sure)) { const b = DEF_BY_ID.get(m.id)!.build(m.params); add(m.id, b.tpl, b.zh + "？", b.en + "?"); }
+  for (const m of found.filter(f => !f.sure)) { const b = DEF_BY_ID.get(m.id)!.build(m.params); add(m.id, b.tpl, b.zh + "？", b.en + "?", 30); }
   return out;
 }
 

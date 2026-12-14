@@ -1,56 +1,10 @@
 import type { Suggestion } from "../core";
 import { T } from "../i18n";
-import { Style, detectStyle, styleMarks } from "./style";
-
-type Counts = Map<string, number>;
-/** How many characters a Chinese phrase completion adds at most. */
-const PHRASE_LEN = 4;
-/** What one note contributes; kept per file so an edit only re-reads that file. */
-interface NoteStats { formulas: Counts; words: Counts; keys: Counts; tags: Counts; cmds: Counts; phrases: Counts; ctx: Counts; style: Counts }
-
-const bump = (map: Counts, k: string, by = 1) => {
-  const n = (map.get(k) ?? 0) + by;
-  if (n > 0) map.set(k, n); else map.delete(k);
-};
-
-/** Reads one note: formulas (+ each right-hand side), long English words, property names, tags, \\commands. */
-function readNote(text: string): NoteStats {
-  const st: NoteStats = { formulas: new Map(), words: new Map(), keys: new Map(), tags: new Map(), cmds: new Map(), phrases: new Map(), ctx: new Map(), style: new Map() };
-  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (fm) {
-    let inTags = false;
-    for (const line of fm[1].split(/\r?\n/)) {
-      const kv = line.match(/^([\w-]+):\s*(.*)$/);
-      if (kv) {
-        bump(st.keys, kv[1]);
-        inTags = /^tags$/i.test(kv[1]);
-        if (inTags && kv[2]) kv[2].replace(/[[\]]/g, "").split(/[,\s]+/).filter(Boolean).forEach(t => bump(st.tags, t.replace(/^#/, "")));
-      } else if (inTags) {
-        const item = line.match(/^\s*-\s*(.+)$/);
-        if (item) bump(st.tags, item[1].trim().replace(/^#/, ""));
-      }
-    }
-  }
-  for (const t of text.match(/(?:^|\s)#[\p{L}\p{N}_/-]*[\p{L}_][\p{L}\p{N}_/-]*/gu) ?? []) bump(st.tags, t.trim().slice(1));
-  const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    const f = (m[1] ?? m[2]).trim();
-    for (const c of f.match(/\\[a-zA-Z]+/g) ?? []) bump(st.cmds, c.slice(1));
-    for (const [k, n] of Object.entries(styleMarks(f))) bump(st.style, k, n);
-    if (f.length > 300) continue;
-    // the whole formula, plus each right-hand side so "y = \frac{1}{N}..." also completes after any "="
-    for (const p of [f, ...rightHandSides(f)]) if (p.length >= 4) bump(st.formulas, p);
-    // words just before the formula, so "由电压方程可得 $" can bring back the formula you wrote after those words
-    if (f.length >= 4 && f.length <= 200) for (const t of contextTokens(text.slice(Math.max(0, m.index - 60), m.index))) bump(st.ctx, t + "|" + f);
-  }
-  const prose = text.replace(re, " ");
-  for (const w of prose.match(/[A-Za-z][A-Za-z-]{5,}/g) ?? []) bump(st.words, w);
-  // Chinese: for every 2 characters, what usually comes next (up to 4 characters, within one clause)
-  for (const run of prose.match(/[\u4e00-\u9fff]{3,}/g) ?? [])
-    for (let i = 0; i + 2 < run.length; i++) bump(st.phrases, run.slice(i, i + 2) + "|" + run.slice(i + 2, i + 2 + PHRASE_LEN));
-  return st;
-}
+import { Style, detectStyle } from "./style";
+import { Counts, MAX_PER_WORD, NEAR, NoteStats, PHRASE_LEN, SavedStats, bump, contextTokens, emptyStats, fromSaved, readNote, readSteps } from "./note-stats";
+export type { SavedStats } from "./note-stats";
+export { contextTokens } from "./note-stats";
+import { Slicing, runSliced } from "./slices";
 
 /** Learns formulas and long words from the user's own notes, for longer local ghost text. */
 export class Learner {
@@ -63,23 +17,87 @@ export class Learner {
   private styleCounts: Counts = new Map(); // \\dfrac vs \\frac, \\mathrm{d}x vs dx… (see style.ts)
   private phrases = new Map<string, Counts>(); // last 2 Chinese characters → what came next, how often
   private ctx = new Map<string, Counts>();     // a word → formulas written right after it
+  private common = new Set<string>();         // words before too many different formulas to tell them apart
 
-  clear() { this.styleCounts.clear(); this.ctx.clear(); this.phrases.clear(); this.notes.clear(); this.cmds.clear(); this.formulas.clear(); this.words.clear(); this.keys.clear(); this.tags.clear(); }
+  clear() { this.styleCounts.clear(); this.ctx.clear(); this.common.clear(); this.phrases.clear(); this.notes.clear(); this.cmds.clear(); this.formulas.clear(); this.words.clear(); this.keys.clear(); this.tags.clear(); }
 
   private apply(st: NoteStats, sign: 1 | -1) {
-    for (const k of ["formulas", "words", "keys", "tags", "cmds"] as const)
-      for (const [w, n] of st[k]) bump(this[k], w, n * sign);
-    for (const [w, n] of st.style) bump(this.styleCounts, w, n * sign);
-    for (const [src, dst] of [[st.phrases, this.phrases], [st.ctx, this.ctx]] as const)
-      for (const [kc, n] of src) {
-        const cut = kc.indexOf("|");
-        const key = kc.slice(0, cut);
-        let m = dst.get(key);
-        if (!m) { if (sign < 0) continue; m = new Map(); dst.set(key, m); }
-        bump(m, kc.slice(cut + 1), n * sign);
-        if (!m.size) dst.delete(key);
-      }
+    const steps = this.applySteps(st, sign);
+    while (!steps.next().done) { /* all at once */ }
   }
+
+  /** Add (or take away) one note's numbers, yielding every few hundred entries (see slices.ts). */
+  private *applySteps(st: NoteStats, sign: 1 | -1): Generator<void> {
+    let i = 0;
+    for (const k of ["formulas", "words", "keys", "tags", "cmds"] as const)
+      for (const [w, n] of st[k]) { bump(this[k], w, n * sign); if (++i % 500 === 0) yield; }
+    for (const [w, n] of st.style) bump(this.styleCounts, w, n * sign);
+    const add = (dst: Map<string, Counts>, key: string, what: string, n: number) => {
+      let m = dst.get(key);
+      if (!m) { if (sign < 0) return; m = new Map(); dst.set(key, m); }
+      bump(m, what, n * sign);
+      if (!m.size) dst.delete(key);
+    };
+    for (const [kc, n] of st.phrases) { const cut = kc.indexOf("|"); add(this.phrases, kc.slice(0, cut), kc.slice(cut + 1), n); if (++i % 500 === 0) yield; }
+    for (const [kc, n] of st.near) {
+      const cut = kc.indexOf(NEAR), f = kc.slice(cut + 1);
+      for (const t of contextTokens(kc.slice(0, cut))) {
+        if (this.common.has(t)) continue;
+        // a word that comes before hundreds of different formulas ("可得", "where") says nothing about which one:
+        // drop it (keeps memory bounded and each table small)
+        const m = this.ctx.get(t);
+        if (sign > 0 && m && m.size >= MAX_PER_WORD && !m.has(f)) { this.ctx.delete(t); this.common.add(t); continue; }
+        add(this.ctx, t, f, n);
+      }
+      if (++i % 50 === 0) yield;
+    }
+  }
+
+  /**
+   * Learn one note in slices (a big note never holds the editor up for long, slices.ts). stop() true while the note
+   * is being read: given up, nothing changed (later, see putSliced).
+   */
+  async setNoteSliced(path: string, text: string, s: Slicing, stop?: () => boolean): Promise<boolean> {
+    const st = emptyStats();
+    if (!(await runSliced(readSteps(text, st), s, stop))) return false;
+    return this.putSliced(path, st, s, stop);
+  }
+
+  /** A note's numbers kept on disk, put back in slices (see restore). */
+  restoreSliced(path: string, saved: SavedStats, s: Slicing, stop?: () => boolean): Promise<boolean> {
+    return this.putSliced(path, fromSaved(saved), s, stop);
+  }
+
+  /**
+   * Swap a note's numbers in, in slices. stop() true halfway leaves them half in: only for when everything is
+   * about to be thrown away anyway (the caller clears the learner then).
+   */
+  private async putSliced(path: string, st: NoteStats, s: Slicing, stop?: () => boolean): Promise<boolean> {
+    const old = this.notes.get(path);
+    this.notes.set(path, st);
+    if (old && !(await runSliced(this.applySteps(old, -1), s, stop))) return false;
+    return runSliced(this.applySteps(st, 1), s, stop);
+  }
+
+  /** One note's numbers, to keep on disk (big tables trimmed to what counts most). */
+  saved(path: string): SavedStats | null {
+    const st = this.notes.get(path);
+    if (!st) return null;
+    const top = (m: Counts, max: number) => [...m].sort((a, b) => b[1] - a[1]).slice(0, max);
+    return { formulas: top(st.formulas, 150), words: top(st.words, 80), keys: top(st.keys, 40), tags: top(st.tags, 40), cmds: top(st.cmds, 100),
+      phrases: top(st.phrases, 150), near: top(st.near, 60), style: top(st.style, 40) };
+  }
+
+  /** A note's numbers kept on disk from an earlier session: used as they are, the note is not read again. */
+  restore(path: string, saved: SavedStats) {
+    this.removeNote(path);
+    const st = fromSaved(saved);
+    this.notes.set(path, st);
+    this.apply(st, 1);
+  }
+
+  /** Paths of the notes learned from. */
+  paths() { return [...this.notes.keys()]; }
 
   /** Add or replace one file's contribution (called when a note is created or edited). */
   setNote(path: string, text: string) {
@@ -186,25 +204,4 @@ export class Learner {
       .sort((a, b) => b[1] - a[1]).slice(0, 3);
     return hits.map(([w]) => ({ id: "learned-word", from: pos, pos, insert: w.slice(typed.length), replace: false, hint: "", math: false }));
   }
-}
-
-/** Words that describe what a formula is about: Chinese character pairs and English words of 4+ letters. */
-export function contextTokens(text: string): string[] {
-  const out = new Set<string>();
-  for (const run of text.match(/[\u4e00-\u9fff]{2,}/g) ?? []) for (let i = 0; i + 2 <= run.length; i++) out.add(run.slice(i, i + 2));
-  for (const w of text.toLowerCase().match(/[a-z]{4,}/g) ?? []) out.add(w);
-  return [...out];
-}
-
-/** Parts after each top-level "=" (not the ones inside braces like \sum_{i=1}). */
-function rightHandSides(f: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  for (let i = 0; i < f.length; i++) {
-    const c = f[i];
-    if (c === "{") depth++;
-    else if (c === "}") depth = Math.max(0, depth - 1);
-    else if (c === "=" && depth === 0) out.push(f.slice(i + 1).trim());
-  }
-  return out;
 }

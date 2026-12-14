@@ -7,14 +7,14 @@ import { eq } from "./harness";
 import { autoAiAllowed, wantsMath } from "../src/services/ai-gate";
 import { migrateSettings } from "../src/settings/settings";
 import { FormulaCache } from "../src/ai/formula-cache";
-import { makeWatcher } from "../src/editor/watcher";
+import { asksHere, makeWatcher } from "../src/editor/watcher";
 import { Ghost, clearEffect, setEffect } from "../src/editor/state";
 
 // Fake timers and DOM, just enough for the watcher
 let timers: { at: number; fn: () => void; id: number }[] = [];
 let nextId = 1;
 const g = globalThis as unknown as Record<string, unknown>;
-g.window = { setTimeout: (fn: () => void, ms: number) => { const id = nextId++; timers.push({ at: ms, fn, id }); return id; }, clearTimeout: (id: number) => { timers = timers.filter(t => t.id !== id); } };
+g.window = { setTimeout: (fn: () => void, ms: number) => { const id = nextId++; timers.push({ at: ms, fn, id }); return id; }, clearTimeout: (id: number) => { timers = timers.filter(t => t.id !== id); }, setInterval: () => 0, clearInterval: () => {} };
 g.activeDocument = { querySelector: () => null };
 const runTimers = () => { const t = timers; timers = []; for (const x of t) x.fn(); };
 
@@ -137,11 +137,14 @@ function setup() {
 }
 timers = [];
 
-// Writing keeps AI ready: the watcher asks for a warm-up on typing (the AI service decides whether and how often)
+// AI is started only when a request is being written (";;"), never by ordinary typing (user, 0.4.4: no AI program
+// at start-up or while just writing). Starting it sends nothing; the request goes out on Tab or a pause.
 {
   const before = warmed;
   setup().type("今天写", "了");
-  eq("warm-up: typing asks to have AI ready", warmed > before, true);
+  eq("warm-up: ordinary typing does not start AI", warmed, before);
+  setup().type(";;", "三");
+  eq("warm-up: typing after ;; has AI ready", warmed > before, true);
 }
 
 // Local words don't answer → AI asks by itself (0.4.3, user: "the word list can never be complete")
@@ -182,3 +185,10 @@ timers = [];
   eq("smart: any pause may ask (unchanged)", run("smart", "今天做了实", "验", null), ["suggest:prose"]);
 }
 timers = [];
+
+// Where ";;" starts AI: a request in running text or a formula, never code (user: for (;;) {} in a code block)
+{
+  const st = (doc: string) => EditorState.create({ doc, selection: { anchor: doc.length } });
+  eq("warm-up place: ;; at line start / after words", [asksHere(st(";;"), ";;"), asksHere(st("这里 ;;三阶"), ";;"), asksHere(st("由此；；求导"), ";;"), asksHere(st(";;;总结"), ";;")], [true, true, true, true]);
+  eq("warm-up place: code is not a request", [asksHere(st("```c\nfor (;;"), ";;"), asksHere(st("for (;;) {"), ";;"), asksHere(st("用 `for(;;)`"), ";;"), asksHere(st("a;;b"), ";;")], [false, false, false, false]);
+}

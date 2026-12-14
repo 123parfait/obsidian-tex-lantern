@@ -19,7 +19,12 @@ export interface Suggestion {
   keepHint?: boolean;
   /** How sure this is what you want, 0–100 (core/confidence.ts); left out = by its kind. */
   sure?: number;
+  /** Which candidate this is, when one rule offers several ("formula-guess:三相功率"): what your habits learn by. */
+  cand?: string;
 }
+
+/** The name habits learn a suggestion by: the candidate itself when the rule says, else the rule. */
+export const habitId = (s: Suggestion) => s.cand ?? s.id;
 
 export interface Preview { tex?: string; display?: boolean; md?: string }
 

@@ -6,6 +6,7 @@ import { RELATIONS, SYMBOLS } from "./data/words";
 import { bigForm } from "./forms";
 import { tidy } from "./text";
 import { JOINERS, JOINER_KEYS, REL_KEYS, readExpr } from "./expr";
+import { ePower, special } from "./special";
 
 export { readExpr };
 
@@ -39,6 +40,9 @@ export function readFormula(text: string, memo = new Map<string, string | null>(
   return out;
 }
 
+/** Words that are part of the math, so never a name in front of it ("传递函数G(s)": 函数 here is a name). */
+const OPERATOR_WORDS = /的|等于|[加减乘除]|分之|从|到|趋|求和|积分|极限|导|根号|平方|立方|次方|向量|矩阵|绝对值|任意|存在|三角形|百分之|服从|属于/;
+
 /**
  * The LaTeX for math said in plain words, or null when not all of it can be read (or it is not math: a lone letter or
  * number, an ordinary word). No $ around it. maxOps: more word operators than this and it is left to AI.
@@ -52,10 +56,16 @@ export function spokenMath(request: string, maxOps = 3, labels = true): string |
   if (t in SYMBOLS) return SYMBOLS[t];
   const lower = t.toLowerCase();
   if (lower in SYMBOLS && /^[a-z ]+$/.test(lower)) return SYMBOLS[lower];
-  let out = readFormula(t);
+  const memo = new Map<string, string | null>();
+  let out = special(t, x => readFormula(tidy(x), memo)) ?? readFormula(ePower(t), memo);
+  // Names of quantities in front of their letters ("位移s对时间t的导数", "电压u等于…"): the letters are the math
+  if (out === null && labels) {
+    const bare = t.replace(/(^|对|的|和|与|，|,)([一-龥]{2,4})(?=[A-Za-zα-ωΑ-Ω](?![A-Za-z]))/g, (m, a: string, w: string) => OPERATOR_WORDS.test(w) ? m : a);
+    if (bare !== t) out = readFormula(bare, memo);
+  }
   // A name in front of the math ("电压u等于Um sin ωt", "学习率η", "阻抗Z等于R加jωL"): the math is what is asked for
   const named = out === null && labels ? /^([一-龥]{2,6})([A-Za-zΑ-Ωα-ω].*)$/.exec(t) : null;
-  if (named && !/的|等于|[加减乘除]|分之|从|到|趋|求和|积分|极限|导|根号|平方|立方|次方|向量|矩阵|函数|绝对值|任意|存在|三角形|百分之|服从|属于/.test(named[1])) out = readFormula(named[2]);
+  if (named && !OPERATOR_WORDS.test(named[1])) out = readFormula(named[2]);
   if (out === null) return null;
   // Nothing math about it ("x", "ab", "12"): not worth an answer
   if (/^[A-Za-z0-9 ]+$/.test(out)) return null;

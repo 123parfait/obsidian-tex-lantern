@@ -54,3 +54,15 @@ eq("sure: surest first, equal ones keep their order", bySure([sug("close-inline"
   eq("table with a topic under text: the empty line goes before the heading", t("上面一段话\n电机控制表格").startsWith("\n## 电机控制\n\n|"), true);
   eq("not a table: unchanged", t(first + "待办清单").startsWith("- [ ]"), true);
 }
+
+// Each formula is learned on its own (0.4.4): two guesses from the same rule, the one you keep taking comes first
+{
+  const app = fakeApp();
+  const t = "三相交流电的有功功率为 $";
+  const list = () => app.service.candidates(at(t));
+  const [a, b] = list();
+  eq("candidates: same rule, different identity", [a.id, b.id, a.cand !== b.cand], ["formula-guess", "formula-guess", true]);
+  eq("context after $ is the words before it, not empty", contextKey(t), "流电的有功功率为$");
+  for (let i = 0; i < 3; i++) app.habits.pick(contextKey(t), b.cand!);
+  eq("the formula you took here comes first next time", list()[0].insert, b.insert);
+}

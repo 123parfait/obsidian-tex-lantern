@@ -31,6 +31,48 @@ export function attachPreview(state: EditorState, items: Suggestion[], ctx?: Mat
 
 let renderPreview: ((el: HTMLElement, p: Preview) => void) | null = null;
 export function setPreviewRenderer(r: (el: HTMLElement, p: Preview) => void) { renderPreview = r; }
+/** The preview box's size as you dragged it (null = it fits its content), and how to keep a new one. */
+let boxSize: { get(): { w: number; h: number } | null; set(s: { w: number; h: number } | null): void } | null = null;
+export function setBoxSize(b: typeof boxSize) { boxSize = b; }
+
+/**
+ * A box with a preview can be dragged bigger or smaller at its bottom-right corner (the content wraps to fit);
+ * the size is kept for the next ones. A double click gives back the size that fits the content.
+ */
+function sizable(h: HTMLElement) {
+  if (platform.touch || !boxSize) return;
+  const b = boxSize;
+  h.addClass("tl-sizable");
+  const apply = (sz: { w: number; h: number } | null) => {
+    h.toggleClass("tl-sized", !!sz);
+    h.setCssProps(sz ? { "--tl-box-w": `${sz.w}px`, "--tl-box-h": `${sz.h}px` } : { "--tl-box-w": "", "--tl-box-h": "" });
+  };
+  apply(b.get());
+  h.addEventListener("pointerdown", e => {
+    e.stopPropagation(); // dragging the box is not a click in the note
+    const w0 = h.offsetWidth, h0 = h.offsetHeight;
+    const up = () => {
+      window.removeEventListener("pointerup", up);
+      if (h.offsetWidth !== w0 || h.offsetHeight !== h0) { b.set({ w: h.offsetWidth, h: h.offsetHeight }); h.addClass("tl-sized"); }
+    };
+    window.addEventListener("pointerup", up);
+  });
+  h.addEventListener("dblclick", e => { e.stopPropagation(); b.set(null); apply(null); });
+}
+
+/** The box starts at the cursor; near the right edge of a narrow note (a phone) it moves left to stay inside. */
+function keepInside(view: EditorView, h: HTMLElement) {
+  view.requestMeasure({
+    read: () => ({ box: h.getBoundingClientRect(), area: view.scrollDOM.getBoundingClientRect() }),
+    write: ({ box, area }) => {
+      if (!h.isConnected || !box.width) return;
+      const over = box.right - (area.right - 8);
+      const shift = over > 0 ? -Math.min(over, Math.max(0, box.left - area.left - 4)) : 0;
+      h.setCssProps({ "--tl-shift": shift ? `${Math.round(shift)}px` : "" });
+    },
+  });
+}
+
 /** Render a preview into an element (used by the live formula preview too). */
 export function renderPreviewInto(el: HTMLElement, p: Preview) { renderPreview?.(el, p); }
 
@@ -44,10 +86,10 @@ export function ghostLabel(text: string, replace: boolean, hasPreview: boolean):
 
 export class GhostWidget extends WidgetType {
   constructor(readonly text: string, readonly replace: boolean, readonly hint: string, readonly more: string, readonly preview?: Preview,
-    readonly onAccept?: (view: EditorView) => void) { super(); }
+    readonly onAccept?: (view: EditorView) => void, readonly busy = false) { super(); }
   eq(o: GhostWidget) {
     return o.text === this.text && o.hint === this.hint && o.replace === this.replace && o.more === this.more
-      && o.preview?.tex === this.preview?.tex && o.preview?.md === this.preview?.md;
+      && o.preview?.tex === this.preview?.tex && o.preview?.md === this.preview?.md && o.busy === this.busy;
   }
   toDOM(view: EditorView) {
     const wrap = createSpan({ cls: "tl-ghost-wrap" });
@@ -63,12 +105,18 @@ export class GhostWidget extends WidgetType {
         const b = h.createEl("button", { cls: "tl-accept", text: T("✓ 用它", "✓ Use it") });
         b.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); this.onAccept!(view); });
       }
-      if (this.hint || this.more)
-        h.createDiv({ text: this.hint + (this.text ? withKeys(T("　按 Tab 用它", "   Tab to use it")) : "") + (this.more ? "　" + this.more : "") });
+      if (this.hint || this.more) {
+        const line = h.createDiv();
+        // AI is still working: a small turning circle says so (the ✨ makes room for it)
+        if (this.busy) line.createSpan({ cls: "tl-spin" });
+        line.appendText((this.busy ? this.hint.replace(/^✨\s*/, "") : this.hint) + (this.text && !this.busy ? withKeys(T("　按 Tab 用它", "   Tab to use it")) : "") + (this.more ? "　" + this.more : ""));
+      }
       if (this.preview && renderPreview) {
         const pv = h.createDiv({ cls: "tl-preview" });
         renderPreview(pv, this.preview);
+        if (pv.isConnected) sizable(h);
       }
+      keepInside(view, h);
     }
     return wrap;
   }

@@ -1,4 +1,6 @@
 // Obsidian's official checks for community plugins (the same ones the plugin review runs): npm run lint
+// (checks src/ and tests/ only: other folders in a working copy, like your own tools or old packages, are not code
+// of the plugin)
 import { defineConfig, globalIgnores } from "eslint/config";
 import obsidianmd from "eslint-plugin-obsidianmd";
 

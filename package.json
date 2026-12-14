@@ -1,6 +1,6 @@
 {
   "name": "tex-lantern",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "TeX Lantern: keyboard-only Markdown & LaTeX tutor for Obsidian",
   "main": "index.js",
   "scripts": {
@@ -8,7 +8,7 @@
     "dev": "esbuild src/main.ts --bundle --format=cjs --target=es2018 --platform=node --external:obsidian --external:@codemirror/state --external:@codemirror/view --external:@codemirror/commands --outfile=main.js",
     "smoke": "node scripts/smoke.mjs",
     "check": "tsc -p .",
-    "lint": "eslint .",
+    "lint": "eslint src tests",
     "test": "node scripts/check-structure.mjs && esbuild tests/run.ts --bundle --platform=node --alias:obsidian=./tests/obsidian-stub.ts --format=esm --outfile=tests/.run.mjs --log-level=error && node tests/.run.mjs"
   },
   "keywords": [],

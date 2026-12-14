@@ -2,9 +2,66 @@
 
 This document explains the layers, what each layer may use, and where a new feature goes. Read it before changing code, then see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Principles (long-term)
+
+**Boundary: the note you are editing.** Formulas, Markdown, completion, your own words and shortcuts, AI writing, deeper analysis and edits of an answer all happen around the note in front of you. Questions over the whole vault, agents and a separate chat workspace are left to other plugins.
+
+**Performance: you should not feel Obsidian get heavier.**
+
+| Part | Rule |
+|---|---|
+| Start-up | Only set up the editor parts that are needed. |
+| Formula list | Built when first needed, never parsed twice. |
+| Habits | Learned a little at a time; written to disk a moment later, not on every key. |
+| AI program | Started when it is first needed; closed by itself after being idle. |
+| Deeper analysis | Loaded only when you ask for it. |
+| Note context | Read when needed; no scan of the whole vault at start-up. |
+| Task system | Works only while there are tasks; no polling when there are none. |
+| Answer versions | A fixed number kept; memory freed as soon as they are done with. |
+
+**Unused features cost nothing, used ones are ready at once, work already done is not done again.** Start-up time must not grow with the number of notes, even with 100,000 of them. So: no AI program at start-up (it starts when `;;` is typed; starting sends nothing); notes are learned when opened or edited, what was learned is kept in small files (`learned/`, one per group of notes, at most the 1,000 learned most recently) and an unchanged note is never read twice; timers run only while there is something to check.
+
+**Performance red lines** (checked by `npm test` where they can be measured outside Obsidian):
+
+| Rule | Limit | Guarded by |
+|---|---|---|
+| Extra start-up time from the plugin | under 30 ms | nothing heavy in `onload`; notes, AI and saved learning all wait until after start-up |
+| Everyday completion, per keystroke | P95 under 5 ms | `tests/perf.test.ts` (typing benchmark) |
+| Background work, one stretch on the main thread | under 8 ms | `learning/slices.ts` (4 ms slices; 2 ms and only in gaps between keys while you type); `tests/perf.test.ts` |
+| AI program during ordinary writing | none | started only on `;;` (`editor/watcher.ts`); `tests/auto-ai.test.ts` |
+| CPU when idle | near zero | no polling: timers only while there is something to do |
+| Learned data | bounded | at most 3,000 notes in memory, 1,000 on disk; words before too many formulas dropped; habit tables capped |
+
+Later: re-read only the changed part of a note; move big work to a Web Worker.
+
+Hold back on features: the goal is that installing it adds no weight, and uninstalling it, you find you no longer know how to write notes without it.
+
+## 原则（长期）
+
+**边界：你正在编辑的这篇笔记。** 公式、Markdown、补全、你自己的说法和缩写、AI 生成、深度分析、多轮修改，都围绕眼前这篇笔记。全库问答、复杂 Agent、独立的聊天工作区，留给其他插件。
+
+**性能：装上它，感觉不到 Obsidian 变重。**
+
+| 模块 | 原则 |
+|---|---|
+| 插件启动 | 只初始化必要的编辑器功能 |
+| 公式词典 | 按需加载，避免重复解析 |
+| 用户习惯 | 增量学习，延迟写入磁盘 |
+| AI 进程 | 首次调用时启动，空闲后自动释放 |
+| 深度分析 | 用户主动触发才加载 |
+| 笔记上下文 | 按需读取，避免启动时扫描整个仓库 |
+| 多任务系统 | 有任务才工作，无任务不轮询 |
+| 历史版本 | 限制数量，及时释放内存 |
+
+**不用的功能不占资源，用到的功能随时就绪，已经做过的计算尽量不重复。** 哪怕仓库有十万篇笔记，启动耗时也不应该随笔记数量明显增长。所以：启动时不开 AI 程序（打出 `;;` 才启动，启动不发送内容）；笔记在打开或修改时才学，学到的存进几个小文件（`learned/`，按笔记分组，最多存最近学的 1000 篇），没变的笔记不读第二遍；定时器只在有东西要查时才跑。
+
+**性能红线**（能在 Obsidian 外测的，`npm test` 都守着）：插件启动额外耗时低于 30 ms；日常补全 P95 低于 5 ms；后台计算单次连续占用主线程低于 8 ms（学习分成 4 ms 一小段，你打字时只在按键间隙做、每段 2 ms，但不会停下来）；普通写作不启动 AI 进程；空闲时 CPU 接近零（没有轮询）；学习数据有明确上限（内存最多 3000 篇、磁盘最多 1000 篇）。以后再做：只重新分析改动的部分、把大计算放进 Web Worker。
+
+功能上保持克制。理想状态是：用户装上它的时候，感觉不到 Obsidian 变重；卸载它的时候，却发现自己已经不会写笔记了。
+
 ## In one sentence
 
-As you type, `editor/` hands the text around the cursor to `core/`; `core/` works out where the cursor is (text, formula, code block…) and asks each feature (`features/`) in turn for a hint; the first feature with something to say gives the gray text. `learning/` ranks by your habits, and on desktop `ai/` can add an AI guess.
+As you type, `editor/` hands the text around the cursor to `core/`; `core/` works out where the cursor is (text, formula, code block…) and asks every feature (`features/`) that works there for candidates; they all compete in one list, ranked by how sure each one is and by your habits (`learning/`), and the best one is the gray text. and on desktop `ai/` can add an AI guess.
 
 ## Layers
 
@@ -76,6 +133,7 @@ More hard rules (also checked by the script):
 ## AI quota
 
 - `ai/usage.ts`: reads the tokens Claude Code (the result of `--output-format json` / stream-json) and Codex (`turn.completed` from `exec --json`) report themselves; today's requests, failures, retries, saved requests, acceptance per kind of request, and the daily local-solved rate (trend). `settings/usage-text.ts` turns it into a few lines on the settings page.
+- Every AI request has one time limit for the whole of it (`ai/client.ts`: waiting behind another request, starting the program, a second try). A program that says its model is not open to the account (`modelProblem` in `ai/cli/process.ts`, e.g. an old Codex) is stopped at once. Codex is kept open in the background like Claude Code (`ai/cli/codex-server.ts`: `codex app-server`, JSON-RPC lines; through the same `WarmPool`), each request a fresh unsaved conversation with TeX Lantern's one-line instructions instead of Codex's agent prompt and without the tools a note never needs (sub-agents, commands, goals, images, web search, your MCP servers): the fixed part of a request went from about 43,000 to about 3,800 characters in a measurement with a stand-in model server. A Codex that cannot stay open gets one lean `codex exec` per request (`providers/codex.ts`), stepping down once when a version refuses a flag. When a request ends without an answer, a short word appears at the cursor in place of "AI is writing…" (`say` in `services/ai-service.ts`), not a corner notice.
 - `learning/ai-memory.ts`: AI answers you accepted. Compared by the wording left after dropping phrases like “by … we get”: enough shared characters (words in English), and about the same thing (the last two characters must match, so “three-phase current” never gets the voltage formula). No model, no vectors. Stored in the habit data, so “My habits” can show, delete and export them.
 - When the local answer is sure (in the formula library, written in your notes, or a similar accepted AI answer), `watcher.ts` sends nothing and counts one saved request (`SuggestionService.sureLocally`).
 
@@ -94,7 +152,7 @@ More hard rules (also checked by the script):
 
 ## Math said in plain words
 
-`core/spoken/` reads math said in words, with no AI: `二分之一`, `根号下x加一`, `x的平方除以2`, `x从0到1的积分`, `x squared plus 1`. It sits in the core so a `;;` request, the words inside a formula and the words in running text (no `$` yet) all get the same answer. `text.ts` tidies and reads Chinese numbers, `expr.ts` reads one expression, `forms.ts` the calculus phrases, `index.ts` a whole formula, `tail.ts` the math at the end of a line of text (never starting inside a word, a number, or after an operator word: never half of it). The rule that keeps it safe: all of it reads, or there is no answer (AI may give one).
+`core/spoken/` reads math said in words, with no AI: `二分之一`, `根号下x加一`, `x的平方除以2`, `x从0到1的积分`, `x squared plus 1`. It sits in the core so a `;;` request, the words inside a formula and the words in running text (no `$` yet) all get the same answer. `text.ts` tidies and reads Chinese numbers, `expr.ts` reads one expression, `forms.ts` the calculus phrases, `index.ts` a whole formula, `special.ts` fixed-shape requests (choose, conditional probability, 存在…使得, math already typed in symbols), `tail.ts` the math at the end of a line of text (never starting inside a word, a number, or after an operator word: never half of it). The rule that keeps it safe: all of it reads, or there is no answer (AI may give one).
 
 ## What a feature looks like
 
@@ -136,7 +194,7 @@ Features are asked in the order of `BUILT_IN` in `features/index.ts`. A future a
 1. `editor/ghost-field.ts` sees that you typed (it waits while an IME is still composing).
 2. `services/suggestion-service.ts` takes the text around the cursor and calls `suggest()` in `core/engine.ts`.
 3. `core/context.ts` scans once to tell whether the cursor is in text, a formula, a code block, inline code, or a money amount like `$5`. `contextAt(doc, pos)` shares that scan with every part asking on the same keystroke, and remembers the state at a line start every ~2000 characters; `editor/context-carry.ts` hands the states before an edit to the next version of the note, so a keystroke in a long note scans only from the last remembered line (`tests/perf.test.ts` checks it against a scan from the top on random notes and edits).
-4. The engine asks each feature in order. The first one with a hint gives the list; a later one only adds what it is surer of (`core/confidence.ts`: how sure each kind of suggestion is, 0–100, e.g. a formula named in the words 90, only the `$` sign 20). The list is shown surest first; how often you take a suggestion moves it up to 10 either way (`learning/mastery.ts`), and your habits order the ones that are equally sure.
+4. The engine asks each feature in order. The first one with a hint gives the list; a later one only adds what it is surer of (`core/confidence.ts`: how sure each kind of suggestion is, 0–100, e.g. a formula named in the words 90, only the `$` sign 20). The list is shown surest first; how often you take a suggestion moves it up to 10 either way (`learning/mastery.ts`), and your habits order the ones that are equally sure (by `habitId`: the candidate itself, e.g. which formula, where one rule offers several). While you type, `editor/ghost-field.ts` shows suggestions below 50 only after a 350 ms pause (`editor/watcher.ts`), so a bare word that may start a sentence does not flash; typing exactly the start of the gray text keeps the rest without recomputing.
 5. Right after `$`, `features/formula-guess` guesses the whole formula from the library, your notes and the AI cache.
 6. `learning/habits.ts` re-ranks by your habits; `editor/widget.ts` draws the gray text, the hint and the preview.
 7. On Tab, `editor/keys.ts` first passes `editor/guard.ts` (not composing, one cursor, no selection, a normal note editor), then inserts the text as a single undo step.

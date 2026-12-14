@@ -65,6 +65,9 @@ export interface AskHow {
   auto?: boolean;
   /** The answer so far, while it is being written. */
   onPartial?: (text: string) => void;
+  /** The Check button: also learn which model the program really uses, where it can tell. */
+  check?: boolean;
+  onModel?: (model: string) => void;
 }
 
 /** Sends prompts to whichever backend the settings name; knows nothing about any backend itself. */
@@ -94,35 +97,53 @@ export class AiClient {
     book.sent(kind, !!h.auto);
     let reported = false, warm: boolean | null = null;
     const t0 = Date.now();
+    // One time limit for the whole request: waiting behind another one, starting the program, a second try. Whatever
+    // a program does, the request ends by then (so "AI is writing…" never stays for good).
+    const timeoutMs = h.timeoutMs ?? 30000, deadline = t0 + timeoutMs;
+    let timer = 0;
+    const late = new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error("timeout")), timeoutMs + 300); });
     try {
-      const reply = await provider.ask({
-        command: provider.http ? s.aiBaseUrl : s.aiCommand, apiKey: provider.http ? this.key() : undefined, model: s.aiModel, prompt, timeoutMs: h.timeoutMs ?? 30000,
+      const reply = await Promise.race([late, provider.ask({
+        command: provider.http ? s.aiBaseUrl : s.aiCommand, apiKey: provider.http ? this.key() : undefined, model: s.aiModel, prompt, timeoutMs, deadline,
         onUsage: u => { if (u) { reported = true; book.answered(u, prompt, ""); } },
         onRetry: () => book.sent(kind, !!h.auto, true),
         onPartial: h.onPartial,
         queue: !h.auto, // what you asked for waits for a request on its way instead of being refused
         onPath: w => { warm = w; },
-      });
+        check: h.check, onModel: h.onModel,
+      })]);
       if (!reported) book.answered(null, prompt, reply);
       book.took(Date.now() - t0, warm);
       return reply;
     } catch (e) {
       if ((e as Error).message === "busy") book.notSent(kind, !!h.auto); else book.failed();
       throw e;
+    } finally {
+      window.clearTimeout(timer);
+      if (!provider.http) this.watchIdle(); // a program may be kept open now
     }
   }
 
-  stop() { listProviders().forEach(p => p.stop()); }
+  stop() { listProviders().forEach(p => p.stop()); this.stopWatching(); }
 
   /** Start the chosen program ahead of the first request, if it keeps one open (sends nothing, no quota). */
   warmUp() {
     const s = this.settings();
     if (s.aiBackend === "off") return;
     getProvider(s.aiBackend)?.warmUp?.(s.aiCommand, s.aiModel);
+    this.watchIdle();
   }
 
-  /** Stop a kept-open program nobody used for a long time. */
-  sweep() { listProviders().forEach(p => p.sweep?.()); }
+  /** Stop a kept-open program nobody used for a long time. True while one is still open. */
+  sweep(): boolean { return listProviders().map(p => p.sweep?.() ?? false).some(Boolean); }
+
+  /** Check once a minute for an idle program to close, only while one is open: no timer runs when nothing is open. */
+  private idleTimer: number | null = null;
+  private watchIdle() {
+    if (this.idleTimer !== null) return;
+    this.idleTimer = window.setInterval(() => { if (!this.sweep()) this.stopWatching(); }, 60_000);
+  }
+  private stopWatching() { if (this.idleTimer !== null) window.clearInterval(this.idleTimer); this.idleTimer = null; }
 }
 
 /** Prompt for guessing the whole formula the user is about to write right after typing $ (kept short: ~1k tokens). */

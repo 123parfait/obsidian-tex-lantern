@@ -5,7 +5,7 @@
 import type { AiProvider, ModelChoice } from "../ai/provider";
 import type { CoachSettings } from "../settings/settings";
 
-export type AiProblemKind = "missing" | "signed-out" | "model-gone" | "no-key";
+export type AiProblemKind = "missing" | "signed-out" | "model-gone" | "no-key" | "too-old";
 export interface AiProblem { kind: AiProblemKind; provider: AiProvider; exe: string | null; model?: string }
 
 export interface HealthDeps {
@@ -50,6 +50,7 @@ export function problemText(p: AiProblem, T: (zh: string, en: string) => string)
     return { reason: p.kind === "no-key" ? T("还没填好 AI 服务的地址或 API key", "The AI service address or API key is missing") : T("AI 服务说 API key 不对或已过期", "The AI service says the API key is wrong or expired"), fix };
   }
   if (p.kind === "missing") return { reason: T(`没找到 ${n}（可能被卸载了）`, `${n} was not found (maybe uninstalled)`), fix: T("点一下打开安装窗口", "Click to open the installer") };
+  if (p.kind === "too-old") return { reason: T(`${n} 用不了它的模型，多半是版本太旧`, `${n} cannot use its model, most likely it is out of date`), fix: T("点一下打开更新窗口", "Click to open the update") };
   if (p.kind === "signed-out") return { reason: T(`${n} 退出登录了`, `${n} is signed out`), fix: T("点一下打开登录窗口", "Click to open sign-in") };
   return { reason: T(`${n} 里已经没有你选的模型 ${p.model ?? ""}`, `${n} no longer offers the model you picked (${p.model ?? ""})`), fix: T("点一下换回默认模型", "Click to switch to the default model") };
 }

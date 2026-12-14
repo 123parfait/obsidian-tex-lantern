@@ -106,3 +106,60 @@ import { contextCarry } from "../src/editor/context-carry";
   console.log(`  (math said in words, end of a long line: ${each.toFixed(2)} ms a keystroke)`);
   eq("math said in words: a keystroke on a long line stays fast (< 3 ms)", each < 3, true);
 }
+
+// Typing benchmark (0.4.4): every keystroke of a mixed note through the real pipeline, after warmUp() (what the
+// plugin does once Obsidian has settled). Median, P95, P99 and the slowest one must stay low.
+{
+  const app = fakeApp();
+  app.service.warmUp();
+  const lines = ["# 电机控制实验笔记", "今天测了转速，误差小于百分之二。", "由欧姆定律可得 $V = IR$。", "所以面积是二分之一，x的平方加一", "三分之二乘以x的平方加根号五等于y",
+    "$\\frac{a}{b} + \\alpha + x的平方除以2$", "- [ ] 买牛奶", "| a | b |", "表格里的数据不对，标题是电机控制，先别改。", "期末复习得分 70/100",
+    "The quick brown fox jumps over the lazy dog and x squared plus 1.", "请帮我做个电机控制表格", ";;x从0到1的积分", "动能 $"];
+  let text = "";
+  const times: number[] = [];
+  for (let round = 0; round < 3; round++) for (const l of lines) {
+    for (const ch of l) {
+      text += ch;
+      const lineBefore = text.slice(text.lastIndexOf("\n") + 1);
+      const t0 = performance.now();
+      app.service.candidates({ textBefore: text, lineBefore, lineAfter: "", nextLine: null, pos: text.length, scene: "" });
+      times.push(performance.now() - t0);
+    }
+    text += "\n";
+  }
+  times.sort((a, b) => a - b);
+  const q = (p: number) => times[Math.floor(p * (times.length - 1))];
+  console.log(`  (typing ${times.length} keystrokes: median ${q(0.5).toFixed(2)} ms, P95 ${q(0.95).toFixed(2)}, P99 ${q(0.99).toFixed(2)}, max ${times[times.length - 1].toFixed(2)})`);
+  eq("typing benchmark (rule: P95 < 5 ms): median < 1 ms, P95 < 4 ms, P99 < 8 ms, slowest < 30 ms", [q(0.5) < 1, q(0.95) < 4, q(0.99) < 8, times[times.length - 1] < 30], [true, true, true, true]);
+}
+
+// Performance rule (ARCHITECTURE.md): background work keeps the main thread under 8 ms at a time. A 290,000-character
+// note full of formulas (the user's worst case: 146–216 ms in one go before 0.4.4) is learned in slices.
+import { VaultIndex } from "../src/learning/vault-index";
+import { Learner } from "../src/learning/learner";
+import { SLICE_MS } from "../src/learning/slices";
+await (async () => {
+  const line = (i: number) => `由电压方程可得转矩 $T_{${i}} = \\frac{3}{2} p \\psi_f i_q + \\sqrt{3}UI\\cos\\varphi_{${i}}$，再代入 $P = \\omega T$ 得到功率。The induction machine model.\n`;
+  let note = "";
+  for (let i = 0; note.length < 290000; i++) note += line(i);
+  const t0 = performance.now();
+  new Learner().setNote("a.md", note);
+  const once = performance.now() - t0;
+  const slices: number[] = [];
+  const pause = () => new Promise<void>(r => setImmediate(r));
+  const sl = { budgetMs: SLICE_MS, pause, onSlice: (ms: number) => slices.push(ms) };
+  const idx = new VaultIndex({ list: () => ["a.md"], read: async () => note, enabled: () => true, stamp: () => String(slices.length) }, undefined, sl);
+  await idx.update("a.md");
+  await idx.update("a.md"); // learned again after an edit (the old numbers out, the new in)
+  const worst = Math.max(...slices);
+  console.log(`  (learning a ${note.length}-char note: ${once.toFixed(0)} ms in one go; in slices the longest ${worst.toFixed(1)} ms)`);
+  eq("background learning: no slice over 8 ms", worst < 8, true);
+  // typing on and on: learning goes on in the gaps, in smaller slices, and still finishes (user: "一直打字是不是就读不了了")
+  const busySlices: number[] = [];
+  let gaps = 0;
+  const idx2 = new VaultIndex({ list: () => ["b.md"], read: async () => note, enabled: () => true }, undefined,
+    { budgetMs: SLICE_MS, busyBudgetMs: 2, pause, busy: () => true, idle: () => { gaps++; return pause(); }, onSlice: ms => busySlices.push(ms) });
+  await idx2.update("b.md");
+  eq("typing all the time: the note is still learned, only in the gaps", [idx2.learner.has("b.md"), gaps > 5], [true, true]);
+  eq("typing all the time: slices stay small (< 4 ms)", Math.max(...busySlices.slice(1)) < 4, true);
+})();

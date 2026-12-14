@@ -44,7 +44,7 @@ setLang("zh");
 // Requests
 const g = globalThis as unknown as { window?: unknown };
 const oldWindow = g.window;
-g.window = { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), clearTimeout: (id: number) => clearTimeout(id) };
+g.window = { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), clearTimeout: (id: number) => clearTimeout(id), setInterval: () => 0, clearInterval: () => {} };
 await (async () => {
   const sent: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
   setPost(async (url, headers, body) => {

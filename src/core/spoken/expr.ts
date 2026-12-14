@@ -40,8 +40,10 @@ class Expr extends Reader {
       const from = this.i;
       const right = this.product();
       if (right === null || sizeOfLast(this.s.slice(from, this.i))) return null;
-      // "x减1的平方": (x-1)² or x-1²? Not sure: no answer, AI can ask the text around it
-      if (/^\d+(?:\.\d+)?\^/.test(right)) return null;
+      // "x减1的平方": (x-1)² or x-1²? Not sure: no answer, AI can ask the text around it. After a power said the same
+      // way ("3的三次方加上2的平方", "x的平方加1的平方") the two are parallel: each power is its own
+      // Only the usual case is unsure: a letter, then a small number squared or cubed ("50减去三的十次方" is clear)
+      if (/^\d\^(?:\{[23]\}|[23])$/.test(right) && /[A-Za-z]$/.test(left)) return null;
       left = `${left} ${SUM_OPS[op]} ${right}`;
     }
   }
@@ -115,7 +117,8 @@ class Expr extends Reader {
     if (this.eat("根号", "开根号", "sqrt", "square root of", "the square root of", "root of")) {
       const u = this.unary();
       // "根号x平方加y平方": the root of all of it, or of x² only? Not sure: no answer (根号下… says it clearly)
-      if (u === null || (!u.startsWith("(") && this.peekWord(Object.keys(SUM_OPS)))) return null;
+      // A number is clear though: "根号二加一" is √2 + 1, and "根号二的立方" is the same number either way
+      if (u === null || (!u.startsWith("(") && !/^\d+(?:\.\d+)?(?:\^(?:\{[^{}]*\}|\w))?$/.test(u) && this.peekWord(Object.keys(SUM_OPS)))) return null;
       return `\\sqrt{${unwrap(u)}}`;
     }
     if (this.eat("the square of", "square of")) { const u = this.unary(); return u === null ? null : pow(u, "2"); }

@@ -5,10 +5,12 @@ import { tabOut } from "./math-assist";
 import { isolateHistory } from "@codemirror/commands";
 import { mayTakeKey, mayTakeSelectionKey } from "./guard";
 import { checkNext } from "./line-check";
-import { addRule, ruleIn } from "../services/ask";
+import { addRule, askedOn, ruleIn, shortcutOf } from "../services/ask";
+import { addShortcut } from "../learning/own-words";
 import { platform } from "../platform";
 import { EditorView, keymap } from "@codemirror/view";
 import { Notice } from "obsidian";
+import { habitId } from "../core";
 import type { AiCtx, GhostCtx, LearningCtx } from "../plugin-context";
 import type { Suggestion } from "../core";
 import { intentOf } from "../features/intents";
@@ -34,8 +36,10 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     if (!s || !(isSel(s) ? mayTakeSelectionKey(view, s.from, s.to ?? s.pos) : mayTakeKey(view)) || view.state.selection.main.head !== s.pos) return false;
     if (suggestOpen()) return false; // let Obsidian's own popup (tags, links) keep Tab
     if (s.id === "ai-wait") return true; // AI is still writing: Tab waits for the whole answer
+    // A ";;" request that ran out of time: Tab asks again (anywhere else the note at the cursor is only a note)
+    if (s.id === "ai-error") return askKey(view, { ...s, id: "ask" }, true);
     // ";;request": Tab asks AI, or keeps a rule you taught
-    if (s.id === "ask" || s.id === "ask-rule") return askKey(view, s);
+    if (s.id === "ask" || s.id === "ask-rule" || s.id === "ask-short") return askKey(view, s);
     if (!plugin.shown(s).insert) return false;
     const caret = s.insert.indexOf("§");
     const text = s.insert.replace(/§/g, "");
@@ -53,7 +57,7 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     const learned = plugin.settings.learned;
     learned[s.id] = (learned[s.id] ?? 0) + 1;
     learned["accepted-any"] = (learned["accepted-any"] ?? 0) + 1; // after a few, the "more options" note may show
-    plugin.habits.pick(g?.key ?? "", s.id, plugin.sceneOf(view.state));
+    plugin.habits.pick(g?.key ?? "", habitId(s), plugin.sceneOf(view.state));
     plugin.noteAccepted(s);
     // A formula you might adjust right away: watch it, and learn your version if you change it
     if (text.length >= 3 && (s.math || text.includes("$"))) plugin.watchEdit(view, s.from, s.from + text.length, text);
@@ -83,9 +87,21 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     return true;
   };
   plugin.acceptNow = accept;
-  const askKey = (view: EditorView, s: Suggestion): boolean => {
+  const askKey = (view: EditorView, s: Suggestion, retry = false): boolean => {
+    const line = view.state.doc.lineAt(s.pos), asked = askedOn(line.text.slice(0, s.pos - line.from), plugin.settings.askTrigger);
+    if (retry) { if (!asked) return false; void plugin.aiAsk(view, line.from + asked.start, asked.request); return true; }
     const request = view.state.doc.sliceString(s.from, s.pos).slice((plugin.settings.askTrigger || ";;").length).trim();
     if (s.id === "ask") { void plugin.aiAsk(view, s.from, request); return true; }
+    const short = s.id === "ask-short" ? shortcutOf(request, plugin.settings.habits.words) : null;
+    if (short) {
+      // kept here only (never sent to AI); said right where the request was
+      addShortcut(plugin.habits.d.short, short.abbr, short.to);
+      view.dispatch({ changes: { from: s.from, to: s.pos }, effects: clearEffect.of(null), userEvent: "delete" });
+      view.dispatch({ effects: setEffect.of({ items: [{ id: "short-saved", from: s.from, pos: s.from, insert: "", replace: false, math: false, keepHint: true,
+        hint: T(`记住了：以后打 ${short.abbr} 就给「${short.to}」（我的习惯里能删）`, `Remembered: typing ${short.abbr} now offers “${short.to}” (remove it in My habits)`) }], index: 0 }) });
+      void plugin.saveNow();
+      return true;
+    }
     const rule = ruleIn(request);
     if (!rule) return false;
     plugin.settings.aiRules = addRule(plugin.settings.aiRules, rule);
@@ -131,7 +147,7 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     plugin.cancelAi(view); // drop an AI answer still on its way (in this editor only)
     const s = g.items[g.index];
     if (s?.id.startsWith("check:")) { view.dispatch({ effects: clearEffect.of(null) }); checkNext(view); return true; } // skip this one
-    if (s && !s.id.startsWith("ai") && !s.keepHint && plugin.habits.skip(s.id, plugin.settings.muteAfter)) {
+    if (s && !s.id.startsWith("ai") && !s.keepHint && plugin.habits.skip(habitId(s), plugin.settings.muteAfter)) {
       new Notice(T(`以后不再提示：${s.label ?? s.hint.slice(0, 20)}（设置里可以恢复）`, `Won't suggest this again: ${s.label ?? s.hint.slice(0, 30)} (restore in settings)`), 6000);
     }
     void plugin.saveNow();

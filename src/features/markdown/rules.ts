@@ -1,4 +1,4 @@
-import { Suggestion, ins, messyMath, plainMath, spokenSoFar, spokenTail } from "../../core";
+import { Suggestion, ins, inFilePath, messyMath, plainMath, spokenSoFar, spokenTail } from "../../core";
 
 /** Every Obsidian-native Markdown syntax (no other plugins). */
 export function markdownRules(pos: number, before: string, after: string, firstLine: boolean, nextLine: string | null, prevLine: string | null = null): Suggestion | Suggestion[] | null {
@@ -131,7 +131,7 @@ export function markdownRules(pos: number, before: string, after: string, firstL
   // Math said in words ("二分之一", "根号下x加一", "x的三次方"): the same reading as inside a formula, when all of it reads
   // Long, messy plain-text math that the rules cannot read as a whole: no hint (AI may offer one), never half of it
   const messy = messyMath(before, false);
-  const said = spokenTail(before);
+  const said = inFilePath(before) ? null : spokenTail(before);
   if (said && (!pm || said.start < pm.start) && !(messy && messy.start < said.start)) return wrap(said.start, said.tex, "白话变成公式");
   if (pm && !(messy && messy.start < pm.start)) {
     const what = pm.square === "2" ? "变成真正的平方" : pm.square === "3" ? "变成真正的立方" : "变成真正的公式";
@@ -166,7 +166,7 @@ export function markdownRules(pos: number, before: string, after: string, firstL
   // Italic: a single * or _ (not part of ** / __), not a list bullet
   for (const [ch, id] of [["*", "italic"], ["_", "italic-u"]] as const) {
     const singles = text.replace(/^\s*[*-] /, "").replace(ch === "*" ? /\*\*/g : /__/g, "").split(ch).length - 1;
-    if (ch === "_" && /\w_\w*$/.test(before)) continue; // snake_case words are not italic
+    if (ch === "_" && (/\w_\w*$/.test(before) || inFilePath(before))) continue; // snake_case words are not italic
     if (singles % 2 === 1 && !before.endsWith(ch) && !/\s$/.test(before) && !after.includes(ch))
       return ins("close-" + id, pos, ch, `补上 ${ch} 收尾，中间的字会变斜`);
   }

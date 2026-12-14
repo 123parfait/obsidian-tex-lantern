@@ -10,8 +10,10 @@ export interface CoachSettings {
   enabled: boolean;
   showHints: boolean;
   fadeAfter: number;              // hide a rule's explanation after accepting it this many times (0 = never)
-  learnFromVault: boolean;        // longer ghost text from formulas/words already in the notes
+  learnFromVault: boolean;
+  learnHabits: boolean;           // remember what you choose, change and write (the habits); off = nothing new is kept        // longer ghost text from formulas/words already in the notes
   showPreview: boolean;           // render what the text will look like after accepting
+  previewSize: { w: number; h: number } | null; // the preview box as you dragged it (null = it fits its content)
   language: "auto" | Lang;
   muteAfter: number;              // Esc on the same hint this many times → stop showing it (0 = never)
   habits: HabitData;
@@ -38,7 +40,7 @@ export interface CoachSettings {
   aiBaseUrl: string;              // address of a web AI service (provider "openai": DeepSeek, Qwen, Kimi, Zhipu…)
   aiKeys: Record<string, string>; // API keys on Obsidian older than 1.11.4 (newer ones keep them in Obsidian's secret storage)
   aiModel: string;
-  aiModels: Record<string, { version: string | null; list: ModelChoice[] }>; // last model list per provider (refreshed on Check / new version)
+  aiModels: Record<string, { version: string | null; list: ModelChoice[]; actual?: string }>; // last model list per provider (refreshed on Check / new version); actual = the model "default" really used at the last Check
   aiBudget: AiBudget;             // how much AI may do: see BUDGETS (default "save": only when you press the AI key)
   aiUsage: AiUsage;               // today's AI numbers (requests, reported tokens, saved requests, acceptance)
   aiDays: DayStat[];              // one line per earlier day: suggestions taken, how many needed AI (the trend)
@@ -47,7 +49,7 @@ export interface CoachSettings {
 }
 /** Fresh default settings (new objects each time, so nothing is shared between two loads). */
 export const defaults = (): CoachSettings => ({
-  version: 5, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, showPreview: true, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
+  version: 5, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, learnHabits: true, showPreview: true, previewSize: null, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
   aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, learned: {},
 });
 export const DEFAULTS: CoachSettings = defaults();
@@ -68,6 +70,8 @@ export function migrateSettings(raw: unknown): CoachSettings {
   for (const k of OBSOLETE) delete d[k];
   const s = Object.assign(defaults(), d) as CoachSettings;
   s.learned = Object.assign({}, s.learned);
+  const ps = s.previewSize as unknown as { w?: unknown; h?: unknown } | null;
+  s.previewSize = ps && typeof ps.w === "number" && typeof ps.h === "number" ? { w: ps.w, h: ps.h } : null;
   // Counts for tags and property names from your notes can pile up: keep the most seen ones
   const fromNotes = Object.fromEntries(Object.entries(s.learned).filter(([k]) => k.includes("prop-")));
   if (Object.keys(fromNotes).length > MAX_NOTE_COUNTS) { keepTop(fromNotes, MAX_NOTE_COUNTS); for (const k of Object.keys(s.learned)) if (k.includes("prop-") && !(k in fromNotes)) delete s.learned[k]; }

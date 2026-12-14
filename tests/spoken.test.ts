@@ -5,6 +5,7 @@
 import { eq } from "./harness";
 import { fakeApp } from "./fake-app";
 import { spokenMath } from "../src/core/spoken";
+import { suggest } from "../src/core";
 import { askItems } from "../src/services/ask";
 import { AiMemory } from "../src/learning/ai-memory";
 
@@ -76,4 +77,52 @@ for (const said of ["学习计划", "今天天气", "abc", "x", "12", "做一个
   eq("every step of x的平方加一 has an answer once x的平方 is typed", ["x的平方", "x的平方加", "x的平方加一"].map(t => top(t)?.[0]), ["wrap-math", "spoken-wait", "wrap-math"]);
   const quiet = ["十分之一的人", "我们先加一个", "今天的平方米", "wo de pingfang mi", "误差小于百分之二", "期末复习得分 70/100", "成绩：85/100", "rated 4/5", "二分之一，"];
   eq("text: ordinary words, scores and finished pieces stay quiet", quiet.filter(t => top(t)?.[0] === "wrap-math"), []);
+}
+
+// ── 0.4.4: phrases ;; used to send to AI ──
+{
+  const cases: [string, string][] = [
+    ["P(A|B)", "P(A \\mid B)"], ["A发生的条件下B的概率", "P(B \\mid A)"], ["C n k", "\\binom{n}{k}"], ["C_n^k", "\\binom{n}{k}"],
+    ["n选k", "\\binom{n}{k}"], ["从n个里选k个", "\\binom{n}{k}"], ["排列数A n m", "A_{n}^{m}"], ["1到n的和", "\\sum_{i=1}^{n} i"],
+    ["e的iπ加1等于0", "e^{i\\pi} + 1 = 0"], ["f:A→B", "f\\colon A \\to B"], ["存在x使得f(x)等于0", "\\exists x,\\ f(x) = 0"],
+    ["对任意x都有x平方大于等于0", "\\forall x,\\ x^{2} \\geq 0"], ["位移s对时间t的导数", "\\frac{ds}{dt}"], ["y是x的函数", "y = f(x)"], ["x属于0到1", "x \\in [0, 1]"],
+  ];
+  eq("0.4.4 phrases read locally", cases.map(([t]) => spokenMath(t)), cases.map(([, w]) => w));
+  eq("0.4.4: C and A only with a space or _ ^ between (Cab, ABC are words)", [spokenMath("Cab"), spokenMath("ABC")], [null, null]);
+}
+
+// Not phrase by phrase: the reader is a grammar (numbers in figures or words, letters, fractions, roots, powers, + - × ÷,
+// =). User report (0.4.3): "三的三次方加上2的平方等于50的十次方" gave nothing, and halfway only "2的平方等于5" was
+// wrapped, leaving "三的三次方加上" outside. Generated sentences check the grammar as a whole, not a list of them.
+{
+  eq("user: three cubed plus two squared", spokenMath("三的三次方加上2的平方等于50的十次方"), "3^{3} + 2^{2} = 50^{10}");
+  eq("parallel powers are each their own", [spokenMath("x的平方加1的平方"), spokenMath("2的三次方减去3的平方等于负1")], ["x^{2} + 1^{2}", "2^{3} - 3^{2} = -1"]);
+  eq("root of a number is clear", [spokenMath("根号二加一"), spokenMath("根号二的立方加上2")], ["\\sqrt{2} + 1", "\\sqrt{2^{3}} + 2"]);
+  eq("still unsure: a letter minus a small number squared", [spokenMath("x减1的平方"), spokenMath("根号x平方加y平方")], [null, null]);
+  const nums = ["三", "2", "十二", "50", "x", "y", "二分之一", "根号二"], pows = ["", "的平方", "的立方", "的三次方", "的十次方"];
+  const ops = ["加上", "加", "减去", "乘以", "除以"], lead = ["所以", "可以得到", "我们有", ""];
+  let seed = 11;
+  const r = (k: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % k; };
+  const term = () => nums[r(nums.length)] + pows[r(pows.length)];
+  const first = (line: string) => suggest(line, line, "")[0];
+  let read = 0, whole = 0, half = 0, steps = 0;
+  const total = 300;
+  for (let i = 0; i < total; i++) {
+    let e = term();
+    for (let j = 0, k = 1 + r(2); j < k; j++) e += ops[r(ops.length)] + term();
+    if (r(2)) e += "等于" + term();
+    if (spokenMath(e)) read++;
+    const pre = lead[r(lead.length)], line = pre + e;
+    const s = first(line);
+    if (s?.id === "wrap-math" && line.length - (s.pos - s.from) === pre.length) whole++;
+    // While it is being typed: a formula from where the math starts, "keep going", or nothing; never a later half
+    if (i % 3 === 0) for (let n = 1; n <= e.length; n++) {
+      steps++;
+      const t = first(pre + e.slice(0, n));
+      if (t?.id === "wrap-math" && pre.length + n - (t.pos - t.from) > pre.length) half++;
+    }
+  }
+  eq(`generated: ${total} sentences read (letter ± small number squared is the only unsure kind)`, read >= total * 0.97, true);
+  eq("generated: wrapped whole in running text", whole, total);
+  eq(`generated: ${steps} typing steps, none wraps half`, half, 0);
 }

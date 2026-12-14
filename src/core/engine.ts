@@ -1,6 +1,6 @@
-// The candidate pipeline: ask each feature in turn. The first one with something to say gives the list; a later one
-// only adds what it is surer of than that list's best (core/confidence.ts), so asking order alone never hides it.
-import { baseSure, bySure } from "./confidence";
+// The candidate pipeline: every feature that works here is asked, and all their candidates compete in one list,
+// surest first (core/confidence.ts), so the order features are asked in never decides what shows.
+import { bySure } from "./confidence";
 import { MathCtx, isQuiet, mathContext } from "./context";
 import { activeFeatures, safeFeatureCall } from "./feature";
 import { MAX_ITEMS, Suggestion } from "./types";
@@ -12,17 +12,14 @@ export function suggest(textBefore: string, lineBefore: string, lineAfter: strin
   ctx: MathCtx = mathContext(textBefore)): Suggestion[] {
   if (isQuiet(ctx)) return [];
   const input = { textBefore, lineBefore, lineAfter, nextLine, pos: textBefore.length, ctx, inMath: ctx.mode !== "none" };
-  let out: Suggestion[] = [], best = -1;
+  let out: Suggestion[] = [];
   for (const f of activeFeatures()) {
     if (!f.rules || !(f.zones ?? DEFAULT_ZONES).includes(ctx.zone)) continue;
     const rules = f.rules;
     const r = safeFeatureCall<Suggestion | Suggestion[] | null>(f, "rules", () => rules(input), null);
     const list = r === null ? [] : Array.isArray(r) ? r : [r];
-    const take = out.length ? list.filter(s => baseSure(s) > best) : list;
-    if (!take.length) continue;
-    for (const s of take) s.math = ctx.mode !== "none";
-    if (!out.length) best = Math.max(...take.map(baseSure));
-    out = out.concat(take);
+    for (const s of list) s.math = ctx.mode !== "none";
+    out = out.concat(list);
   }
   return bySure(out).slice(0, MAX_ITEMS);
 }

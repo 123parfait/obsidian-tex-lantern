@@ -29,6 +29,9 @@ eq("slots in \\frac", slotOrder(detectSlots("\\frac{}{}"), 6), [8]);
   eq("more note: after a few accepts → plain words", moreNote(g, { "accepted-any": MORE_AFTER }).includes("还有 1 个写法"), true);
   eq("more note: key known → nothing", moreNote(g, { "accepted-any": 50, cycle: MORE_KNOWN }), "");
   eq("more note: while looking through them", moreNote({ ...g, index: 1 }, {}), "第 2 个写法，共 2 个");
+  const guess = { items: [s("formula-guess"), s("open-inline")], index: 0 };
+  eq("more note: a guessed whole formula says the empty one is a key away, from the start", moreNote(guess, {}).startsWith("只要空公式？按 "), true);
+  eq("more note: … until the key is known", moreNote(guess, { cycle: MORE_KNOWN }), "");
   eq("more note: one option → nothing", moreNote({ items: [s("a")], index: 0 }, { "accepted-any": 50 }), "");
 }
 
@@ -147,6 +150,23 @@ eq("slots in \\frac", slotOrder(detectSlots("\\frac{}{}"), 6), [8]);
   eq("backspace to $: hint again", [st.doc.toString(), st.field(field)?.items[0]?.id], ["$", "open-inline"]);
   st = st.update({ changes: { from: 0, to: 1 }, userEvent: "delete" }).state;
   eq("other deletes (cut, Tab-delete) stay quiet", st.field(field), null);
+  // Typing on (0.4.4): sure ones show at once, less sure ones wait for a pause (editor/watcher.ts shows them then)
+  const typeIn = (doc: string, text: string) => {
+    let s2 = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [field] });
+    for (const ch of text) s2 = s2.update({ changes: { from: s2.selection.main.head, insert: ch }, selection: { anchor: s2.selection.main.head + 1 }, userEvent: "input.type" }).state;
+    return s2;
+  };
+  eq("typing: a bare word (表格) waits for a pause", typeIn("", "表格").field(field), null);
+  eq("typing: a request with a verb shows at once", typeIn("", "做个表格").field(field)?.items[0]?.id, "intent:table");
+  eq("typing: a named formula shows at once", typeIn("由勾股定理可得 ", "$").field(field)?.items[0]?.id, "formula-guess");
+  eq("typing: the lone $ tip waits for a pause", typeIn("这里 ", "$").field(field), null);
+  // Typing exactly what the gray text says: the rest stays, nothing recomputed
+  const bold = typeIn("", "**粗体");
+  const before = bold.field(field)?.items[0];
+  const after = bold.update({ changes: { from: bold.selection.main.head, insert: "*" }, selection: { anchor: bold.selection.main.head + 1 }, userEvent: "input.type" }).state;
+  eq("type-through: the rest of the gray text stays", [before?.insert, after.field(field)?.items[0]?.insert, after.field(field)?.items[0]?.pos], ["**", "*", after.selection.main.head]);
+  const other = bold.update({ changes: { from: bold.selection.main.head, insert: "啊" }, selection: { anchor: bold.selection.main.head + 1 }, userEvent: "input.type" }).state;
+  eq("type-through: typing something else computes again", other.field(field)?.items[0]?.insert, "**");
 }
 
 // New keys without a restart (main.ts applyKeys): the key bindings sit in their own array inside the registered

@@ -26,17 +26,17 @@ export const claude: AiProvider = {
   version: configured => findVersion("claude", configured),
   command: (action, exe) => commandFor("claude", action, exe),
 
-  async ask({ command: configured, model, prompt, timeoutMs, onUsage, onRetry, onPartial, queue, onPath }) {
+  async ask({ command: configured, model, prompt, timeoutMs, deadline, onUsage, onRetry, onPartial, queue, onPath }) {
     const command = resolveCommand("claude", configured);
-    const r = await pool.ask({ command, model, prompt, timeoutMs, onUsage, onPartial, queue });
+    const r = await pool.ask({ command, model, prompt, timeoutMs, deadline, onUsage, onPartial, queue });
     if (r) { onPath?.(r.warm); return r.reply; }
     // No kept-open process here (this Claude Code refused its start flags): a plain one-shot call
     if (pool.levelFor(command, model) < 2) onRetry?.();
     onPath?.(false);
-    return runOnce({ backend: "claude", command, model, prompt, timeoutMs, onUsage });
+    return runOnce({ backend: "claude", command, model, prompt, timeoutMs, deadline, onUsage });
   },
 
   warmUp(configured, model) { pool.warmUp(resolveCommand("claude", configured), model); },
-  sweep() { pool.sweep(); },
+  sweep() { return pool.sweep(); },
   stop() { pool.stop(); },
 };

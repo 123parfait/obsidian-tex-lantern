@@ -121,6 +121,7 @@ eq("every listed word works alone", wrong, []);
   eq("topic: 期末复习清单 → heading + to-dos", ins("给我列一份期末复习清单"), "## 期末复习\n\n- [ ] §\n- [ ] \n- [ ] ");
   eq("topic: a longer topic", ins("三相异步电机参数表格")?.split("\n")[0], "## 三相异步电机参数");
   eq("topic: English keeps the whole name", ins("make a shopping list")?.split("\n")[0], "## Shopping list");
-  eq("no topic: only the structure named", [ins("表格"), ins("待办清单"), ins("有序列表"), ins("to do list"), ins("三行五列的表格")].map(x => x?.startsWith("## ")), [false, false, false, false, false]);
+  eq("topic: words that also name something else are still the topic (0.4.4)", ["请帮我做个学习计划表格", "请帮我做个微积分表格", "给我列一份公式推导清单"].map(l => ins(l)?.split("\n")[0]), ["## 学习计划", "## 微积分", "## 公式推导"]);
+  eq("no topic: only the structure named", [ins("表格"), ins("待办清单"), ins("有序列表"), ins("to do list"), ins("三行五列的表格"), ins("代办清单"), ins("个人清单")].map(x => x?.startsWith("## ")), [false, false, false, false, false, false, false]);
   eq("no topic: a sentence about a table stays quiet", [ins("我觉得这个表格"), ins("表格里的数据不对"), ins("标题是电机控制，先别改")], [null, null, null]);
 }

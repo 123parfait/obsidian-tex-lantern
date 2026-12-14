@@ -3,7 +3,11 @@
 // the app passes in how to list and read notes (NoteSource).
 import type { ChangeDesc } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { NoteSource, VaultIndex } from "../learning/vault-index";
+import { IndexStore, NoteSource, VaultIndex } from "../learning/vault-index";
+import { SLICE_MS } from "../learning/slices";
+
+/** Typed this recently: background learning goes on only in the gaps between keys. */
+const TYPING_MS = 1200;
 import { HabitData, Habits, emptyHabits } from "../learning/habits";
 import { styleSummary } from "../learning/style";
 import { AiMemory } from "../learning/ai-memory";
@@ -13,44 +17,87 @@ export class LearningService {
   readonly index: VaultIndex;
   habits = new Habits(emptyHabits());
   private pending = new Map<string, number>();
+  /** When you last changed a note (background learning waits while you type). */
+  private typedAt = 0;
   private watched: { view: EditorView; from: number; to: number; text: string; at: number } | null = null;
 
-  constructor(notes: NoteSource, private settings: () => CoachSettings, private saveSoon: () => void) {
-    this.index = new VaultIndex(notes);
+  constructor(notes: NoteSource, private settings: () => CoachSettings, private saveSoon: () => void, store?: IndexStore) {
+    // background learning in slices of a few ms; while you type it waits (ARCHITECTURE.md: performance rules)
+    this.index = new VaultIndex(notes, store, {
+      budgetMs: SLICE_MS,
+      pause: () => new Promise(r => window.setTimeout(r, 0)),
+      busy: () => Date.now() - this.typedAt < TYPING_MS,
+      // while you type: only in the gaps between keys (at the latest after a second), 2 ms at a time
+      idle: () => new Promise(r => { if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(() => r(), { timeout: 1000 }); else window.setTimeout(r, 200); }),
+      busyBudgetMs: 2,
+    });
   }
 
   get learner() { return this.index.learner; }
+  /** "Learn from my choices": off = habits stay as they are (still used), nothing new is kept. */
+  private learnOn = () => this.settings().learnHabits !== false;
   /** AI answers you took, reused for similar requests (stored with the habits, so export / import / clear include them). */
   get memory() { return new AiMemory(this.habits.d.answers); }
 
   /** Habits from the saved settings (habits unused for about 9 months are forgotten). */
-  load(d: HabitData) { this.habits = new Habits(d); this.habits.prune(); }
+  load(d: HabitData) { this.habits = new Habits(d, this.learnOn); this.habits.prune(); }
 
   /** Replace all learned habits (import, or start over from the habits window). */
   replaceHabits(d: HabitData) {
     this.settings().habits = d;
-    this.habits = new Habits(d);
+    this.habits = new Habits(d, this.learnOn);
     this.saveSoon();
   }
 
-  /** Learning on: read the whole vault. Off: forget at once (reads already running are discarded). */
+  /**
+   * After start-up (off the start-up path): bring back what was learned in earlier sessions from disk. No note is
+   * read here; notes are read as you open and edit them.
+   */
+  start() { void this.index.restore(); }
+
+  /** "Learn from my notes" switched: on → what was kept comes back; off → forget it all, on disk too. */
   async rebuild() {
-    if (this.settings().learnFromVault) await this.index.rebuild(); else this.index.stop();
+    if (this.settings().learnFromVault) await this.index.restore(); else await this.index.forget();
   }
 
-  /** Re-read one note a few seconds after it changes (typing fires "modify" on every save). */
-  relearnSoon(path: string, stillThere: () => boolean) {
+  /** "Learn from the whole vault once" (settings): every note, unchanged ones skipped. Returns how many were read. */
+  async learnAll(): Promise<number> {
+    const n = await this.index.learnAll();
+    await this.index.flush();
+    return n;
+  }
+
+  /**
+   * A note you opened, or edited (once you stop typing for a moment): learn it. Only notes open in an editor:
+   * a sync tool changing many files in the background is not a reason to read them.
+   */
+  relearnSoon(path: string, stillThere: () => boolean, delay = 5000) {
     if (!this.settings().learnFromVault) return;
     window.clearTimeout(this.pending.get(path));
     this.pending.set(path, window.setTimeout(() => {
       this.pending.delete(path);
-      if (stillThere()) void this.index.update(path);
-    }, 5000));
+      if (stillThere()) void this.index.update(path).then(changed => { if (changed) this.saveIndexSoon(); });
+    }, delay));
   }
-  remove(path: string) { this.index.remove(path); }
-  rename(from: string, to: string) { this.index.rename(from, to); }
-  /** Plugin off: no more re-reads, and a full read still running is dropped. */
-  stop() { for (const t of this.pending.values()) window.clearTimeout(t); this.pending.clear(); this.index.stop(); }
+  remove(path: string) { void this.index.remove(path).then(() => this.saveIndexSoon()); }
+  rename(from: string, to: string) { void this.index.rename(from, to).then(() => this.saveIndexSoon()); }
+
+  /** What was learned goes to disk a while after the last change (not on every note). */
+  private saveTimer: number | null = null;
+  private saveIndexSoon() {
+    if (this.saveTimer !== null || !this.index.dirty) return;
+    this.saveTimer = window.setTimeout(() => { this.saveTimer = null; void this.index.flush(); }, 30_000);
+  }
+
+  /** Plugin off: no more reads; what changed is written now, then memory is freed. */
+  stop() {
+    for (const t of this.pending.values()) window.clearTimeout(t);
+    this.pending.clear();
+    if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    void this.index.flush(true); // takes what to write before the next line clears it
+    this.index.stop();
+  }
 
   /** A formula just taken with Tab, watched for a quick change of your own (see Habits.learnEdit). */
   watchEdit(view: EditorView, from: number, to: number, text: string) {
@@ -58,6 +105,7 @@ export class LearningService {
   }
   /** Every editor update: follow the watched formula; once the cursor leaves it (or after 30 s), learn your version. */
   trackEdit(view: EditorView, changes: ChangeDesc | null) {
+    if (changes) this.typedAt = Date.now();
     const w = this.watched;
     if (!w || w.view !== view) return;
     if (changes) { w.from = changes.mapPos(w.from, 1); w.to = Math.max(w.from, changes.mapPos(w.to, -1)); }

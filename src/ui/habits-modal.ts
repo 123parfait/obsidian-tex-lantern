@@ -45,6 +45,10 @@ export class HabitsModal extends Modal {
       "这些是 TeX Lantern 从你打字里记住的东西，只存在这台设备上，不会上传。不想要的点 × 删掉。",
       "What TeX Lantern has learned from your typing. It stays on this device and is never uploaded. Click × to forget an item.") });
 
+    new Setting(el).setName(T("从我的选择里学", "Learn from my choices"))
+      .setDesc(T("关掉后不再记新的，下面已经记住的照样用", "Off: nothing new is kept; what is below is still used"))
+      .addToggle(t => t.setValue(p.settings.learnHabits).onChange(v => { p.settings.learnHabits = v; this.save(); }));
+
     const section = (title: string, empty: string, rows: { text: string; forget: () => void }[]) => {
       new Setting(el).setName(title).setHeading();
       if (!rows.length) { el.createDiv({ cls: "tl-habit-empty", text: empty }); return; }
@@ -81,6 +85,14 @@ export class HabitsModal extends Modal {
       T("还没有。收下 AI 猜的公式后，下次说法差不多时就在本地直接给出。", "Nothing yet. Once you take a formula AI guessed, similar words later get it locally."),
       [...d.answers].reverse().map(r => ({ text: `${r.kind === "rewrite" ? "✎ " : ""}${r.intent}  →  ${r.tex.length > 60 ? r.tex.slice(0, 60) + "…" : r.tex}` + (r.uses ? T(`（省下 ${times(r.uses)}）`, ` (saved ${times(r.uses)})`) : ""),
         forget: () => { d.answers = d.answers.filter(x => x !== r); } })));
+
+    section(T("你写在自己说法后面的公式", "Formulas you write after your own words"),
+      T("还没有。在同一个说法后面写过两次同一条公式（比如「三相功率 $P=…$」），再打这个说法就会提示它。", "Nothing yet. Write the same formula after the same words twice (like “Ohm's law: $V=IR$”), and those words bring it back."),
+      [...d.mine].sort((a, b) => b.t - a.t).map(e => ({ text: `${e.name}  →  ${e.tex.length > 60 ? e.tex.slice(0, 60) + "…" : e.tex}` + (e.lines.length < 2 ? T("（写过 1 次，再写一次就会提示）", " (written once; once more and it is offered)") : ""),
+        forget: () => { d.mine = d.mine.filter(x => x !== e); } })));
+
+    section(T("你教的缩写", "Shortcuts you taught"), T(`还没有。打 ${p.settings.askTrigger}sxgl 就是三相功率 再按 Tab，就能教它一个。`, `None yet. Type ${p.settings.askTrigger}ohm means Ohm’s law and press Tab to teach one.`),
+      Object.entries(d.short).reverse().map(([a, to]) => ({ text: `${a}  →  ${to}`, forget: () => { delete d.short[a]; } })));
 
     section(T("你自己的说法", "Your own words"), T("还没有。", "Nothing yet."),
       Object.entries(d.words).map(([w, kind]) => ({ text: `${w} → ${kind}`, forget: () => { delete d.words[w]; } })));

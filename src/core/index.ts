@@ -6,7 +6,7 @@ export type { MathCtx, Mode, Zone, DocLike } from "./context";
 export { suggest, enHint } from "./engine";
 export { baseSure, bySure, DEFAULT_SURE } from "./confidence";
 export { previewable, previewMarkdown, spaceTable } from "./preview";
-export { plainMath, leadingMath, messyMath, wholeMath, fixTypos } from "./plain-math";
+export { plainMath, leadingMath, messyMath, wholeMath, fixTypos, inFilePath } from "./plain-math";
 export { editDistance, nearestWord, fixZhTypos } from "./fuzzy";
 export { registerFeature, registerPack, clearPacks, activeFeatures, allIntents } from "./feature";
 export type { Feature, Pack, Intent, RuleInput } from "./feature";

@@ -83,7 +83,7 @@ export const FORMULAS: [string[], string][] = [
   [["sigmoid", "sigmoid函数", "逻辑函数", "logistic function"], "\\sigma(x) = \\frac{1}{1 + e^{-x}}"],
   [["relu"], "\\mathrm{ReLU}(x) = \\max(0, x)"],
   [["交叉熵", "cross entropy", "cross-entropy"], "H(p, q) = -\\sum_i p_i \\log q_i"],
-  [["梯度下降", "gradient descent"], "\\theta \\leftarrow \\theta - \\eta \\nabla_\\theta J(\\theta)"],
+  [["梯度下降", "梯度下降公式", "参数更新", "gradient descent"], "\\theta \\leftarrow \\theta - \\eta \\nabla_\\theta J(\\theta)"],
   [["注意力机制", "注意力公式", "attention", "scaled dot-product attention"], "\\mathrm{Attention}(Q, K, V) = \\mathrm{softmax}\\left(\\frac{QK^\\top}{\\sqrt{d_k}}\\right) V"],
   [["线性回归", "linear regression"], "\\hat{y} = w^\\top x + b"],
   // ── Mechanics, heat, waves ──
@@ -162,5 +162,10 @@ export const FORMULAS: [string[], string][] = [
   [["一阶系统", "first-order system"], "G(s) = \\frac{K}{Ts + 1}"],
   [["二阶系统", "second-order system"], "G(s) = \\frac{\\omega_n^2}{s^2 + 2\\zeta\\omega_n s + \\omega_n^2}"],
   [["状态空间方程", "状态空间", "状态方程", "state space"], "\\begin{aligned}\n\\dot{x} &= Ax + Bu \\\\\ny &= Cx + Du\n\\end{aligned}"],
+  [["机械能守恒", "能量守恒", "机械能守恒定律", "conservation of mechanical energy"], "E_{k1} + E_{p1} = E_{k2} + E_{p2}"],
+  [["数列求和", "数列前n项和", "前n项和", "sum of a sequence"], "S_n = \\sum_{i=1}^{n} a_i"],
+  [["向量夹角", "两向量夹角", "向量的夹角", "夹角公式", "向量a和b的夹角", "a和b的夹角", "angle between vectors"], "\\cos\\theta = \\frac{\\vec{a} \\cdot \\vec{b}}{|\\vec{a}|\\,|\\vec{b}|}"],
+  [["置信区间", "均值的置信区间", "confidence interval"], "\\bar{x} \\pm z_{\\alpha/2} \\frac{\\sigma}{\\sqrt{n}}"],
+  [["95%置信区间", "95% confidence interval"], "\\bar{x} \\pm 1.96 \\frac{\\sigma}{\\sqrt{n}}"],
   [["pid控制", "pid公式", "pid"], "u(t) = K_p e(t) + K_i \\int_0^t e(\\tau)\\, d\\tau + K_d \\frac{de(t)}{dt}"],
 ];

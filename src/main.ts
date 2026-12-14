@@ -1,7 +1,7 @@
 // TeX Lantern: gray suggestions that teach Markdown and formulas while you type.
 // This file only wires the parts together. The work lives in src/services/ (see ARCHITECTURE.md):
 // suggestions (text → gray text), AI, practice note, learning from your notes.
-import { Platform, Plugin, editorInfoField, TAbstractFile, TFile, getLanguage } from "obsidian";
+import { MarkdownView, Platform, Plugin, editorInfoField, TAbstractFile, TFile, getLanguage } from "obsidian";
 import type { ChangeDesc, EditorState, Extension, StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { Pack, Suggestion, clearPacks, registerPack } from "./core";
@@ -24,6 +24,7 @@ import { makeLineCheck } from "./editor/line-check";
 import { makeLineLeave } from "./editor/line-leave";
 import { makeMathView, pairDeleteKeymap } from "./editor/math-assist";
 import { installPreviewRenderer } from "./ui/preview";
+import { setBoxSize } from "./editor/widget";
 import { registerCommands } from "./commands";
 import { addStatusLight } from "./ui/status-light";
 import { watchTableDelete } from "./editor/table-delete";
@@ -56,7 +57,18 @@ export default class TexLantern extends Plugin implements PluginContext {
     list: () => this.app.vault.getMarkdownFiles().map(f => f.path),
     read: async path => { const f = this.app.vault.getAbstractFileByPath(path); return f instanceof TFile ? this.app.vault.cachedRead(f) : ""; },
     enabled: () => this.settings.learnFromVault,
-  }, () => this.settings, () => this.saveSoon());
+    stamp: path => { const f = this.app.vault.getAbstractFileByPath(path); return f instanceof TFile ? `${f.stat.mtime}:${f.stat.size}` : ""; },
+  }, () => this.settings, () => this.saveSoon(), {
+    // what was learned from your notes, kept next to the settings in a few small files (this device only)
+    load: async k => { const p = this.learnedPath(k); return await this.app.vault.adapter.exists(p) ? this.app.vault.adapter.read(p) : null; },
+    save: async (k, text) => {
+      const a = this.app.vault.adapter, p = this.learnedPath(k), dir = p.slice(0, p.lastIndexOf("/"));
+      if (!text) { if (await a.exists(p)) await a.remove(p); return; }
+      if (!(await a.exists(dir))) await a.mkdir(dir);
+      await a.write(p, text);
+    },
+  });
+  private learnedPath(k: number) { return `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/learned/${k}.json`; }
   readonly aiService = new AiService(this);
   readonly practice = new PracticeService(this);
   readonly suggestions = new SuggestionService({
@@ -78,7 +90,18 @@ export default class TexLantern extends Plugin implements PluginContext {
   get ai() { return this.aiService.client; }
   get formulaCache() { return this.aiService.formulaCache; }
   cancelAi(view: EditorView) { this.aiService.cancel(view); }
-  aiWarm() { this.aiService.warmUp(); }
+  /**
+   * You typed the ";;" trigger: have the AI program started while you write the request (it sends nothing and costs
+   * no quota; the request only goes out once Tab or a pause asks for it). The first time this session, check the
+   * chosen AI is still there first (no AI program runs at start-up at all).
+   */
+  aiWarm() {
+    if (!platform.ai) return;
+    if (this.aiChecked) { this.aiService.warmUp(); return; }
+    this.aiChecked = true;
+    void this.checkAiNow().then(p => { if (!p) this.aiService.warmUp(); });
+  }
+  private aiChecked = false;
   get aiAcceptedAt() { return this.aiService.acceptedAt; }
   set aiAcceptedAt(n: number) { this.aiService.acceptedAt = n; }
 
@@ -96,6 +119,7 @@ export default class TexLantern extends Plugin implements PluginContext {
   watchEdit(view: EditorView, from: number, to: number, text: string) { this.learning.watchEdit(view, from, to, text); }
   trackEdit(view: EditorView, changes: ChangeDesc | null) { this.learning.trackEdit(view, changes); }
   rebuildIndex() { return this.learning.rebuild(); }
+  learnAll() { return this.learning.learnAll(); }
   practiceFolder(): string { return this.practice.folder(); }
   openPractice(moveHere = false) { return this.practice.open(moveHere); }
   restartPractice() { return this.practice.restart(); }
@@ -122,6 +146,14 @@ export default class TexLantern extends Plugin implements PluginContext {
     const provider = getProvider(this.settings.aiBackend);
     if (!provider) return;
     this.aiProblem = { kind: "signed-out", provider, exe: null };
+    this.paintLight();
+  }
+
+  /** A real request found the program cannot use its model (most likely too old): the ⚠ offers the update. */
+  reportTooOld() {
+    const provider = getProvider(this.settings.aiBackend);
+    if (!provider || provider.http) return;
+    this.aiProblem = { kind: "too-old", provider, exe: null };
     this.paintLight();
   }
 
@@ -170,8 +202,13 @@ export default class TexLantern extends Plugin implements PluginContext {
   }
   private unloaded = false;
 
-  private relearn(f: TAbstractFile) {
-    if (f instanceof TFile && f.extension === "md") this.learning.relearnSoon(f.path, () => this.app.vault.getAbstractFileByPath(f.path) === f);
+  /** A note you opened or are editing: learn it once you leave it alone a moment (notes not open are left alone). */
+  private relearn(f: TAbstractFile | null, delay?: number) {
+    if (!(f instanceof TFile) || f.extension !== "md" || !this.isOpen(f.path)) return;
+    this.learning.relearnSoon(f.path, () => this.app.vault.getAbstractFileByPath(f.path) === f, delay);
+  }
+  private isOpen(path: string) {
+    return this.app.workspace.getLeavesOfType("markdown").some(l => l.view instanceof MarkdownView && l.view.file?.path === path);
   }
 
   async onload() {
@@ -182,6 +219,7 @@ export default class TexLantern extends Plugin implements PluginContext {
     this.applyLanguage();
 
     installPreviewRenderer(this);
+    setBoxSize({ get: () => this.settings.previewSize, set: sz => { this.settings.previewSize = sz; this.saveSoon(); } });
     const field = makeGhostField(this);
     this.ghostField = field;
     this.keymapSlot.push(makeKeymap(this, field));
@@ -193,16 +231,16 @@ export default class TexLantern extends Plugin implements PluginContext {
     watchTableDelete(this);
     this.practice.start();
     this.aiService.loadModelLists();
-    if (platform.ai) this.registerInterval(window.setInterval(() => this.aiService.sweep(), 60_000));
 
     this.app.workspace.onLayoutReady(async () => {
-      void this.rebuildIndex();
+      // What was learned from your notes before: back from disk, a moment after start-up (no note is read)
+      this.registerInterval(window.setTimeout(() => this.learning.start(), 2000));
       this.practice.firstRun();
-      // A few seconds after start: is the chosen AI still there? (quiet, no quota, never a popup)
-      if (platform.ai) this.registerInterval(window.setTimeout(() => void this.checkAiNow().then(p => { if (!p) this.aiWarm(); }), 4000));
+      // Once Obsidian has settled: build what the first keystroke would otherwise wait for
+      this.registerInterval(window.setTimeout(() => this.suggestions.warmUp(), 1500));
     });
+    this.registerEvent(this.app.workspace.on("file-open", f => this.relearn(f, 1500)));
     this.registerEvent(this.app.vault.on("modify", f => this.relearn(f)));
-    this.registerEvent(this.app.vault.on("create", f => this.relearn(f)));
     this.registerEvent(this.app.vault.on("delete", f => this.learning.remove(f.path)));
     this.registerEvent(this.app.vault.on("rename", (f, old) => this.learning.rename(old, f.path)));
   }

@@ -2,19 +2,24 @@
 // Local first (the words TeX Lantern knows, then answers you took before), AI only when needed and allowed.
 // AI writes Markdown structures only (formula, derivation, table, to-dos, plan template, Mermaid): no translating,
 // no summaries. Requests about the text around them ("上式", "above") are worked out fresh every time, never kept.
-// You can teach it: ";;以后电角度用 θ" is kept as a rule sent with every request. No Obsidian here.
+// You can teach it: ";;以后电角度用 θ" is kept as a rule sent with every request, and ";;sxgl 就是三相功率" is a
+// shortcut kept on this device (never sent to AI). No Obsidian here.
 
 import type { Suggestion } from "../core";
 import { hasTopic, intentRules } from "../features/intents";
 import { FORMULAS, formulaByName } from "../features/formula-guess";
 import { spokenMath } from "../core";
 import type { AiMemory } from "../learning/ai-memory";
+import { shortcutIn } from "../learning/own-words";
 import { T } from "../i18n";
 
 export const DEFAULT_TRIGGER = ";;";
 export const MAX_RULES = 20;
 
 export interface Asked { start: number; request: string }
+
+/** How long a ";;" request may take in all (waiting, start, a second try): then a word at the cursor says why it stopped. */
+export const ASK_TIMEOUT = 40000;
 
 /** The request after the trigger at the end of the text before the cursor on this line, or null. */
 export function askedOn(lineBefore: string, trigger: string): Asked | null {
@@ -34,6 +39,12 @@ export function askedOn(lineBefore: string, trigger: string): Asked | null {
 export function ruleIn(request: string): string | null {
   const m = /^(?:以后|今后|从现在起|之后都|默认)\s*(.+)$/.exec(request) ?? /^(?:from now on|always|by default)[,:]?\s+(.+)$/i.exec(request);
   return m && m[1].trim().length >= 2 ? m[1].trim() : null;
+}
+
+/** A shortcut to teach (";;sxgl 就是三相功率"), unless the short word already names a structure ("table = …"). */
+export function shortcutOf(request: string, words: Record<string, string> = {}): { abbr: string; to: string } | null {
+  const sc = shortcutIn(request);
+  return sc && !intentRules(sc.abbr, "", sc.abbr.length, words).length ? sc : null;
 }
 
 /** Things TeX Lantern does not do (it writes structure, it does not write content for you). */
@@ -85,6 +96,8 @@ export function askItems(a: Asked, from: number, pos: number, opts: AskOpts): Su
 
 function askItemsFor(a: Asked, from: number, pos: number, opts: AskOpts): Suggestion[] {
   const base = { from, pos, replace: true, math: false };
+  const short = shortcutOf(a.request, opts.words);
+  if (short) return [{ ...base, id: "ask-short", insert: "", hint: T(`按 Tab 记住缩写：${short.abbr} → ${short.to}（只存在这台设备上，不问 AI）`, `Tab to remember the shortcut ${short.abbr} → ${short.to} (kept on this device, AI is not asked)`) }];
   const rule = ruleIn(a.request);
   if (rule) return [{ ...base, id: "ask-rule", insert: "", hint: T(`按 Tab 记住这条规则：${rule}`, `Tab to remember this rule: ${rule}`) }];
   if (refused(a.request)) return [{ ...base, id: "ask-no", insert: "", hint: T("这里只帮你写格式（公式、表格、清单、图），不翻译、不总结", "This only writes structure (formulas, tables, lists, diagrams): no translating or summaries") }];

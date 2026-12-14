@@ -13,6 +13,10 @@ export interface WarmProc {
   readonly busy: boolean;
   readonly started: boolean;
   readonly usedAt: number;
+  /** Requests before a fresh process takes over (default MAX_TURNS). */
+  readonly maxTurns?: number;
+  /** The model the program said it uses, when it says. */
+  readonly usedModel?: string;
   start(): void;
   send(text: string, partial: (t: string) => void, timeoutMs?: number, usage?: (u: TokenUsage | null) => void): Promise<string>;
   whenIdle(): Promise<void>;
@@ -29,6 +33,8 @@ export interface PoolAsk {
   onPartial?: (text: string) => void;
   /** Wait for a request already on its way instead of refusing with "busy" (requests you asked for yourself). */
   queue?: boolean;
+  /** When the whole request must be over (epoch ms), waiting in line included. */
+  deadline?: number;
 }
 
 /** Requests per process before a fresh one takes over (keeps every request around 1k tokens). */
@@ -61,36 +67,40 @@ export class WarmPool {
     if (p && !p.started) p.start();
   }
 
-  /** Stop a process nobody used for a long time. */
-  sweep() {
+  /** Stop a process nobody used for a long time. True while one is still open (worth checking again later). */
+  sweep(): boolean {
     const p = this.proc;
     if (p && p.started && !p.busy && this.now() - p.usedAt > IDLE_MS) { p.stop(); this.proc = null; }
+    return !!this.proc?.started;
   }
 
   /**
    * One request through the kept-open process. null = none can be used here: send a one-shot call instead.
    * warm = the process was already running before this request (no start-up wait).
    */
-  async ask(o: PoolAsk): Promise<{ reply: string; warm: boolean } | null> {
+  async ask(o: PoolAsk): Promise<{ reply: string; warm: boolean; model?: string } | null> {
     let p = this.get(o.command, o.model);
     if (!p) return null;
     if (p.busy) {
       if (!o.queue) throw new Error("busy");
       await p.whenIdle();
+      // Waited too long in line: the time is up, do not send it late
+      if (o.deadline && Date.now() > o.deadline - 500) throw new Error("timeout");
       p = this.get(o.command, o.model);
       if (!p) return null;
       if (p.busy) throw new Error("busy");
     }
     const warm = p.started;
     try {
-      const reply = await p.send(o.prompt, o.onPartial ?? (() => { /* whole answer only */ }), o.timeoutMs, o.onUsage);
+      const left = o.deadline ? Math.min(o.timeoutMs, o.deadline - Date.now()) : o.timeoutMs;
+      const reply = await p.send(o.prompt, o.onPartial ?? (() => { /* whole answer only */ }), left, o.onUsage);
       // A fresh process takes over after a few requests, started right away so the next one finds it ready
-      if (p.turns >= MAX_TURNS && this.proc === p) { p.stop(); this.proc = this.make(o.command, o.model, p.level); this.proc.start(); }
-      return { reply, warm };
+      if (p.turns >= (p.maxTurns ?? MAX_TURNS) && this.proc === p) { p.stop(); this.proc = this.make(o.command, o.model, p.level); this.proc.start(); }
+      return { reply, warm, model: p.usedModel };
     } catch (e) {
       const msg = (e as Error).message;
-      // Not signed in, or too slow: a one-shot call would not do better (and would double the wait)
-      if (msg === "NOT_SIGNED_IN" || msg === "timeout" || msg === "busy") throw e;
+      // Not signed in, a model this account cannot use, or too slow: a one-shot call would not do better (and would double the wait)
+      if (msg === "NOT_SIGNED_IN" || msg === "MODEL_UNAVAILABLE" || msg === "timeout" || msg === "busy") throw e;
       // It stopped before ever answering: this Claude Code refuses these start flags → one step leaner next time
       if (!p.answered) this.levels.set(o.command + "|" + o.model, (p.level - 1) as WarmLevel | -1);
       return null;

@@ -4,11 +4,12 @@
 // path (tests/suggestion-service.test.ts); the editor supplies the text and draws the result.
 import type { EditorState } from "@codemirror/state";
 import { MathCtx, Suggestion, bySure, contextAt, enHint, mathContext, spaceTable, suggest } from "../core";
-import { LEADS_TO_FORMULA, formulaGuesses, formulasNamedIn, guessContext, messySpan, rewriteSuggestion } from "../features/formula-guess";
+import { LEADS_TO_FORMULA, formulaByName, formulaGuesses, formulasNamedIn, guessContext, messySpan, rewriteSuggestion } from "../features/formula-guess";
 import { intentRules } from "../features/intents";
 import { askItems, askedOn } from "./ask";
 import type { Learner } from "../learning/learner";
 import { Habits, contextKey } from "../learning/habits";
+import { ownFor, ownItems } from "../learning/own-words";
 import { applyStyle } from "../learning/style";
 import { AiMemory, Remembered, intentOf } from "../learning/ai-memory";
 import { kindOf, level, noteSeen, quietRule, sureNow } from "../learning/mastery";
@@ -40,7 +41,7 @@ export interface SuggestionDeps {
 }
 
 /** Where a formula for these words can come from without asking AI (empty lists = nowhere). */
-export interface LocalFormula { named: { name: string; tex: string }[]; learned: { tex: string }[]; kept: Remembered | null }
+export interface LocalFormula { own: { name: string; tex: string }[]; named: { name: string; tex: string }[]; learned: { tex: string }[]; kept: Remembered | null }
 
 /** The text around the cursor. scene = the note's folder (habits are also remembered per folder). */
 export interface TextAt { textBefore: string; lineBefore: string; lineAfter: string; nextLine: string | null; pos: number; scene: string; ctx?: MathCtx }
@@ -69,6 +70,15 @@ export class SuggestionService {
     return items;
   }
 
+  /**
+   * Run the whole pipeline once on a few typical lines, so the word lists, the formula list and the math reader are
+   * built before your first keystroke instead of during it. Changes nothing (no habits, no counts).
+   */
+  warmUp() {
+    for (const t of ["表格", "做个表格", "x的平方加一", "$x的平方除以2", "由勾股定理可得 $", ";;三阶矩阵", "**粗体", "- [ ] 待办", "a squared plus b squared"])
+      this.candidates({ textBefore: t, lineBefore: t, lineAfter: "", nextLine: null, pos: t.length, scene: "" });
+  }
+
   /** The same from plain text (no previews). */
   candidates(t: TextAt): Suggestion[] { return this.run(t).items; }
 
@@ -95,9 +105,13 @@ export class SuggestionService {
     if (asked) return { items: askItems(asked, pos - lineBefore.length + asked.start, pos, { words: this.d.settings().habits.words, memory: this.d.memory(), aiOn: this.d.aiAskOn?.() ?? false, ownLine: !lineBefore.slice(0, asked.start).trim() && !lineAfter.trim(), inMath: ctx.zone === "math" }), ctx, fm: false };
     // Code blocks, `inline code`, the ``` line: only what suggest() allows there, nothing learned or guessed
     if (!fm && ctx.zone !== "text" && ctx.zone !== "math") return { items: suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, fm: false };
+    const s = this.d.settings(), habits = this.d.habits();
     let raw = fm ?? this.withLearned(suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, textBefore, lineBefore, pos);
+    // Your own words: a shortcut you taught ("sxgl"), or your formula right after the words you write it after
+    if (!fm) raw = [...ownItems({ lineBefore, lineAfter, pos, zone: ctx.zone === "math" ? "math" : "text", inFormula: ctx.mode !== "none",
+      mine: habits.d.mine, short: habits.d.short, byName: n => formulaByName(n)?.tex ?? null }), ...raw];
     // No symbol typed yet: a short line that names a structure ("表格", "todo") → that structure
-    if (!fm && raw.every(r => r.id.startsWith("learned-")) && ctx.mode === "none")
+    if (!fm && ctx.mode === "none")
       raw = [...intentRules(lineBefore, lineAfter, pos, this.d.settings().habits.words, textBefore.length === lineBefore.length), ...raw];
     // Just opened $ / $$ with nothing inside: guess the whole formula (named formula, your notes, AI)
     const guesses = !fm && ctx.mode !== "none" && pos === ctx.start && (!lineAfter.trim() || lineAfter.startsWith("$")) ? this.guessWhole(textBefore, ctx, lineAfter, pos) : [];
@@ -110,16 +124,17 @@ export class SuggestionService {
       if (kept) raw = [{ ...rewriteSuggestion(span, kept.tex, pos, ctx.mode, lineAfter, true), learnAs: { kind: "rewrite", intent: kept.intent, tex: kept.tex, name: "" } }, ...raw];
       else if (g) raw = [{ ...rewriteSuggestion(span, g.tex, pos, ctx.mode, lineAfter), learnAs: { kind: "rewrite", intent: span.text, tex: g.tex, name: "" } }, ...raw];
     }
-    const s = this.d.settings(), habits = this.d.habits();
     const rank = (l: Suggestion[]) => habits.rank(l, contextKey(lineBefore), s.learned, s.learnFromVault ? this.d.learner().cmds : undefined, t.scene);
     // Seen again and again, almost never taken: stay quiet (learning/mastery.ts)
-    // Best first by how sure each one is (core/confidence.ts) moved by how often you take it; your habits order
-    // the ones that are equally sure. Only a $ so far: "write a formula" comes before a guessed whole formula unless
+    // All candidates in one list, best first: how sure each one is (core/confidence.ts), moved by how often you take
+    // that kind (mastery) and by what you chose after this same input / in this folder / next (Habits.boost, ±15);
+    // the rest of your habits order the ones still equal. Only a $ so far: "write a formula" comes before a guessed whole formula unless
     // the words before say which one ("由勾股定理可得 $", or the words of an answer you took) or lead to one ("可得 $").
     // Formulas from your notes come once you have typed a little of one (learner.math)
     const leads = guesses.length > 0 && LEADS_TO_FORMULA.test(guessContext(textBefore, ctx.start, ctx.mode));
     const all = [...guesses.map(g => leads && (g.id === "ai-formula" || g.id === "learned-guess") ? { ...g, sure: g.id === "ai-formula" ? 85 : 80 } : g), ...raw];
-    const items = bySure(this.yourWay(rank(all)), x => sureNow(x, s.learned)).filter(x => !quietRule(s.learned, x.id));
+    const key = contextKey(lineBefore);
+    const items = bySure(this.yourWay(rank(all)), x => sureNow(x, s.learned) + habits.boost(x, key, t.scene)).filter(x => !quietRule(s.learned, x.id));
     return { items, ctx, fm: !!fm };
   }
 
@@ -130,7 +145,8 @@ export class SuggestionService {
     let hint = (LANG === "en" ? enHint(s) : null) ?? s.hint;
     hint = withKeys(hint);
     const hintOnly = !insert;
-    if (s.keepHint) return { insert, hint, hintOnly }; // the ";;" box: not a tip, so not faded or counted
+    // The ";;" box and "AI is writing…" are not tips: never faded or counted (a faded wait looked like nothing happened)
+    if (s.keepHint || s.id === "ai-wait") return { insert, hint, hintOnly };
     const learned = st.fadeAfter > 0 && (st.learned[s.id] ?? 0) >= st.fadeAfter * (hintOnly ? 3 : 1);
     // You type this syntax yourself all the time: the gray text may still help, the explanation is not needed
     const kind = kindOf(s.id, insert);
@@ -194,6 +210,7 @@ export class SuggestionService {
    */
   localFormula(key: string): LocalFormula {
     return {
+      own: ownFor(this.d.habits().d.mine, key),
       named: formulasNamedIn(key),
       learned: this.d.settings().learnFromVault ? this.d.learner().guess(key) : [],
       kept: this.d.memory().find("formula", key),
@@ -203,7 +220,7 @@ export class SuggestionService {
   /** Is the local answer good enough that AI need not be asked? "memory" / "local" = yes (and why), null = ask. */
   sureLocally(key: string): "memory" | "local" | null {
     const l = this.localFormula(key);
-    return l.kept ? "memory" : l.named.length || l.learned.length ? "local" : null;
+    return l.kept ? "memory" : l.own.length || l.named.length || l.learned.length ? "local" : null;
   }
 
   private guessWhole(textBefore: string, ctx: MathCtx, lineAfter: string, pos: number): Suggestion[] {

@@ -60,14 +60,25 @@ export function plainMath(raw: string): { start: number; tex: string; square: ""
   const minus = /\d\s*-\s*\d|\s-\s/.test(src);
   if (!words && !symbols && !minus) return null;                       // a lone number or word
   if (/:\/\/|www\./.test(before)) return null;                          // web addresses
+  if (FILE_PATH.test((pre.match(/\S*$/)?.[0] ?? "") + src)) return null;  // file paths: D:\notes\draft.md, ~/notes/a.md
   if (/^[A-Za-z]{2,}_[A-Za-z]{2,}$/.test(src)) return null;             // snake_case names
   if (/^\d+[/-]\d+[/-]\d+$/.test(src)) return null;                     // dates 2026-12-13, 12/13/2026
+  if (/^\d+(-\d+)+$/.test(src) && (/^\d{3,}-0/.test(src) || PHONE.test(pre))) return null; // phone numbers 138-0000-0000
   if (/^\d+(\.\d+)?\s*\/\s*\d+$/.test(src) && SCORE.test(pre)) return null;   // scores: 得分 70/100, rated 4/5
   if (!words && !symbols && /^[A-Za-z]+-\d+$/.test(src)) return null;   // names like COVID-19
   const only = src.match(new RegExp(`^(${OPERAND})(的?平方|的?立方| ?squared| ?cubed)$`));
   const used = fixed.filter(([, good]) => src.includes(good));
   return { start: start + offset, tex: toTex(src), square: only ? (/平方|squared/.test(only[2]) ? "2" : "3") : "", fixed: used };
 }
+
+/** A file path: drive letter, folders split by \ or /, or a file name ending. */
+const FILE_PATH = /^[A-Za-z]:[\\/]|^\\\\|^(~|\.{1,2})?\/[\w.-]+\/|\.(md|txt|pdf|png|jpe?g|gif|svg|js|ts|py|json|csv|docx?|xlsx?|pptx?|html?|zip|exe)$/i;
+
+/** The text ends inside a file path ("见 D:\\notes\\log"): nothing there is math. */
+export const inFilePath = (before: string): boolean => FILE_PATH.test(before.match(/\S*$/)?.[0] ?? "");
+
+/** Words before a number that make 138-0000 a phone or ID number, not a subtraction. */
+const PHONE = /(电话|手机|号码|热线|编号|学号|工号|tel|phone|fax|no\.?)\s*(是|为|[:：])?\s*$/i;
 
 /** Words before a/b that make it a score or rating, not a fraction. */
 const SCORE = /(得分|分数|成绩|评分|打分|考了|考到|拿了|满分|总分|评价|星级|score[sd]?|grade[sd]?|rat(ed|ing)|marks?|points?)\s*(是|为|了|[:：])?\s*$/i;
@@ -77,7 +88,8 @@ export function partOfLonger(pre: string): boolean {
   const p = pre.trimEnd();
   if (/[+\-*/=^×÷]$/.test(p) || p.endsWith("百分之") || new RegExp(`[${NUMERALS}]$`).test(p)) return true;
   const rest = p.replace(new RegExp(`(?:${OP_WORDS})$`), "");
-  return rest !== p && new RegExp(`[0-9${NUMERALS})）π][，,、\\s]*$`).test(rest);
+  // "三的三次方加上|2的平方": an operator word after a number, or after a power said in words, joins them
+  return rest !== p && (new RegExp(`[0-9${NUMERALS})）π][，,、\\s]*$`).test(rest) || /(?:平方|立方|次方|次幂)$/.test(rest));
 }
 
 // ── Messy math: long plain-text math that the rules above cannot read as a whole (AI may) ──

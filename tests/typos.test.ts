@@ -43,7 +43,7 @@ eq("$π加上20除以百分之16乘以13立方根 → nothing (no lone \\sqrt{})
 eq("…乘以13 → nothing (no closing $ on half-Chinese)", none("$π加上20除以百分之16乘以13"), []);
 eq("messy: found from where the math starts", messyMath("我算了一下三十除以12，除以16乘以300=200", false)?.text, "三十除以12，除以16乘以300=200");
 eq("not messy: a sentence with numbers", [messyMath("我今年20岁，明年21岁", false), messyMath("第1步加2勺糖，再加3勺盐", false)], [null, null]);
-eq("short ones stay local", [first("3平方+2平方"), first("结果等于3平方"), top("$3平方+4平方")?.insert], ["$3^{2}+2^{2}$§", " $3^{2}$§", "3^{2}+4^{2}§"]);
+eq("short ones stay local", [first("3平方+2平方"), first("结果等于3平方"), top("$3平方+4平方")?.insert], ["$3^{2}+2^{2}$§", " $3^{2}$§", "3^{2} + 4^{2}§"]);
 eq("whole formula read as plain math", [wholeMath("3平方+4平方"), wholeMath("\\frac{1}{2}加3"), wholeMath("π加上20除以百分之16")], ["3^{2}+4^{2}", null, null]);
 
 // AI takes the messy ones: the span to send, and the suggestion that replaces it

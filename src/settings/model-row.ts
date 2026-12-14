@@ -14,7 +14,8 @@ export function modelRow(p: AiCtx, provider: AiProvider, list: () => ModelChoice
       model.controlEl.empty();
       const models = list();
       const known = models.some(m => m.id === s.aiModel);
-      const opts = [...models.map(m => ({ value: m.id, label: LANG === "en" ? m.label.en : m.label.zh })), { value: "\u0000custom", label: T("自己填…", "Other…") }];
+      const actual = s.aiModels[provider.id]?.actual; // "Default" says which model it was at the last Check
+      const opts = [...models.map(m => ({ value: m.id, label: (LANG === "en" ? m.label.en : m.label.zh) + (!m.id && actual ? `: ${actual}` : "") })), { value: "\u0000custom", label: T("自己填…", "Other…") }];
       addPicker(model, opts, known && !custom ? s.aiModel : "\u0000custom", v => {
         custom = v === "\u0000custom";
         if (!custom) { s.aiModel = v; void p.saveNow(); p.ai.stop(); }

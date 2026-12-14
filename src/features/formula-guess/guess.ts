@@ -13,6 +13,8 @@ export interface FormulaSources {
   ai: { tex: string; name: string } | null;
   /** An AI answer taken before for similar words (free this time). */
   kept?: { tex: string; name: string } | null;
+  /** Formulas you wrote yourself after these words, on two lines or more (learning/own-words.ts). */
+  own?: { name: string; tex: string }[];
 }
 
 /** Candidates for an empty, just-opened formula. pos = cursor (right after the $), after = rest of the line. */
@@ -26,8 +28,9 @@ export function formulaGuesses(pos: number, mode: Mode, after: string, src: Form
     seen.add(norm(tex));
     const closed = mode === "inline" ? after.startsWith("$") : after.startsWith("$$");
     const insert = mode === "inline" ? tex + (closed ? "" : "$§") : closed ? tex : "\n" + tex + "\n$$§";
-    out.push({ id, from: pos, pos, insert, replace: false, hint, math: true, label: tex, preview: { tex, display: mode === "display" } });
+    out.push({ id, from: pos, pos, insert, replace: false, hint, math: true, label: tex, preview: { tex, display: mode === "display" }, cand: `${id}:${norm(tex)}` }); // each formula learned on its own
   };
+  for (const o of src.own ?? []) add("own-guess", o.tex, T(`你在「${o.name}」后面写过这条公式`, `You wrote this formula after “${o.name}” before`));
   for (const n of src.named) add("formula-guess", n.tex, T(`前面提到「${n.name}」，猜你要写这条`, `You mentioned “${n.name}” — this one?`));
   if (src.kept) add("remembered", src.kept.tex, T("你以前收下过这条（AI 写的），这次不花额度", "AI wrote this for you before; free this time"));
   if (src.ai) add("ai-formula", src.ai.tex, "✨ " + T("AI 猜：", "AI guess: ") + (src.ai.name || T("这条公式", "this formula")));

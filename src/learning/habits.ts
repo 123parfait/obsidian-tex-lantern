@@ -9,8 +9,11 @@
 //   skips / muted  Esc on a hint, hints you never want
 //   words   your own word for a structure ("grid" → table), learned from AI
 //   answers AI formulas you took, offered again for similar words without asking AI (ai-memory.ts)
-import type { Suggestion } from "../core";
+//   mine / short  your formulas after your own words, and shortcuts you taught (own-words.ts)
+// With "Learn from my choices" off nothing new is written here; what is already here is still used.
+import { Suggestion, habitId } from "../core";
 import type { Remembered } from "./ai-memory";
+import { OwnFormula, learnOwn } from "./own-words";
 
 export interface HabitData {
   picks: Record<string, Record<string, number>>;  // what you typed → suggestion id → times chosen
@@ -22,9 +25,11 @@ export interface HabitData {
   seq: Record<string, Record<string, number>>;      // suggestion id → id taken right after it → times
   edits: Record<string, string>;                    // accepted text → how you changed it right after
   answers: Remembered[];                            // AI answers you took, reused locally for similar requests (ai-memory.ts)
+  mine: OwnFormula[];                               // formulas you write after your own words (own-words.ts)
+  short: Record<string, string>;                    // shortcuts you taught: "sxgl" → "三相功率"
 }
 
-export const emptyHabits = (): HabitData => ({ picks: {}, last: {}, skips: {}, muted: [], words: {}, scenes: {}, seq: {}, edits: {}, answers: [] });
+export const emptyHabits = (): HabitData => ({ picks: {}, last: {}, skips: {}, muted: [], words: {}, scenes: {}, seq: {}, edits: {}, answers: [], mine: [], short: {} });
 
 const MAX_KEYS = 600;
 const MAX_SCENES = 60;
@@ -43,6 +48,9 @@ const SEQ_WINDOW = 90_000;
 
 /** The last typed token, which is what decides between candidates (e.g. "\s", "1.", "大于"). */
 export function contextKey(lineBefore: string): string {
+  // Just typed $ / $$: the words before it decide ("欧姆定律 $" → "欧姆定律$"), not an empty key shared by every formula
+  const dollar = /\s*\$+\s*$/.exec(lineBefore);
+  if (dollar && dollar.index > 0) return contextKey(lineBefore.slice(0, dollar.index)) + "$";
   const cjk = lineBefore.match(/[一-龥]{1,8}$/);
   if (cjk) return cjk[0];
   return (lineBefore.match(/[^\s${}()=+*,]{1,16}$/)?.[0] ?? "").toLowerCase();
@@ -78,10 +86,21 @@ export class Habits {
   /** The suggestion taken last (in memory only), for "what comes next". */
   private lastPick: { id: string; at: number } | null = null;
 
-  constructor(public d: HabitData) {
+  /** learnOn: the "Learn from my choices" setting (off = nothing new is remembered). */
+  constructor(public d: HabitData, private learnOn: () => boolean = () => true) {
     // data from older versions lacks the newer tables
     d.scenes ??= {}; d.seq ??= {}; d.edits ??= {};
+    if (!d.short || typeof d.short !== "object" || Array.isArray(d.short)) d.short = {};
     if (!Array.isArray(d.answers)) d.answers = [];
+    if (!Array.isArray(d.mine)) d.mine = [];
+    d.mine = d.mine.filter(e => e && typeof e.name === "string" && typeof e.tex === "string" && Array.isArray(e.lines));
+  }
+
+  get learning() { return this.learnOn(); }
+
+  /** A line you just finished: formulas you wrote after your own words (own-words.ts). True when something changed. */
+  learnLine(line: string, now = Date.now()): boolean {
+    return this.learnOn() && learnOwn(this.d.mine, line, now);
   }
 
   isMuted(id: string) { return this.d.muted.includes(id); }
@@ -101,22 +120,37 @@ export class Habits {
     const inScene = scene ? this.d.scenes[scene] ?? {} : {};
     const next = this.lastPick && now - this.lastPick.at < SEQ_WINDOW ? this.d.seq[this.lastPick.id] ?? {} : {};
     const score = (s: Suggestion) => {
-      const w = this.weight(s.id, now);
-      const last = this.d.last[s.id] ?? 0;
+      const id = habitId(s); // the candidate itself where the rule offers several (which formula you take)
+      const w = this.weight(id, now);
+      const last = this.d.last[id] ?? 0;
       const recent = last ? Math.max(0, 1 - (now - last) / (7 * DAY)) : 0; // a little extra for this week
       // commands you already write in your notes count too, even if never accepted with Tab
       const used = written && s.id.startsWith("cmd:") ? Math.min(4, Math.log2(1 + (written.get(s.id.slice(4)) ?? 0))) : 0;
-      return used + w * (3 * (here[s.id] ?? 0) + 1.5 * Math.min(6, inScene[s.id] ?? 0) + 2 * Math.min(5, next[s.id] ?? 0) + Math.min(10, accepted[s.id] ?? 0) * 0.5)
-        + 2 * recent - 0.7 * (this.d.skips[s.id] ?? 0);
+      return used + w * (3 * (here[id] ?? 0) + 1.5 * Math.min(6, inScene[id] ?? 0) + 2 * Math.min(5, next[id] ?? 0) + Math.min(10, accepted[s.id] ?? 0) * 0.5)
+        + 2 * recent - 0.7 * (this.d.skips[id] ?? 0);
     };
     return items
-      .filter(s => !this.isMuted(s.id))
+      .filter(s => !this.isMuted(habitId(s)))
       .map((s, i) => ({ s, i, v: score(s) }))
       .sort((a, b) => b.v - a.v || a.i - b.i)
       .map(x => x.s);
   }
 
+  /**
+   * How much your own choices move a suggestion past others that are about as sure (−15…+15, added to its
+   * sureness): chosen after this same input (like an input method's word memory), chosen in this folder, usually
+   * taken right after the last one; Esc lowers it. Only these: how often a kind is taken overall only breaks ties.
+   */
+  boost(s: Suggestion, key: string, scene = "", now = Date.now()): number {
+    const id = habitId(s), w = this.weight(id, now);
+    const here = this.d.picks[key]?.[id] ?? 0, inScene = scene ? this.d.scenes[scene]?.[id] ?? 0 : 0;
+    const next = this.lastPick && now - this.lastPick.at < SEQ_WINDOW ? this.d.seq[this.lastPick.id]?.[id] ?? 0 : 0;
+    const v = w * (Math.min(12, 4 * here) + Math.min(4, inScene) + Math.min(4, 2 * next)) - Math.min(12, 3 * (this.d.skips[id] ?? 0));
+    return Math.max(-15, Math.min(15, Math.round(v)));
+  }
+
   pick(key: string, id: string, scene = "", now = Date.now()) {
+    if (!this.learnOn()) return;
     if (!this.d.picks[key]) { cap(this.d.picks, MAX_KEYS - 1); this.d.picks[key] = {}; }
     this.d.picks[key][id] = (this.d.picks[key][id] ?? 0) + 1;
     if (scene) {
@@ -135,6 +169,7 @@ export class Habits {
 
   /** Returns true when this hint has now been dismissed often enough to stop showing it. */
   skip(id: string, muteAfter: number): boolean {
+    if (!this.learnOn()) return false;
     this.d.skips[id] = (this.d.skips[id] ?? 0) + 1;
     const everPicked = Object.values(this.d.picks).some(p => (p[id] ?? 0) > 0);
     if (muteAfter > 0 && this.d.skips[id] >= muteAfter && !everPicked && !this.isMuted(id)) {
@@ -146,7 +181,7 @@ export class Habits {
 
   /** You took `before` and changed it to `after` right away: offer your version next time. */
   learnEdit(before: string, after: string): boolean {
-    if (!isOwnVersion(before, after)) return false;
+    if (!this.learnOn() || !isOwnVersion(before, after)) return false;
     delete this.d.edits[before];
     cap(this.d.edits, MAX_EDITS - 1);
     this.d.edits[before] = after;

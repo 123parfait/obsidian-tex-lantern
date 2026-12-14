@@ -6,9 +6,12 @@ import { partOfLonger } from "../plain-math";
 
 /** Words that make plain words math (a bare number or letter is not). */
 const MATH_WORD = /分之|平方|立方|次方|根号|开方|[加减乘除]|等于|趋[于近向]|积分|求和|极限|导数|绝对值|阶乘|的模|大于|小于|不等于|约等于|点乘|叉乘|倒数|对数|正弦|余弦|sin|cos|tan|log|ln|pingfang|lifang|genhao/;
-/** Pinyin typed with the IME off, glued to its number or letter ("xpingfang", "genhao2"): the same words. */
+/** Pinyin typed with the IME off, glued to its number or letter or one space away ("xpingfang", "x pingfang",
+ * "genhao2", "genhao 2"): the same words. */
 const pinyin = (t: string) => t.replace(/([A-Za-z0-9)])(?:de)?(pingfang|lifang)(?![a-z])/g, (_, a: string, w: string) => a + (w === "pingfang" ? "平方" : "立方"))
-  .replace(/(^|[^a-z])genhao(?=[0-9A-Za-z(])/g, "$1根号");
+  // with spaces ("x pingfang", "x de pingfang"): only after one letter, a number or a bracket, and not 平方米 ("wo de pingfang mi")
+  .replace(/(^|[^A-Za-z])([A-Za-z]|\d+|\)) (?:de )?(pingfang|lifang)(?![a-z]| ?mi\b)/g, (_, b: string, a: string, w: string) => b + a + (w === "pingfang" ? "平方" : "立方"))
+  .replace(/(^|[^a-z])genhao ?(?=[0-9A-Za-z(])/g, "$1根号");
 /** A word operator at the end: the next part is still being typed ("x的平方加"). */
 const OPEN_END = /(加上|减去|乘以|除以|等于|大于|小于|[加减乘除])\s*$/;
 const AFTER_OP = /(大于|小于|等于|除以|乘以|加上|减去|[加减乘除]|分之|的)$/;

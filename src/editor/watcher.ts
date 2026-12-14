@@ -1,5 +1,5 @@
 // Watches typing pauses: a light tip on an empty line, and (if turned on) asking AI by itself.
-import { StateField } from "@codemirror/state";
+import { type EditorState, StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import { editorInfoField } from "obsidian";
 import type { AiCtx, GhostCtx, LearningCtx, PracticeCtx } from "../plugin-context";
@@ -8,11 +8,25 @@ import { LEADS_TO_FORMULA, guessContext, messySpan } from "../features/formula-g
 import { T, withKeys } from "../i18n";
 import { Ghost, clearEffect, setEffect, slotEffect, slotField, suggestOpen } from "./state";
 import { leftoverItems } from "./slots";
+import { LATE_MS, showsAtOnce } from "./ghost-field";
 import { contextKey } from "../learning/habits";
 import { platform } from "../platform";
 import { AutoAi, autoAiAllowed, wantsMath } from "../services/ai-gate";
 import { askedOn } from "../services/ask";
 import type { Saved } from "../ai/usage";
+
+/**
+ * Is a ";;" request being written here? The trigger at the start of the line or after a space / Chinese text, in
+ * running text or a formula; never in code (for (;;) {…} is not a request), so no AI program starts for it.
+ */
+export function asksHere(state: EditorState, trigger: string): boolean {
+  const head = state.selection.main.head, line = state.doc.lineAt(head);
+  const before = line.text.slice(0, head - line.from);
+  const t = (trigger || ";;").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!new RegExp(`(?:^|[\\s\u4e00-\u9fff，。：；、])(?:${t};?|；；；?)[^;；]*$`).test(before)) return false;
+  const zone = contextAt(state.doc, head).zone;
+  return zone === "text" || zone === "math";
+}
 
 /** Pause on a ";;" line before AI is asked by itself (Tab asks at once). */
 export const ASK_PAUSE = 2000;
@@ -36,8 +50,12 @@ export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learni
       // method finished a word) is not a new keystroke, so a request waiting for the pause still goes out
       if (!u.docChanged && !u.selectionSet && !u.transactions.some(t => t.effects.some(e => e.is(clearEffect)))) return;
       if (this.timer !== null) { window.clearTimeout(this.timer); this.timer = null; }
+      if (this.late !== null) { window.clearTimeout(this.late); this.late = null; }
       if (!plugin.settings.enabled) return;
-      if (u.docChanged) plugin.aiWarm(); // you are writing: have AI ready (no quota; at most every 30 s)
+      // Typed on and the gray text was held back as not sure enough (ghost-field.ts): show it after a short pause
+      if (!platform.touch && u.transactions.some(t => t.isUserEvent("input.type")) && !this.view.state.field(field, false)) this.showLater();
+      // ";;" typed: have AI ready while you write the request (starting it sends nothing; at most every 30 s)
+      if (u.docChanged && asksHere(u.state, plugin.settings.askTrigger)) plugin.aiWarm();
       // Resting on an empty line: a light tip about what can be typed here (fades once seen enough)
       const st = this.view.state;
       const head = st.selection.main.head;
@@ -85,6 +103,19 @@ export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learni
         if (!mayAsk(this.view, gate)) return; // checked again: AI turned off, or moved into code, while waiting
         void plugin.aiSuggest(this.view, true, gate);
       }, gate === "prose" ? Math.max(500, plugin.settings.aiDelay) : Math.max(1500, plugin.settings.aiDelay * 1.5));
+    }
+    late: number | null = null;
+    /** After a short pause in typing: the suggestions for where the cursor is now, if nothing else showed meanwhile. */
+    showLater() {
+      const doc = this.view.state.doc, head = this.view.state.selection.main.head;
+      this.late = window.setTimeout(() => {
+        this.late = null;
+        const now = this.view.state;
+        if (this.dead || this.view.composing || now.doc !== doc || now.selection.main.head !== head || now.field(field, false) || suggestOpen()) return;
+        const items = plugin.compute(now);
+        const line = now.doc.lineAt(head);
+        if (items.length) this.view.dispatch({ effects: setEffect.of({ items, index: 0, key: contextKey(line.text.slice(0, head - line.from)) }) });
+      }, LATE_MS);
     }
     /** The last ";;" request sent by itself (the same words are not sent again on every pause). */
     lastAsked = "";
@@ -194,7 +225,7 @@ export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learni
     }
     /** The editor closed (or the plugin turned off): an AI answer arriving later is not shown. */
     dead = false;
-    destroy() { this.dead = true; if (this.timer !== null) window.clearTimeout(this.timer); }
+    destroy() { this.dead = true; if (this.timer !== null) window.clearTimeout(this.timer); if (this.late !== null) window.clearTimeout(this.late); }
   }),
   // Input method finished a word (e.g. pinyin → 电机): now look for suggestions, once
   EditorView.domEventHandlers({
@@ -202,8 +233,11 @@ export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learni
       window.setTimeout(() => {
         if (!plugin.settings.enabled || !view.state.selection.main.empty || view.composing) return;
         const items = plugin.compute(view.state);
-        const head = view.state.selection.main.head, line = view.state.doc.lineAt(head);
-        if (items.length) view.dispatch({ effects: setEffect.of({ items, index: 0, key: contextKey(line.text.slice(0, head - line.from)) }) });
+        const head = view.state.selection.main.head, line = view.state.doc.lineAt(head), doc = view.state.doc;
+        const show = () => { if (items.length) view.dispatch({ effects: setEffect.of({ items, index: 0, key: contextKey(line.text.slice(0, head - line.from)) }) }); };
+        if (showsAtOnce(items)) return show();
+        // Not sure enough ("表格" may be the start of "表格里的数据不对"): only if you stop there for a moment
+        window.setTimeout(() => { if (!view.composing && view.state.doc === doc && view.state.selection.main.head === head && !view.state.field(field, false)) show(); }, LATE_MS);
       }, 30); // after CodeMirror applies the final composed text
     },
   })];

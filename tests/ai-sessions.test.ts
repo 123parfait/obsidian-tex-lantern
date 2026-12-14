@@ -75,13 +75,46 @@ await (async () => {
     waiting[1].ok(answer); await p2;
     eq("failure: the newer request still shows its answer", ghost(a), "ai");
   }
-  // Timeout, busy, no answer: the request's own wait goes away
+  // Timeout, busy, no answer: the request's own wait goes. Asked with the AI key: a word at the cursor says why
+  // (in place of the wait, not a corner notice); sent by itself on a pause: nothing is left there
   for (const [name, end] of [["timeout", (w: { fail: (e: Error) => void }) => w.fail(new Error("timeout"))], ["busy", (w: { fail: (e: Error) => void }) => w.fail(new Error("busy"))], ["no answer", (w: { ok: (t: string) => void }) => w.ok("nothing")]] as const) {
+    for (const auto of [false, true]) {
+      const { svc, waiting } = setup();
+      const a = editor("左边 ");
+      const p = svc.suggest(view(a), auto);
+      (end as (w: unknown) => void)(waiting[0]); await p;
+      eq(`end: ${name}${auto ? " (by itself)" : ""} ends its own wait`, ghost(a), auto ? null : "ai-error");
+    }
+  }
+  // ";;" asked by itself after a pause and out of time: said at the cursor (you wrote ";;" to ask), Tab tries again
+  {
     const { svc, waiting } = setup();
+    const a = editor(";;三相电机公式");
+    const p = svc.ask(view(a), 0, "三相电机公式", true);
+    eq("ask: waits with its own hint", ghost(a), "ai-wait");
+    waiting[0].fail(new Error("timeout")); await p;
+    const g = a.state.field(field)!.items[0];
+    eq("ask timeout: said at the cursor", [g.id, /40/.test(g.hint), /Tab/.test(g.hint), g.keepHint], ["ai-error", true, true, true]);
+  }
+  // A program that cannot use its model: said even for a request sent by itself (waiting would not help)
+  {
+    const { svc, waiting } = setup();
+    let tooOld = 0;
+    (svc as unknown as { host: { reportTooOld(): void } }).host.reportTooOld = () => { tooOld++; };
     const a = editor("左边 ");
-    const p = svc.suggest(view(a));
-    (end as (w: unknown) => void)(waiting[0]); await p;
-    eq(`end: ${name} clears its own wait`, ghost(a), null);
+    const p = svc.suggest(view(a), true);
+    waiting[0].fail(new Error("MODEL_UNAVAILABLE")); await p;
+    eq("model unavailable: said at the cursor and the ⚠ offers the update", [ghost(a), tooOld], ["ai-error", 1]);
+  }
+  // The answer came after you moved on: its wait does not stay behind
+  {
+    const { svc, waiting } = setup();
+    const a = editor(";;矩阵求逆");
+    const p = svc.ask(view(a), 0, "矩阵求逆");
+    a.dispatch({ selection: { anchor: 2 } });
+    a.dispatch({ effects: setEffect.of({ items: [{ id: "ai-wait", from: 0, pos: 2, insert: "", hint: "", math: false, replace: true }], index: 0 }) });
+    waiting[0].ok("$A^{-1}$"); await p;
+    eq("moved: the old wait is cleared", ghost(a), null);
   }
   // A pane closed while its request was on its way: nothing is sent to it
   {

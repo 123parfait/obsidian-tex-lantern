@@ -150,8 +150,15 @@ export class CoachSettingTab extends PluginSettingTab {
         build: st => void st.addText(t => t.setValue(String(s.fadeAfter)).onChange(v => { const n = parseInt(v); if (!isNaN(n) && n >= 0) { s.fadeAfter = n; saveNow(); } })) },
       { name: T("显示预览", "Show preview"), desc: T("在说明框里直接显示接受后的样子（公式渲染、列表、表格等）", "Show what it will look like (rendered formulas, lists, tables…)"),
         build: st => void st.addToggle(t => t.setValue(s.showPreview).onChange(v => { s.showPreview = v; saveNow(); })) },
-      { name: T("从我的笔记里学", "Learn from my notes"), desc: T(`记住你笔记里写过的公式和英文长单词，打开头就用灰字补全整段（只在本地，不上传）。已记住 ${p.learner.size} 个公式`, `Remember formulas and long words from your notes and complete them from the first letters (local only). ${p.learner.size} formulas learned`),
-        build: st => void st.addToggle(t => t.setValue(s.learnFromVault).onChange(v => { s.learnFromVault = v; saveNow(); void p.rebuildIndex(); })) },
+      { name: T("从我的笔记里学", "Learn from my notes"), desc: T(`你打开或改过的笔记，会记住里面的公式、常用词和写法，打开头就用灰字补全（只在这台设备上，不上传）。已经从 ${p.learner.noteCount} 篇笔记记住 ${p.learner.size} 个公式`, `Notes you open or edit: their formulas, words and notation are remembered and completed from the first letters (this device only, never uploaded). ${p.learner.size} formulas from ${p.learner.noteCount} notes so far`),
+        build: st => void st.addToggle(t => t.setValue(s.learnFromVault).onChange(v => { s.learnFromVault = v; saveNow(); void p.rebuildIndex().then(() => this.refresh()); })) },
+      { name: T("从整个仓库学一次", "Learn from the whole vault once"), desc: T("平时只学你打开过和改过的笔记。想马上用上所有旧笔记，就点一次：会读一遍全部笔记（最多 3000 篇，没变过的跳过），只在你点的时候做", "Normally only notes you open or edit are learned. To use all your older notes right away, click once: every note is read (up to 3000, unchanged ones skipped), only when you click"),
+        build: st => void st.addButton(b => b.setButtonText(T("开始", "Start")).setDisabled(!s.learnFromVault).onClick(() => {
+          b.setDisabled(true).setButtonText(T("正在读…", "Reading…"));
+          void p.learnAll().then(() => this.refresh());
+        })) },
+      { name: T("从我的选择里学", "Learn from my choices"), desc: T("记住你按 Tab 选了什么、选完又改成什么、在哪些说法后面写哪条公式，下次排在前面（只在这台设备上）。关掉后不再记新的，已经记住的照样用，在「我的习惯」里能看和删", "Remember what you pick with Tab, how you change it, and which formula you write after which words, so it comes first next time (this device only). Off: nothing new is kept; what is already kept is still used, and can be seen and removed in My habits"),
+        build: st => void st.addToggle(t => t.setValue(s.learnHabits).onChange(v => { s.learnHabits = v; saveNow(); })) },
       { name: T("选中文字时给建议", "Suggestions for selected text"), desc: T(withKeys("选中几行或几个字，停一下，灰字会建议变成列表、表格、粗体、公式……按 Tab 用它，Esc 不要"), withKeys("Select some lines or words and pause: gray text offers a list, table, bold, formula… Tab applies it, Esc says no")),
         build: st => void st.addToggle(t => t.setValue(s.selectionTips).onChange(v => { s.selectionTips = v; saveNow(); })) },
       { name: T("写完的行有问题时画线", "Underline problems in lines you just wrote"), desc: T("离开刚写的一行时，如果它有能确定修法的小问题（比如 ##标题 少了空格），下面画一条线；光标放回去就给修法", "When you leave a line you just wrote and it has a small problem with a sure fix (like ##Title without a space), it gets underlined; put the cursor back for the fix"),

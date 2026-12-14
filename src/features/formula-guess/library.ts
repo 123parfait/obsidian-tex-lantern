@@ -29,17 +29,36 @@ function sinceLastFormula(textBefore: string): string {
   return textBefore.slice(Math.max(textBefore.lastIndexOf("$") + 1, para < 0 ? 0 : para + 2));
 }
 
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * Short names ("动能", "功率") are everyday words in running text, but some places make them a formula's name: the
+ * line is only the name ("动能 $"), words that lead to a formula follow it ("动能公式为", "动能可得"), or words that use
+ * one come before it ("由动能", "根据功率"). Those count.
+ */
+function clearlyNamed(recent: string): (name: string) => boolean {
+  const t = recent.trim().toLowerCase();
+  return name => {
+    if (name.length < 2) return false;
+    if (t === name) return true;
+    const n = esc(name);
+    return new RegExp(`(由|根据|利用|按照|代入|用)${n}`).test(t)
+      || new RegExp(`${n}(的)?((公式|定义式|表达式|计算公式)\\s*(为|是)?|(为|是|可得|得到|得|等于))\\s*[：:]?$`).test(t);
+  };
+}
+
 /**
  * Formulas whose name appears in the text before $, best first (at most 3): the name that ends nearest the $,
  * and of two that end at the same place the longer one ("三相交流电的有功功率" before "有功功率").
  */
 export function formulasNamedIn(textBefore: string): { name: string; tex: string }[] {
-  const tail = sinceLastFormula(textBefore).slice(-200).toLowerCase();
+  const recent = sinceLastFormula(textBefore);
+  const tail = recent.slice(-200).toLowerCase();
+  const clear = clearlyNamed(recent.slice(-60));
   const hits: { name: string; tex: string; end: number; len: number }[] = [];
   for (const [names, tex] of FORMULAS) {
     let end = -1, len = 0, bestName = "";
     for (const n of names) {
-      if (!inText(n)) continue;
+      if (!inText(n) && !clear(n)) continue;
       const at = /^[a-z]/.test(n) ? lastWord(tail, n) : tail.lastIndexOf(n);
       if (at < 0) continue;
       const e = at + n.length;
