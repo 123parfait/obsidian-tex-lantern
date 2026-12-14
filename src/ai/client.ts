@@ -1,0 +1,130 @@
+// AI completion through the local Claude Code / Codex CLI (the user's subscription, no API key).
+import { getProvider, listProviders } from "./providers";
+import { LANG } from "../i18n";
+
+export interface AiSettings { aiBackend: string; aiCommand: string; aiModel: string }
+
+export interface AiAnswer { replace: number; insert: string; hint: string }
+
+export function buildPrompt(before: string, after: string, inMath: boolean, styleNote = ""): string {
+  return `You complete text inline in an Obsidian note (Markdown + LaTeX, often a Chinese/English engineering paper).
+The cursor is at ⟨|⟩.${styleNote ? " " + styleNote : ""} ${inMath ? "The cursor is INSIDE a LaTeX formula ($...$ or $$...$$): write LaTeX only, no $ signs unless closing the formula." : "The cursor is in normal Markdown text."}
+
+Do ONE of these, whichever helps most:
+0. If the current line is only a short word naming a note structure (e.g. "grid", "清单", "表格", "steps", "warning"), replace that word with the Markdown structure (a 2-column table skeleton, "- [ ] " items, "1. " items, "## ", "> [!note] ", a code fence, "$$ $$"…).
+1. If the words right before the cursor describe math in plain language (Chinese or English, e.g. "x 的平方除以 2", "sum of a_i from 1 to n"), replace those words with the LaTeX (inside $...$ if not already in a formula).
+2. If the user wrote broken Markdown/LaTeX right before the cursor, replace it with the fixed version.
+3. Otherwise continue what the user is writing: a short natural continuation (at most one sentence, or the rest of the formula). Match the language and style.
+
+Reply with ONLY this JSON on one line, nothing else:
+{"replace": <how many characters right before the cursor to delete, 0 for pure continuation>, "insert": "<text to insert>", "hint": "${LANG === "en" ? "<plain-English tip, at most 10 words, telling a beginner what this does, e.g. Fraction: top first, then bottom>" : "<≤20 字的大白话，告诉新手这样写会得到什么，如：分数，先写上面再写下面>"}"}
+
+Text before the cursor (last part of the note):
+"""${before}⟨|⟩${after}"""`;
+}
+
+export function parseAnswer(text: string, maxReplace: number): AiAnswer | null {
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  // Models often forget to escape LaTeX backslashes inside JSON: "\frac" would read as form feed + "rac"
+  const plain = tryParse(m[0], maxReplace);
+  if (plain && !/[\f\b\t\r]|\n[a-z]/.test(plain.insert)) return plain;
+  const fixed = escapeLatex(m[0]);
+  return tryParse(fixed, maxReplace) ?? plain;
+}
+
+/**
+ * Double the backslashes of LaTeX commands a model forgot to escape in JSON ("\\frac" → "\\\\frac"), and any backslash that
+ * cannot start a JSON escape. Written without lookbehind: older iPhones/iPads cannot even load a file that uses it.
+ */
+export function escapeLatex(json: string): string {
+  return json
+    .replace(/(^|[^\\])\\(?=[a-zA-Z]{2,})/g, "$1\\\\")
+    .replace(/\\\\|\\(["/bfnrtu])|\\/g, (all: string, esc?: string) => all === "\\\\" ? all : esc ? all : "\\\\");
+}
+
+type Loose = Record<string, unknown>;
+
+function tryParse(raw: string, maxReplace: number): AiAnswer | null {
+  try {
+    const j = JSON.parse(raw) as Loose;
+    const insert = typeof j.insert === "string" ? j.insert : "";
+    const replace = Math.max(0, Math.min(maxReplace, Number(j.replace) | 0));
+    if (!insert.trim()) return null;
+    return { replace, insert, hint: typeof j.hint === "string" ? j.hint.slice(0, 60) : "" };
+  } catch {
+    return null;
+  }
+}
+
+/** Rough token count (about 1 token per 3 characters for mixed Chinese/English/LaTeX). */
+export const roughTokens = (text: string) => Math.ceil(text.length / 3);
+
+/** Today's AI use, shown in the settings. */
+export interface AiUsage { day: string; requests: number; tokens: number }
+
+/** Sends prompts to whichever backend the settings name; knows nothing about any backend itself. */
+export class AiClient {
+  constructor(private settings: () => AiSettings & { aiUsage: AiUsage }, private onUse: () => void = () => {}) {}
+
+  /** Count one request (prompt + reply) toward today's total. */
+  private count(prompt: string, reply: string) {
+    const u = this.settings().aiUsage, day = new Date().toISOString().slice(0, 10);
+    if (u.day !== day) { u.day = day; u.requests = 0; u.tokens = 0; }
+    u.requests++;
+    u.tokens += roughTokens(prompt) + roughTokens(reply) + 150; // + the short system prompt
+    this.onUse();
+  }
+
+  private provider() {
+    const id = this.settings().aiBackend;
+    if (id === "off") throw new Error("AI 已关闭");
+    const p = getProvider(id);
+    if (!p) throw new Error("Unknown AI backend: " + id);
+    return p;
+  }
+
+  async ask(prompt: string, timeoutMs = 30000): Promise<string> {
+    const s = this.settings();
+    const reply = await this.provider().ask({ command: s.aiCommand, model: s.aiModel, prompt, timeoutMs });
+    this.count(prompt, reply);
+    return reply;
+  }
+
+  stop() { listProviders().forEach(p => p.stop()); }
+}
+
+/** Prompt for guessing the whole formula the user is about to write right after typing $ (kept short: ~1k tokens). */
+export function formulaPrompt(context: string, styleNote = ""): string {
+  return `The user just typed $ to start a LaTeX formula in a note. From the text before it, guess the formula they are about to write.
+Reply with ONLY one line of JSON: {"tex": "<the LaTeX, no $ signs>", "name": "${LANG === "en" ? "<what it is, at most 6 words>" : "<它是什么，≤12 字>"}"}
+If you cannot tell, reply {"tex": ""}.${styleNote ? "\n" + styleNote : ""}
+
+Text before the $:
+"""${context.slice(-600)}"""`;
+}
+
+/** Prompt for writing long plain-text math ("三十除以12，除以16乘以300=200", pinyin, typos) as one LaTeX formula. */
+export function rewritePrompt(text: string, styleNote = ""): string {
+  return `The user typed math as plain words (Chinese, pinyin, or English, maybe with typos) in a note. Write it as ONE LaTeX formula that means exactly the same, keeping their numbers and order.
+Reply with ONLY one line of JSON: {"tex": "<the LaTeX, no $ signs>", "name": ""}
+If it is not math, reply {"tex": ""}.${styleNote ? "\n" + styleNote : ""}
+
+Text:
+"""${text.slice(-300)}"""`;
+}
+
+/** Read {"tex", "name"} (fixing unescaped LaTeX backslashes); null when the model was unsure. */
+export function parseFormula(text: string): { tex: string; name: string } | null {
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  // A raw \f, \b, \t or \r in the text means a LaTeX backslash was read as a JSON escape ("\frac" → form feed + "rac")
+  const read = (raw: string, strict: boolean) => {
+    try {
+      const j = JSON.parse(raw) as Loose;
+      if (typeof j.tex !== "string" || !j.tex.trim() || (strict && /[\f\b\t\r]/.test(j.tex))) return null;
+      return { tex: j.tex.trim().replace(/^\$+|\$+$/g, ""), name: (typeof j.name === "string" ? j.name : "").slice(0, 40) };
+    } catch { return null; }
+  };
+  return read(m[0], true) ?? read(escapeLatex(m[0]), false) ?? read(m[0], false);
+}

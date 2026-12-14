@@ -1,0 +1,64 @@
+// Keeps the layers apart (see ARCHITECTURE.md). Runs first in `npm test`; a broken rule fails the tests.
+import { readFileSync, readdirSync, statSync } from "fs";
+import { dirname, join, relative, resolve, sep } from "path";
+import { projectRoot } from "./paths.mjs";
+
+const root = projectRoot(import.meta.url);
+const src = join(root, "src");
+const walk = d => readdirSync(d).flatMap(n => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : p.endsWith(".ts") ? [p] : []; });
+const files = walk(src);
+const rel = p => relative(src, p).split(sep).join("/");
+const NODE = ["child_process", "fs", "os", "path"];
+const problems = [];
+
+/** Which part of src a file belongs to: "core", "features/math", "platform", "main.ts"… */
+const area = r => r === "features/index.ts" ? "features-list" : r.startsWith("features/") ? r.split("/").slice(0, 2).join("/") : r.includes("/") ? r.split("/")[0] : r;
+
+// What each part may import (value imports; `import type` is always fine). "packages" = obsidian / @codemirror.
+const ALLOWED = {
+  platform: ["platform"],
+  i18n: ["i18n", "platform"],
+  core: ["core"],
+  feature: own => [own, "core", "i18n", "platform", "packages"],
+  learning: ["learning", "core", "i18n"],
+};
+// services/ may use every part except the app shell (main.ts, commands.ts). These two never touch Obsidian,
+// so the whole path from text to gray text and the learning can run in plain tests.
+const NO_SHELL = ["main.ts", "commands.ts"];
+const NO_OBSIDIAN = ["services/suggestion-service.ts", "services/learning-service.ts"];
+
+for (const f of files) {
+  const r = rel(f), a = area(r), full = readFileSync(f, "utf8");
+  const text = full.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'])\/\/.*$/gm, "$1"); // without comments
+  const isTest = r.endsWith(".test.ts");
+  if (/process\.platform/.test(text) && r !== "platform/index.ts") problems.push(`${r}: process.platform is only read in platform/index.ts`);
+  if (/\brequire\(/.test(text) && r !== "platform/node.ts") problems.push(`${r}: use node.cp()/node.fs()… from platform/node.ts instead of require()`);
+  for (const m of text.matchAll(/^\s*(?:import|export)\s+(type\s+)?(?:[^"';]*?\s+from\s+)?["']([^"']+)["']/gm)) {
+    const typeOnly = !!m[1], spec = m[2];
+    if (NODE.includes(spec)) { if (!typeOnly) problems.push(`${r}: imports "${spec}" at the top (phones have no Node; use platform/node.ts)`); continue; }
+    if (typeOnly || isTest) continue;
+    if (spec === "obsidian" && NO_OBSIDIAN.includes(r)) problems.push(`${r}: may not import obsidian (keep it testable)`);
+    let target;
+    if (spec.startsWith(".")) {
+      const t = rel(resolve(dirname(f), spec));
+      if (t.startsWith("..")) continue; // outside src (tests)
+      target = area(t);
+    } else target = "packages";
+    if (a === "services" && NO_SHELL.includes(target)) { problems.push(`${r}: services may not import ${target}`); continue; }
+    const allowed = a.startsWith("features/") ? ALLOWED.feature(a) : ALLOWED[a];
+    if (allowed && !allowed.includes(target) && !(target === "packages" && a !== "core" && a !== "platform" && a !== "i18n" && a !== "learning"))
+      problems.push(`${r}: ${a} may not import ${target} ("${spec}")`);
+  }
+}
+
+// Every feature folder: registered in features/index.ts and has a test that tests/run.ts runs
+const index = readFileSync(join(src, "features", "index.ts"), "utf8");
+const runner = readFileSync(join(root, "tests", "run.ts"), "utf8");
+for (const name of readdirSync(join(src, "features")).filter(n => statSync(join(src, "features", n)).isDirectory())) {
+  if (!index.includes(`"./${name}"`)) problems.push(`features/${name}: not registered in features/index.ts`);
+  if (!files.some(f => rel(f) === `features/${name}/${name}.test.ts`)) problems.push(`features/${name}: needs ${name}.test.ts`);
+  else if (!runner.includes(`features/${name}/${name}.test`)) problems.push(`features/${name}: ${name}.test.ts is not imported in tests/run.ts`);
+}
+
+if (problems.length) { console.log("Structure problems:\n  " + problems.join("\n  ")); process.exit(1); }
+console.log(`✓ structure: ${files.length} files follow the layer rules`);

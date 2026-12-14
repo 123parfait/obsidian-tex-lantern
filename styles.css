@@ -1,0 +1,141 @@
+.tl-ghost-wrap {
+  position: relative;
+}
+.tl-ghost {
+  color: var(--text-faint);
+  opacity: 0.8;
+  white-space: pre;
+  pointer-events: none;
+}
+.tl-hint {
+  position: absolute;
+  left: 0;
+  top: 1.6em;
+  z-index: 20;
+  white-space: nowrap;
+  font-size: 0.75em;
+  line-height: 1.4;
+  padding: 2px 8px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: var(--shadow-s);
+  pointer-events: none;
+}
+/* Step aside while Obsidian's own suggestion popup (tags, links, slash) is open (class set by editor/watcher.ts) */
+body.tl-popup-open .tl-ghost-wrap {
+  display: none;
+}
+/* Rendered preview of what the text becomes after Tab */
+.tl-preview {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--background-modifier-border);
+  font-size: 1.3em;
+  color: var(--text-normal);
+  white-space: normal;
+  min-width: 120px;
+  max-width: 520px;
+}
+.tl-preview > :first-child { margin-top: 0; }
+.tl-preview > :last-child { margin-bottom: 0; }
+.tl-preview p, .tl-preview ul, .tl-preview ol, .tl-preview table, .tl-preview blockquote, .tl-preview pre { margin: 2px 0; }
+.tl-preview .MathJax[display="true"] { margin: 2px 0; }
+/* Empty box in a template; Tab jumps here */
+.tl-slot {
+  display: inline-block;
+  width: 0.55em;
+  height: 0.9em;
+  margin: 0 1px;
+  vertical-align: -0.1em;
+  border: 1px dashed var(--text-faint);
+  border-radius: 2px;
+  opacity: 0.7;
+  pointer-events: none;
+}
+.tl-preview-error { border-top-color: var(--text-error); }
+.tl-preview-note { font-size: 0.7em; color: var(--text-error); margin-top: 2px; }
+.tl-light { color: var(--interactive-accent); }
+.tl-light.is-off { color: var(--text-faint); }
+
+/* Settings dropdowns drawn with Obsidian's menu (settings/picker.ts) */
+.tl-picker { min-width: 10em; justify-content: space-between; text-align: left; }
+
+/* First-run AI setup (onboarding/ai-setup.ts) */
+.tl-setup .tl-setup-why { color: var(--text-muted); }
+.tl-setup-tool { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin: 8px 0; border: 1px solid var(--background-modifier-border); border-radius: 8px; }
+.tl-setup-tool.is-chosen { border-color: var(--interactive-accent); }
+.tl-setup-info { flex: 1; }
+.tl-setup-name { font-weight: 600; }
+.tl-setup-sub { font-size: var(--font-ui-small); color: var(--text-muted); }
+.tl-setup-sub.is-ok { color: var(--text-success); }
+.tl-setup-acts { display: flex; gap: 6px; align-items: center; }
+.tl-setup-inuse { font-size: var(--font-ui-small); color: var(--text-accent); }
+.tl-setup-hint { font-size: var(--font-ui-small); color: var(--text-accent); }
+.tl-setup-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* Practice level cards (onboarding/level-view.ts) */
+.tl-levels { padding: 12px; }
+.tl-progress { height: 6px; border-radius: 3px; background: var(--background-modifier-border); margin-bottom: 12px; overflow: hidden; }
+.tl-progress-fill { height: 100%; background: var(--interactive-accent); transition: width .4s ease; }
+.tl-card { border: 1px solid var(--background-modifier-border); border-radius: 12px; padding: 16px; background: var(--background-primary); transition: border-color .3s, transform .3s; }
+.tl-card h3 { margin: 4px 0 10px; }
+.tl-card-kicker { font-size: var(--font-ui-smaller); color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.tl-card-goal { font-weight: 600; margin-bottom: 8px; }
+.tl-card-tip { color: var(--text-muted); font-size: var(--font-ui-small); }
+.tl-card-fix { margin: 10px 0; padding: 8px 10px; border-radius: 8px; background: rgba(var(--color-orange-rgb), .12); color: var(--text-normal); font-size: var(--font-ui-small); }
+.tl-card-ok { margin: 10px 0; font-size: 1.2em; font-weight: 700; color: var(--text-success); animation: tl-pop .5s ease; }
+.tl-card.is-passed { border-color: var(--text-success); }
+.tl-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; justify-content: flex-end; }
+.tl-skills { padding-left: 1.2em; }
+.tl-skills li.is-done { color: var(--text-success); }
+@keyframes tl-pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+/* Live preview of the formula under the cursor (no "Tab" text, a little lighter than the hint box) */
+.tl-live .tl-hint {
+  opacity: 0.92;
+}
+/* Brackets in the formula you are in: one color per depth; the pair around the cursor stands out */
+.tl-br-0 { color: var(--color-blue); }
+.tl-br-1 { color: var(--color-purple); }
+.tl-br-2 { color: var(--color-orange); }
+.tl-br-match {
+  font-weight: 700;
+  background: var(--background-modifier-hover);
+  border-radius: 2px;
+}
+/* Phones and tablets: tap to accept (soft keyboards have no Tab) */
+.tl-hint .tl-accept {
+  pointer-events: auto;
+  display: block;
+  margin: 2px 0 4px;
+  padding: 4px 12px;
+  font-size: 1.1em;
+}
+.is-mobile .tl-hint {
+  white-space: normal;
+  max-width: 80vw;
+}
+/* Text after the cursor that Tab will replace */
+.tl-will-replace {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+/* My habits window */
+.tl-habit-list { margin: 0 0 8px; }
+.tl-habit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: var(--font-ui-small);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.tl-habit-row button { padding: 0 8px; }
+.tl-habit-empty {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  white-space: pre-line;
+  margin-bottom: 8px;
+}

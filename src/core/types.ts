@@ -1,0 +1,22 @@
+// What a rule returns. "§" in insert = where the cursor lands.
+
+export interface Suggestion {
+  id: string;        // rule id, used to fade the hint once learned
+  from: number;      // start of the replaced range (== cursor for plain insert)
+  pos: number;       // cursor position the suggestion belongs to
+  insert: string;    // text to insert; "§" = cursor after accepting; "" = hint only
+  replace: boolean;  // true: text from..pos gets replaced (shown as "→ ...")
+  to?: number;       // also replace the text after the cursor up to here (e.g. wrapping "sqrt3" that follows a new $)
+  hint: string;
+  math: boolean;     // suggestion is inside a formula
+  label?: string;    // name shown in the candidate list
+  preview?: Preview; // what it will look like once accepted
+}
+
+export interface Preview { tex?: string; display?: boolean; md?: string }
+
+
+export const ins = (id: string, pos: number, insert: string, hint: string, label?: string): Suggestion =>
+  ({ id, from: pos, pos, insert, replace: false, hint, math: false, label });
+
+export const MAX_ITEMS = 6;

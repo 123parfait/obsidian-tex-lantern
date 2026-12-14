@@ -1,0 +1,168 @@
+// Talks to the local Claude Code / Codex CLI (billed to the user's subscription, not the API).
+import { ChildProcess, node } from "../../platform/node";
+import { platform } from "../../platform";
+
+export type Backend = "claude" | "codex";
+
+const q = (s: string) => `"${s.replace(/"/g, '\\"')}"`;
+
+/** Claude prints sign-in problems as its "answer" and exits 0; never treat that as a real reply. */
+export function authProblem(text: string): boolean {
+  return text.length < 400 && /not logged in|please run \/login|invalid api key|oauth token|authentication[_ ]error|login required|codex login/i.test(text);
+}
+export const NOT_SIGNED_IN = "NOT_SIGNED_IN";
+
+function killTree(child: ChildProcess | null) {
+  if (!child?.pid) return;
+  try { platform.killTree(child); } catch { /* already gone */ }
+}
+
+/** Obsidian's PATH may not include where the installers put the CLI, so look in the usual folders first. */
+export function resolveCommand(backend: Backend, configured: string): string {
+  if (configured.trim()) return configured.trim();
+  for (const d of platform.binDirs()) for (const n of platform.exeNames(backend)) {
+    const p = node.path().join(d, n);
+    if (node.fs().existsSync(p)) return p;
+  }
+  return backend;
+}
+
+const childEnv = () => platform.childEnv();
+
+export interface RunOpts {
+  backend: Backend; command: string; model: string; prompt: string;
+  cwd?: string;          // run inside the vault so the agent can read notes
+  readTools?: boolean;   // let Claude read/search files (read-only)
+  timeoutMs?: number;
+}
+
+/** One request, one process. The prompt goes through stdin, never the command line. */
+export function runOnce(o: RunOpts): Promise<string> {
+  const tmpOut = node.path().join(node.os().tmpdir(), `texlantern-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
+  const model = o.model ? (o.backend === "claude" ? ["--model", q(o.model)] : ["-m", q(o.model)]) : [];
+  const args = o.backend === "claude"
+    ? ["-p", "--output-format", "text", ...model, ...(o.readTools ? ["--allowedTools", q("Read,Glob,Grep")] : [])]
+    : ["exec", "--skip-git-repo-check", "-s", "read-only", "-o", q(tmpOut), ...model, "-"];
+  const timeoutMs = o.timeoutMs ?? 180000;
+  return new Promise((resolve, reject) => {
+    const child = node.cp().spawn(q(o.command), args, { shell: true, cwd: o.cwd ?? node.os().tmpdir(), windowsHide: true, env: childEnv() });
+    let out = "", err = "";
+    const timer = window.setTimeout(() => { killTree(child); reject(new Error(`timeout ${timeoutMs / 1000}s`)); }, timeoutMs);
+    child.stdout?.on("data", (d: Buffer) => out += d.toString());
+    child.stderr?.on("data", (d: Buffer) => err += d.toString());
+    child.on("error", e => { window.clearTimeout(timer); reject(new Error(`${o.command}: ${e.message}`)); });
+    child.on("close", code => {
+      window.clearTimeout(timer);
+      let text = out;
+      if (o.backend === "codex") { try { text = node.fs().readFileSync(tmpOut, "utf8"); node.fs().unlinkSync(tmpOut); } catch { /* use stdout */ } }
+      if (authProblem(text) || (code !== 0 && authProblem(err))) reject(new Error(NOT_SIGNED_IN));
+      else if (code !== 0 && !text.trim()) reject(new Error(`${node.path().basename(o.command)} exit ${code}: ${(err || out).trim().slice(-300)}`));
+      else resolve(text.trim());
+    });
+    child.stdin?.end(o.prompt);
+  });
+}
+
+/**
+ * Faster first token for the live coach: a short system prompt instead of Claude Code's long one, no tool definitions,
+ * no MCP servers, no slash commands, nothing saved to disk. Still the normal subscription login (never --bare, which
+ * would need an API key). If a Claude Code version rejects any of these, the caller falls back to the normal start.
+ */
+const SLIM = ["--system-prompt", q("You are an inline autocomplete engine for Markdown and LaTeX notes. Reply only with the exact JSON the user asks for. Never use tools."),
+  "--tools", q(""), "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"];
+
+/**
+ * A Claude Code process kept open for the whole meeting (stream-json in and out):
+ * no start-up cost per turn, the conversation stays cached, and text streams in as it is written.
+ */
+/** The few fields of Claude Code's stream-json lines that are read here. */
+interface StreamMessage {
+  type?: string;
+  event?: { type?: string; delta?: { type?: string; text?: string } };
+  message?: { content?: { type?: string; text?: string }[] };
+  result?: unknown;
+  is_error?: boolean;
+}
+
+export class WarmClaude {
+  private child: ChildProcess | null = null;
+  private buf = "";
+  private acc = "";
+  private pending: { resolve: (t: string) => void; reject: (e: Error) => void; partial: (t: string) => void } | null = null;
+  private stderr = "";
+  turns = 0;
+  dead = false;
+
+  constructor(private command: string, private model: string, readonly slim = false) {}
+
+  start() {
+    const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+      ...(this.model ? ["--model", q(this.model)] : []), ...(this.slim ? SLIM : [])];
+    const child = node.cp().spawn(q(this.command), args, { shell: true, cwd: node.os().tmpdir(), windowsHide: true, env: childEnv() });
+    this.child = child;
+    child.stdout?.on("data", (d: Buffer) => this.onData(d.toString()));
+    child.stderr?.on("data", (d: Buffer) => { this.stderr = (this.stderr + d.toString()).slice(-600); });
+    const fail = (why: string) => {
+      this.dead = true;
+      this.pending?.reject(new Error(why));
+      this.pending = null;
+    };
+    child.on("error", e => fail(e.message));
+    child.on("close", code => fail(`claude exit ${code}: ${this.stderr.trim()}`));
+  }
+
+  private onData(chunk: string) {
+    this.buf += chunk;
+    let nl: number;
+    while ((nl = this.buf.indexOf("\n")) >= 0) {
+      const line = this.buf.slice(0, nl).trim();
+      this.buf = this.buf.slice(nl + 1);
+      if (!line.startsWith("{")) continue;
+      let m: StreamMessage;
+      try { m = JSON.parse(line) as StreamMessage; } catch { continue; }
+      const p = this.pending;
+      if (!p) continue;
+      if (m.type === "stream_event" && m.event?.type === "content_block_delta" && m.event.delta?.type === "text_delta") {
+        this.acc += m.event.delta.text ?? "";
+        p.partial(this.acc);
+      } else if (m.type === "assistant" && !this.acc) {
+        // versions without partial messages: whole message at once
+        const text = (m.message?.content ?? []).filter(c => c.type === "text").map(c => c.text ?? "").join("");
+        if (text) { this.acc = text; p.partial(text); }
+      } else if (m.type === "result") {
+        this.pending = null;
+        const final = typeof m.result === "string" && m.result ? m.result : this.acc;
+        if (authProblem(final)) p.reject(new Error(NOT_SIGNED_IN));
+        else if (m.is_error) p.reject(new Error(typeof m.result === "string" ? m.result : "error"));
+        else p.resolve(final);
+      }
+    }
+  }
+
+  get busy() { return this.pending !== null; }
+
+  send(text: string, partial: (t: string) => void, timeoutMs = 90000): Promise<string> {
+    if (!this.child) this.start();
+    if (this.dead) return Promise.reject(new Error(this.stderr || "claude stopped"));
+    if (this.pending) return Promise.reject(new Error("busy"));
+    this.acc = "";
+    this.turns++;
+    return new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => { this.pending = null; this.stop(); reject(new Error("timeout")); }, timeoutMs);
+      this.pending = {
+        resolve: t => { window.clearTimeout(timer); resolve(t); },
+        reject: e => { window.clearTimeout(timer); reject(e); },
+        partial,
+      };
+      const msg = { type: "user", message: { role: "user", content: [{ type: "text", text }] } };
+      this.child!.stdin?.write(JSON.stringify(msg) + "\n");
+    });
+  }
+
+  stop() {
+    this.dead = true;
+    try { this.child?.stdin?.end(); } catch { /* gone */ }
+    killTree(this.child);
+    this.child = null;
+  }
+}

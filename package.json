@@ -1,0 +1,30 @@
+{
+  "name": "tex-lantern",
+  "version": "0.3.2",
+  "description": "TeX Lantern: keyboard-only Markdown & LaTeX tutor for Obsidian",
+  "main": "index.js",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --format=cjs --target=es2018 --platform=node --external:obsidian --external:@codemirror/state --external:@codemirror/view --external:@codemirror/commands --outfile=main.js --minify-whitespace --minify-syntax",
+    "dev": "esbuild src/main.ts --bundle --format=cjs --target=es2018 --platform=node --external:obsidian --external:@codemirror/state --external:@codemirror/view --external:@codemirror/commands --outfile=main.js",
+    "smoke": "node scripts/smoke.mjs",
+    "check": "tsc -p .",
+    "lint": "eslint .",
+    "test": "node scripts/check-structure.mjs && esbuild tests/run.ts --bundle --platform=node --alias:obsidian=./tests/obsidian-stub.ts --format=esm --outfile=tests/.run.mjs --log-level=error && node tests/.run.mjs"
+  },
+  "keywords": [],
+  "author": "123parfait",
+  "license": "MIT",
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.13",
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "^0.6.0",
+    "obsidian": "^1.16.0",
+    "typescript": "~5.9",
+    "typescript-eslint": "^8.75.0"
+  }
+}

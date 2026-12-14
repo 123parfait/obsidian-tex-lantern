@@ -1,0 +1,22 @@
+// Where the cursor is: quiet zones (code blocks, `code`, money) and the pipeline.
+// Run with: npm test (tests/run.ts runs every *.test.ts)
+import { eq, first, none } from "../../tests/harness";
+import { mathContext, suggest } from ".";
+
+eq("money is not a formula", suggest("价格 $5 和 $", "价格 $5 和 $", "").length, 0);
+eq("plain prose has no hint", suggest("普通文字", "普通文字", "").length, 0);
+// Places that must stay quiet (Tab keeps its normal job there)
+eq("quiet: 1. inside a code block", none("```js\n1."), []);
+eq("quiet: | inside a code block", none("```\nconst a = b |"), []);
+eq("quiet: $ inside a code block", none("~~~\nprice = $"), []);
+eq("quiet: indented code block in a list", none("- item\n  ```\n  1."), []);
+eq("quiet: closing ``` line", none("```js\nx\n```"), []);
+eq("after the block: rules are back", first("```js\nx\n```\n1."), " §\n2. \n3. ");
+eq("``` line still offers languages", none("```py").includes("fence-lang"), true);
+eq("quiet: \\fr inside `code`", none("看 `\\fr"), ["close-code"]);
+eq("quiet: money $5", none("价格是 $5"), []);
+eq("quiet: money $3.50 with text", none("costs $3.50 each"), []);
+eq("quiet: money then formula later", mathContext("价格 $5，然后 $x^").zone, "math");
+eq("$5x is still a formula", mathContext("$5x").zone, "math");
+eq("$2 + 3 is still a formula", mathContext("$2 + ").zone, "math");
+eq("escaped \\$ is not math", mathContext("cost \\$5 and x").zone, "text");

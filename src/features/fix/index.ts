@@ -1,0 +1,12 @@
+// Fix a formula right after its closing $: full-width symbols, ^10 → ^{10}, missing } or \\right.
+import type { Feature } from "../../core";
+import { fixJustClosed } from "./fix";
+export { fixTex } from "./fix";
+
+export const fix: Feature = {
+  id: "fix",
+  name: "Fix formulas",
+  zones: ["text"],
+  rules: ({ ctx, lineBefore, pos }) => ctx.mode === "none" && lineBefore.endsWith("$") ? fixJustClosed(lineBefore, pos) : null,
+  en: s => s.id === "fix-formula" ? "This formula has a small mistake — Tab fixes it" : null,
+};
