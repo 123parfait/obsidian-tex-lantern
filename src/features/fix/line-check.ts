@@ -28,7 +28,7 @@ export function lineProblem(line: string, at: number, next: string | null, prev:
   m = /^(\s*)[-*]\s?\[\s?\]\s*(.*)$/.exec(line);
   if (m && !/^\s*[-*] \[ \] /.test(line)) return fix("task", `${m[1]}- [ ] ${m[2]}`, "待办要写成 - [ ] 加空格", "A to-do is - [ ] with spaces");
   // - [买咖啡] / - [买咖啡 → - [ ] 买咖啡 (the box needs a space inside)
-  m = /^(\s*)[-*+] ?\[([^\[\]\s][^\[\]]*?)\]?$/.exec(line);
+  m = /^(\s*)[-*+] ?\[([^[\]\s][^[\]]*?)\]?$/.exec(line);
   if (m && !/^[xX]$/.test(m[2])) return fix("task", `${m[1]}- [ ] ${m[2]}`, "待办的方框要写成 [ ]，中间空一格", "A to-do box is [ ] with a space inside");
   // ** 重点** / **重点 ** → **重点** (a space inside the markers and it is not bold)
   m = /^(.*?)(\*\*|==|~~)(\s+[^*=~\n]*?\S\s*|[^*=~\s\n][^*=~\n]*?\s+)\2(.*)$/.exec(line);

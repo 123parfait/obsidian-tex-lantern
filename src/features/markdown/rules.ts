@@ -38,7 +38,7 @@ export function markdownRules(pos: number, before: string, after: string, firstL
       { ...ins("task-done", pos, "x] §", "一条已经打勾的待办"), to: pos + paired },
     ];
     // "- [买咖啡", "- [买咖啡]", "- []买咖啡": the box needs a space inside it, then the words
-    m = before.match(/^(\s*)[-*+] ?\[(?:\])?\s*([^\[\]\s][^\[\]]*?)\]?$/);
+    m = before.match(/^(\s*)[-*+] ?\[(?:\])?\s*([^[\]\s][^[\]]*?)\]?$/);
     if (m && !/^[xX]$/.test(m[2]) && !/^\s*[-*+] \[[ xX]\] /.test(before))
       return { id: "fix-task", from: pos - before.length, pos, to: pos + paired, insert: m[1] + "- [ ] " + m[2] + "§", replace: true, math: false,
         hint: "待办的方框要写成 [ ]，中间空一格" };
