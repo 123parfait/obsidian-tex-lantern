@@ -6,7 +6,6 @@ import type { ChangeDesc, EditorState, Extension, StateField } from "@codemirror
 import type { EditorView } from "@codemirror/view";
 import { Pack, Suggestion, registerPack } from "./core";
 import { registerBuiltIns } from "./features";
-import { LEVEL_VIEW, LevelView } from "./features/practice/view";
 import type { HabitData } from "./learning/habits";
 import { KEYS, setKeyLabels, setLang } from "./i18n";
 import { mobile, platform, usePlatform } from "./platform";
@@ -20,20 +19,30 @@ import { attachPreview } from "./editor/widget";
 import { makeGhostField } from "./editor/ghost-field";
 import { makeKeymap } from "./editor/keys";
 import { makeWatcher } from "./editor/watcher";
+import { makeSelectionWatcher } from "./editor/selection";
+import { makeLineCheck } from "./editor/line-check";
+import { makeLineLeave } from "./editor/line-leave";
 import { makeMathView, pairDeleteKeymap } from "./editor/math-assist";
 import { installPreviewRenderer } from "./ui/preview";
 import { registerCommands } from "./commands";
 import { addStatusLight } from "./ui/status-light";
+import { watchTableDelete } from "./editor/table-delete";
+import { makePracticeCards } from "./editor/practice-cards";
 import { Shown, SuggestionService } from "./services/suggestion-service";
 import { LearningService } from "./services/learning-service";
 import { AiService } from "./services/ai-service";
 import { PracticeService } from "./services/practice-service";
+import { AiProblem, checkAi } from "./services/ai-health";
+import { getProvider } from "./ai/providers";
+import type { PluginContext } from "./plugin-context";
 
 export type { Shown } from "./services/suggestion-service";
 
-export default class TexLantern extends Plugin {
+export default class TexLantern extends Plugin implements PluginContext {
   settings: CoachSettings = DEFAULTS;
   paintLight: () => void = () => {};
+  /** What is wrong with the chosen AI right now (shown as a small ⚠ next to the status light), or null. */
+  aiProblem: AiProblem | null = null;
   /** For other plugins / future add-on packs: app.plugins.plugins["tex-lantern"].api.registerPack({...}) */
   api = { registerPack: (p: Pack) => registerPack(p) };
   ghostField: StateField<Ghost | null> | null = null;
@@ -52,9 +61,11 @@ export default class TexLantern extends Plugin {
     learner: () => this.learning.learner,
     habits: () => this.learning.habits,
     aiFormulaOn: () => this.aiService.formulaOn(),
+    aiAskOn: () => this.aiService.askOn(),
     aiGuess: k => this.aiService.formulaCache.get(k),
     preview: attachPreview,
     seen: () => this.saveSoon(),
+    memory: () => this.learning.memory,
   });
 
   // Short names the editor, settings and windows use
@@ -72,8 +83,11 @@ export default class TexLantern extends Plugin {
   shown(s: Suggestion): Shown { return this.suggestions.shown(s); }
   aiFormulaOn(): boolean { return this.aiService.formulaOn(); }
   aiSuggest(view: EditorView, auto = false) { return this.aiService.suggest(view, auto); }
+  aiAsk(view: EditorView, from: number, request: string) { return this.aiService.ask(view, from, request); }
   modelList(provider: AiProvider): ModelChoice[] { return this.aiService.modelList(provider); }
   refreshModels(provider: AiProvider, exe: string, version: string | null) { return this.aiService.refreshModels(provider, exe, version); }
+  /** A suggestion was taken with Tab (counts it; keeps AI formulas you took). */
+  noteAccepted(s: Suggestion) { this.aiService.accepted(s, this.learning.memory); }
   styleNote(): string { return this.learning.styleNote(); }
   replaceHabits(d: HabitData) { this.learning.replaceHabits(d); }
   watchEdit(view: EditorView, from: number, to: number, text: string) { this.learning.watchEdit(view, from, to, text); }
@@ -81,8 +95,28 @@ export default class TexLantern extends Plugin {
   rebuildIndex() { return this.learning.rebuild(); }
   practiceFolder(): string { return this.practice.folder(); }
   openPractice(moveHere = false) { return this.practice.open(moveHere); }
-  openLevels() { return this.practice.openLevels(); }
+  restartPractice() { return this.practice.restart(); }
   isPracticeFile(f: TFile | null | undefined): boolean { return this.practice.isPracticeFile(f); }
+  /** Check the chosen AI quietly (no request, no quota) and show or clear the ⚠. */
+  async checkAiNow(): Promise<AiProblem | null> {
+    if (!platform.ai) return null;
+    const before = this.settings.aiReady;
+    try {
+      this.aiProblem = await checkAi(this.settings, { provider: getProvider(this.settings.aiBackend), modelList: p => this.modelList(p), refreshModels: (p, e, v) => this.refreshModels(p, e, v) });
+    } catch { this.aiProblem = null; } // a check that fails says nothing
+    if (this.settings.aiReady !== before) await this.saveData(this.settings);
+    this.paintLight();
+    return this.aiProblem;
+  }
+
+  /** A real request found the AI signed out: show the ⚠ until it is fixed. */
+  reportSignedOut() {
+    const provider = getProvider(this.settings.aiBackend);
+    if (!provider) return;
+    this.aiProblem = { kind: "signed-out", provider, exe: null };
+    this.paintLight();
+  }
+
   /** The AI setup window (also reachable from the practice levels and the settings). */
   openAiSetup(done?: () => void) { new AiSetupModal(this, done).open(); }
 
@@ -130,18 +164,21 @@ export default class TexLantern extends Plugin {
     installPreviewRenderer(this);
     const field = makeGhostField(this);
     this.ghostField = field;
-    this.editorExtensions = [field, slotField, makeWatcher(this, field), makeKeymap(this, field), pairDeleteKeymap(this), makeMathView(this, field)];
+    this.editorExtensions = [field, slotField, makeWatcher(this, field), makeKeymap(this, field), pairDeleteKeymap(this), makeMathView(this, field), makeSelectionWatcher(this, field), makeLineCheck(this, field), makeLineLeave(this), makePracticeCards(this.practice, field, () => this.settings.enabled)];
     this.registerEditorExtension(this.editorExtensions);
     this.applyKeys(false);
-    this.registerView(LEVEL_VIEW, leaf => new LevelView(leaf, this));
     registerCommands(this);
     this.addSettingTab(new CoachSettingTab(this.app, this));
     addStatusLight(this);
+    watchTableDelete(this);
+    this.practice.start();
     this.aiService.loadModelLists();
 
     this.app.workspace.onLayoutReady(async () => {
       void this.rebuildIndex();
-      await this.practice.firstRun();
+      this.practice.firstRun();
+      // A few seconds after start: is the chosen AI still there? (quiet, no quota, never a popup)
+      if (platform.ai) this.registerInterval(window.setTimeout(() => void this.checkAiNow(), 4000));
     });
     this.registerEvent(this.app.vault.on("modify", f => this.relearn(f)));
     this.registerEvent(this.app.vault.on("create", f => this.relearn(f)));

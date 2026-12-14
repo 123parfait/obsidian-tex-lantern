@@ -1,6 +1,6 @@
-import type { AiUsage } from "../ai/client";
+import { AiUsage, DayStat, emptyUsage, readUsage } from "../ai/usage";
 import type { KeyMap } from "./keys";
-import type { PracticeProgress } from "../features/practice";
+import type { PracticeProgress } from "../features/practice/progress";
 import type { ModelChoice } from "../ai/provider";
 import { HabitData, emptyHabits } from "../learning/habits";
 import type { Lang } from "../i18n";
@@ -22,6 +22,10 @@ export interface CoachSettings {
   pairDelete: boolean;            // Backspace removes an empty pair: $|$  {|}  **|**
   mathPreview: boolean;           // small live preview while the cursor is in a formula
   styleRewrite: boolean;          // write local suggestions in your notation (\dfrac, \mathrm{d}x…), learned from your notes
+  selectionTips: boolean;
+  underlineProblems: boolean;     // underline a line you just wrote when it has a problem with a sure fix
+  askTrigger: string;             // typed before a request to use the editor as an input box (default ";;")
+  aiRules: string[];              // rules you taught (";;以后…"), sent with every ;; request         // selected text: gray text offers to turn it into a list, table, bold… (Tab applies)
   bracketColors: boolean;         // color brackets by depth in the formula you are in, highlight the pair around the cursor
   keys: Partial<KeyMap>;          // keys chosen by the user (missing = the OS default, see settings/keys.ts)
   practice: PracticeProgress;     // level cards: where you are and which levels are done
@@ -33,21 +37,21 @@ export interface CoachSettings {
   aiCommand: string;              // path to the CLI; empty = find it
   aiModel: string;
   aiModels: Record<string, { version: string | null; list: ModelChoice[] }>; // last model list per provider (refreshed on Check / new version)
-  aiFormula: boolean;             // right after $ (and at "…可得："), ask AI to guess the whole formula
-  aiUsage: AiUsage;               // today's requests and rough tokens
-  aiAuto: boolean;                // ask AI by itself after a pause (costs tokens)
-  aiDelay: number;                // ms of pause before asking
+  aiBudget: AiBudget;             // how much AI may do: see BUDGETS (default "save": only when you press the AI key)
+  aiUsage: AiUsage;               // today's AI numbers (requests, reported tokens, saved requests, acceptance)
+  aiDays: DayStat[];              // one line per earlier day: suggestions taken, how many needed AI (the trend)
+  aiDelay: number;                // ms of pause before asking on a pause (smart mode)
   learned: Record<string, number>;
 }
 /** Fresh default settings (new objects each time, so nothing is shared between two loads). */
 export const defaults = (): CoachSettings => ({
-  version: 4, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, showPreview: true, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
-  aiBackend: "claude", aiCommand: "", aiModel: "haiku", aiModels: {}, aiFormula: true, aiUsage: { day: "", requests: 0, tokens: 0 }, aiAuto: false, aiDelay: 1500, learned: {},
+  version: 5, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, showPreview: true, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
+  aiBackend: "claude", aiCommand: "", aiModel: "haiku", aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, learned: {},
 });
 export const DEFAULTS: CoachSettings = defaults();
 
 /** Settings that older versions saved but no longer exist. */
-const OBSOLETE = ["latexSuiteMode", "aiEngine"];
+const OBSOLETE = ["latexSuiteMode", "aiEngine", "aiFormula", "aiAuto"];
 
 /**
  * Saved data (any older version, or nothing) → current settings.
@@ -62,18 +66,47 @@ export function migrateSettings(raw: unknown): CoachSettings {
   s.habits = Object.assign(emptyHabits(), s.habits);
   s.practice = Object.assign({ level: 0, done: [] }, s.practice);
   s.keys = Object.assign({}, s.keys);
+  s.aiRules = Array.isArray(s.aiRules) ? s.aiRules.filter(r => typeof r === "string") : [];
+  if (typeof s.askTrigger !== "string" || !s.askTrigger.trim()) s.askTrigger = ";;";
   s.aiModels = Object.assign({}, s.aiModels);
-  s.aiUsage = Object.assign({ day: "", requests: 0, tokens: 0 }, s.aiUsage);
+  s.aiUsage = readUsage(s.aiUsage);
+  s.aiDays = Array.isArray(s.aiDays) ? s.aiDays.filter(x => x && typeof x.day === "string") : [];
+  if (!(s.aiBudget in BUDGETS)) s.aiBudget = "save";
   // Before version 4, a check could switch AI on by itself: ask again instead of assuming the user agreed
   if (typeof d.version !== "number" || d.version < 4) s.aiConsent = false;
+  // Before version 5 there were two switches instead of budget modes: "ask on a pause" on → smart, else save
+  if (typeof d.version !== "number" || d.version < 5) s.aiBudget = raw && (raw as Record<string, unknown>).aiAuto === true ? "smart" : "save";
   s.version = DEFAULTS.version;
   return s;
 }
 
 // ── AI: "found and working" (aiReady) and "the user said yes" (aiConsent) are two separate things ──
 
-/** AI may be asked without a key press (formula guesses at $, messy math, asking on a pause). */
+/** AI may be asked without a key press (formula guesses at $, messy math, asking on a pause) — if the budget allows. */
 export const aiMayRunByItself = (s: CoachSettings) => s.aiConsent && s.aiBackend !== "off" && s.aiReady === true;
+
+// ── AI budget: four modes, from no AI at all to AI wherever it helps. Modes never give consent by themselves. ──
+
+export type AiBudget = "local" | "save" | "balanced" | "smart";
+export interface Budget { manual: boolean; formula: boolean; prose: boolean; cap: number }
+/** manual = the AI key; formula = guess whole formulas / rewrite messy math by itself; prose = continue text on a pause. */
+export const BUDGETS: Record<AiBudget, Budget> = {
+  local:    { manual: false, formula: false, prose: false, cap: 0 },
+  save:     { manual: true,  formula: false, prose: false, cap: 0 },
+  balanced: { manual: true,  formula: true,  prose: false, cap: 50 },
+  smart:    { manual: true,  formula: true,  prose: true,  cap: 200 },
+};
+export const BUDGET_ORDER: AiBudget[] = ["local", "save", "balanced", "smart"];
+
+/** What AI may do right now. autoToday = requests TeX Lantern sent by itself today (stops at the daily cap). */
+export function aiMay(s: CoachSettings, what: "manual" | "formula" | "prose", autoToday: number): boolean {
+  const b = BUDGETS[s.aiBudget] ?? BUDGETS.save;
+  if (what === "manual") return b.manual && s.aiConsent && s.aiBackend !== "off";
+  return b[what] && aiMayRunByItself(s) && autoToday < b.cap;
+}
+
+/** Cached AI answers may be shown (they cost nothing): the user agreed and the mode uses AI by itself. */
+export const aiAnswersShown = (s: CoachSettings) => (BUDGETS[s.aiBudget] ?? BUDGETS.save).formula && aiMayRunByItself(s);
 
 /**
  * After checking which AI tools are installed and signed in: only note whether the chosen one works.

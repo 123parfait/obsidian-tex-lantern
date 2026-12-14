@@ -1,7 +1,7 @@
 // OpenAI Codex CLI (the user's ChatGPT subscription). One process per request.
 import { resolveCommand, runOnce } from "../cli/process";
 import { run } from "../../platform/shared";
-import { OFFICIAL, commandFor, findVersion, inspect } from "../cli/setup";
+import { OFFICIAL, commandFor, findVersion, inspect, signedInQuick } from "../cli/setup";
 import { AiProvider } from "../provider";
 
 export const codex: AiProvider = {
@@ -19,10 +19,12 @@ export const codex: AiProvider = {
     return [...builtIn, ...codexModelIds(r.out).map(id => ({ id, label: { zh: id, en: id } }))];
   },
   inspect: configured => inspect("codex", configured),
+  signedIn: exe => signedInQuick("codex", exe),
+  modelsFromProgram: true,
   version: configured => findVersion("codex", configured),
   command: (action, exe) => commandFor("codex", action, exe),
-  ask: ({ command, model, prompt, timeoutMs }) =>
-    runOnce({ backend: "codex", command: resolveCommand("codex", command), model, prompt, timeoutMs }),
+  ask: ({ command, model, prompt, timeoutMs, onUsage }) =>
+    runOnce({ backend: "codex", command: resolveCommand("codex", command), model, prompt, timeoutMs, onUsage }),
   stop() { /* nothing kept open */ },
 };
 

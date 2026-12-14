@@ -3,19 +3,27 @@ import { Prec, StateField } from "@codemirror/state";
 import { effectiveKeys } from "../settings/keys";
 import { tabOut } from "./math-assist";
 import { isolateHistory } from "@codemirror/commands";
-import { mayTakeKey } from "./guard";
+import { mayTakeKey, mayTakeSelectionKey } from "./guard";
+import { checkNext } from "./line-check";
+import { addRule, ruleIn } from "../services/ask";
 import { platform } from "../platform";
 import { EditorView, keymap } from "@codemirror/view";
 import { Notice } from "obsidian";
-import type TexLantern from "../main";
+import type { PluginContext } from "../plugin-context";
 import type { Suggestion } from "../core";
 import { intentOf } from "../features/intents";
 import { contextKey } from "../learning/habits";
-import { T } from "../i18n";
+import { T, withKeys } from "../i18n";
+
+/** How many times the "Tab jumps to the next spot" note is shown after taking a template. */
+const SLOT_TIP_TIMES = 3;
 import { stopsAfter } from "./slots";
 import { Ghost, clearEffect, cycleEffect, setEffect, slotEffect, slotField, suggestOpen } from "./state";
 
-export function makeKeymap(plugin: TexLantern, field: StateField<Ghost | null>) {
+/** Gray text about selected text (see editor/selection.ts). */
+const isSel = (s: Suggestion) => s.id.startsWith("sel:");
+
+export function makeKeymap(plugin: PluginContext, field: StateField<Ghost | null>) {
   const current = (view: EditorView): Suggestion | null => {
     const g = view.state.field(field, false);
     return g ? g.items[g.index] : null;
@@ -23,8 +31,10 @@ export function makeKeymap(plugin: TexLantern, field: StateField<Ghost | null>) 
   const accept = (view: EditorView): boolean => {
     const g = view.state.field(field, false);
     const s = current(view);
-    if (!s || !mayTakeKey(view) || view.state.selection.main.head !== s.pos) return false;
+    if (!s || !(isSel(s) ? mayTakeSelectionKey(view, s.from, s.to ?? s.pos) : mayTakeKey(view)) || view.state.selection.main.head !== s.pos) return false;
     if (suggestOpen()) return false; // let Obsidian's own popup (tags, links) keep Tab
+    // ";;request": Tab asks AI, or keeps a rule you taught
+    if (s.id === "ask" || s.id === "ask-rule") return askKey(view, s);
     if (!plugin.shown(s).insert) return false;
     const caret = s.insert.indexOf("§");
     const text = s.insert.replace(/§/g, "");
@@ -39,8 +49,11 @@ export function makeKeymap(plugin: TexLantern, field: StateField<Ghost | null>) 
       annotations: isolateHistory.of("full"), // Ctrl+Z undoes just the Tab: back to what you typed, gray text gone
       scrollIntoView: true,
     });
-    plugin.settings.learned[s.id] = (plugin.settings.learned[s.id] ?? 0) + 1;
+    const learned = plugin.settings.learned;
+    learned[s.id] = (learned[s.id] ?? 0) + 1;
+    learned["accepted-any"] = (learned["accepted-any"] ?? 0) + 1; // after a few, the "more options" note may show
     plugin.habits.pick(g?.key ?? "", s.id, plugin.sceneOf(view.state));
+    plugin.noteAccepted(s);
     // A formula you might adjust right away: watch it, and learn your version if you change it
     if (text.length >= 3 && (s.math || text.includes("$"))) plugin.watchEdit(view, s.from, s.from + text.length, text);
     if (s.id === "ai") plugin.aiAcceptedAt = Date.now(); // the AI level checks this
@@ -50,6 +63,15 @@ export function makeKeymap(plugin: TexLantern, field: StateField<Ghost | null>) 
       const kind = intentOf(s.insert);
       if (kind && word && word.length <= 16 && !/\s{2,}/.test(word)) plugin.settings.habits.words[word] = kind;
     }
+    // Spots left to fill: say once (the first few times) what Tab does now, right where the cursor is
+    if (boxes.length && plugin.settings.enabled && plugin.settings.showHints && (learned["slot-tip"] ?? 0) < SLOT_TIP_TIMES) {
+      learned["slot-tip"] = (learned["slot-tip"] ?? 0) + 1;
+      const head = view.state.selection.main.head;
+      view.dispatch({ effects: setEffect.of({ items: [{ id: "slot-tip", from: head, pos: head, insert: "", replace: false, math: false,
+        hint: withKeys(T("写完这里按 Tab，跳到下一个要填的地方", "When this part is done, press Tab to jump to the next spot to fill")) }], index: 0 }) });
+    }
+    // "Check this note": straight on to the next problem
+    if (s.id.startsWith("check:")) { checkNext(view); void plugin.saveData(plugin.settings); return true; }
     // Show the next step right away so Tab, Tab, Tab flows (not when boxes are waiting for Tab)
     if (!boxes.length && plugin.settings.enabled) {
       const next = plugin.compute(view.state).filter(n => n.insert && n.id !== s.id);
@@ -60,6 +82,17 @@ export function makeKeymap(plugin: TexLantern, field: StateField<Ghost | null>) 
     return true;
   };
   plugin.acceptNow = accept;
+  const askKey = (view: EditorView, s: Suggestion): boolean => {
+    const request = view.state.doc.sliceString(s.from, s.pos).slice((plugin.settings.askTrigger || ";;").length).trim();
+    if (s.id === "ask") { void plugin.aiAsk(view, s.from, request); return true; }
+    const rule = ruleIn(request);
+    if (!rule) return false;
+    plugin.settings.aiRules = addRule(plugin.settings.aiRules, rule);
+    view.dispatch({ changes: { from: s.from, to: s.pos }, effects: clearEffect.of(null), userEvent: "delete" });
+    new Notice(T(`记住了：以后${rule}（设置 → AI 里能看到和删掉）`, `Remembered: ${rule} (see or remove it under Settings → AI)`), 5000);
+    void plugin.saveData(plugin.settings);
+    return true;
+  };
   // Ctrl+→ takes just the next word of the gray text, like Copilot
   const acceptWord = (view: EditorView): boolean => {
     const s = current(view);
@@ -96,6 +129,7 @@ export function makeKeymap(plugin: TexLantern, field: StateField<Ghost | null>) 
     }
     plugin.aiSeq++; // drop an AI answer still on its way
     const s = g.items[g.index];
+    if (s?.id.startsWith("check:")) { view.dispatch({ effects: clearEffect.of(null) }); checkNext(view); return true; } // skip this one
     if (s && !s.id.startsWith("ai") && plugin.habits.skip(s.id, plugin.settings.muteAfter)) {
       new Notice(T(`以后不再提示：${s.label ?? s.hint.slice(0, 20)}（设置里可以恢复）`, `Won't suggest this again: ${s.label ?? s.hint.slice(0, 30)} (restore in settings)`), 6000);
     }
@@ -106,8 +140,10 @@ export function makeKeymap(plugin: TexLantern, field: StateField<Ghost | null>) 
 
   const cycle = (dir: number) => (view: EditorView): boolean => {
     const g = view.state.field(field, false);
-    if (!g || g.items.length < 2 || !mayTakeKey(view)) return false;
+    const s = g ? g.items[g.index] : null;
+    if (!g || !s || g.items.length < 2 || !(isSel(s) ? mayTakeSelectionKey(view, s.from, s.to ?? s.pos) : mayTakeKey(view))) return false;
     view.dispatch({ effects: cycleEffect.of(dir) });
+    plugin.settings.learned["cycle"] = (plugin.settings.learned["cycle"] ?? 0) + 1; // used it: the "more options" note can go
     return true;
   };
 
@@ -120,6 +156,6 @@ export function makeKeymap(plugin: TexLantern, field: StateField<Ghost | null>) 
     { key: k.next, run: cycle(1) },
     { key: k.prev, run: cycle(-1) },
     // Ask AI at the cursor (desktop): TeX Lantern's own key, changeable in its settings (not an Obsidian hotkey)
-    ...(platform.ai && k.ai ? [{ key: k.ai, run: (v: EditorView) => { if (!mayTakeKey(v)) return false; void plugin.aiSuggest(v); return true; } }] : []),
+    ...(platform.ai && k.ai ? [{ key: k.ai, run: (v: EditorView) => { const m = v.state.selection.main; if (!(m.empty ? mayTakeKey(v) : mayTakeSelectionKey(v, m.from, m.to))) return false; void plugin.aiSuggest(v); return true; } }] : []),
   ]));
 }

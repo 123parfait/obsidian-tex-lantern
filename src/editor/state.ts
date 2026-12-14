@@ -1,5 +1,5 @@
 // Editor state shared by the ghost text, the keys and the watcher.
-import { StateEffect, StateField } from "@codemirror/state";
+import { MapMode, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import type { Suggestion } from "../core";
 
@@ -25,7 +25,11 @@ export const slotField = StateField.define<Slots | null>({
   update(v, tr) {
     for (const e of tr.effects) if (e.is(slotEffect)) return e.value;
     if (!v) return v;
-    if (tr.docChanged) v = { list: v.list.map(p => tr.changes.mapPos(p, 1)), from: tr.changes.mapPos(v.from, -1), to: tr.changes.mapPos(v.to, 1) };
+    if (tr.docChanged) {
+      // A box whose place was deleted goes too (it would be left over as an empty dashed box somewhere else)
+      const list = v.list.map(p => tr.changes.mapPos(p, 1, MapMode.TrackDel)).filter((p): p is number => p !== null);
+      v = { list: list.filter((p, i) => list.indexOf(p) === i), from: tr.changes.mapPos(v.from, -1), to: tr.changes.mapPos(v.to, 1) };
+    }
     const h = tr.state.selection.main.head;
     return h < v.from || h > v.to ? null : v; // left the template: forget its boxes
   },

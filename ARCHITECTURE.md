@@ -42,10 +42,12 @@ An arrow means "may import". Never the other way. `scripts/check-structure.mjs`,
 | `i18n/` | `platform/` | Key names differ by OS |
 | `platform/` | itself | Every OS difference is here; nothing else checks the OS |
 | `services/` | anything except `main.ts`, `commands.ts` | The four parts that do the work, see "services" below |
-| `editor/`, `ui/`, `settings/`, `ai/`, `main.ts` | anything | These are the wiring |
+| `editor/`, `ui/`, `settings/`, `ai/`, `main.ts` | anything except `main.ts` | These are the wiring |
 
-Three more hard rules (also checked by the script):
+More hard rules (also checked by the script):
 
+- Nothing imports `main.ts`, not even its types. Editor parts, windows, the settings page and commands get the plugin as `PluginContext` (`src/plugin-context.ts`), a small interface that `main.ts` implements.
+- Files stay under 300 lines (word lists in a `data/` folder and tests may be longer). A longer file is doing two jobs: split it.
 - `services/suggestion-service.ts` and `services/learning-service.ts` must not import `obsidian`, so tests can run the full pipeline without Obsidian.
 - Only `platform/index.ts` may read `process.platform`.
 - No file may import `child_process`, `fs`, `os` or `path` at the top, not even as types. Mobile has no such modules, and a top-level import stops the plugin from loading there. Call `node.cp()`, `node.fs()` and friends inside functions instead (see `platform/node.ts`).
@@ -59,10 +61,34 @@ Three more hard rules (also checked by the script):
 | `services/suggestion-service.ts` | **From the text near the cursor to gray text**: feature rules → structure words → whole-formula guess right after `$` → what was learned from notes → cached AI answers → habit ranking → your preferred style; `shown()` decides how the hint is shown (language, key names, fading once learned). No Obsidian |
 | `services/learning-service.ts` | Builds the index from notes, re-reads a few seconds after edits, handles delete / rename, your habits, learning from edits right after Tab. No Obsidian (how to list and read notes is passed in by `main.ts`) |
 | `services/ai-service.ts` | AI key requests, the whole-formula guess cache, the model list |
-| `services/ai-gate.ts` | **The single gate for every automatic AI request**: nothing is sent while the plugin is paused, AI is not allowed or not ready, the matching switch is off, or the cursor is in a code block / inline code / properties. Checked when the request is scheduled and again right before it is sent (`tests/auto-ai.test.ts` tests it with the real watcher and fake timers). No Obsidian |
-| `services/practice-service.ts` | Where the practice note lives, opening it (never twice), adding new levels to old notes, the level sidebar, the first-run order |
+| `services/ai-gate.ts` | **The single gate for every automatic AI request**: nothing is sent while the plugin is paused, AI is not allowed or not ready, the AI mode does not allow it (`BUDGETS` in `settings.ts`), today's automatic requests hit the cap, or the cursor is in a code block / inline code / properties. Checked when the request is scheduled and again right before it is sent (`tests/auto-ai.test.ts` tests it with the real watcher and fake timers). No Obsidian |
+| `services/practice-service.ts` | First run (welcome window, then AI setup), where the practice note lives, opening it (never twice), checking each level and moving on |
+| `editor/practice-cards.ts` | The level card drawn in place of the current level's heading, green lines for passed levels, the gray answer, keeping the hidden headings safe |
+| `ui/welcome-modal.ts` | "Do you know Markdown?" on first run |
+| `services/ask.ts` | **`;;request` + Tab**: the request after the trigger, rules you taught (`;;以后…`), what is refused (translate, summarize), which requests lean on the text above (sent with it, never kept), the AI prompt and answer; `askItems` gives local answers first. No Obsidian |
+| `services/selection-rewrite.ts` | **Selected text + the AI key**: the prompt with the five promises (same meaning, only the selection, only the selection sent, unchanged = nothing shown, one undo) and the check that refuses answers adding words. No Obsidian |
+| `services/ai-health.ts` | The quiet start-up check of the chosen AI (version and sign-in commands only, no quota). No Obsidian |
 
 `tests/fake-app.ts` builds the same pipeline from plain objects instead of Obsidian. `tests/suggestion-service.test.ts` and the writing simulation (`tests/sim.ts`) both go through it, so tests exercise the path the plugin really runs.
+
+## AI quota
+
+- `ai/usage.ts`: reads the tokens Claude Code (the result of `--output-format json` / stream-json) and Codex (`turn.completed` from `exec --json`) report themselves; today's requests, failures, retries, saved requests, acceptance per kind of request, and the daily local-solved rate (trend). `settings/usage-text.ts` turns it into a few lines on the settings page.
+- `learning/ai-memory.ts`: AI answers you accepted. Compared by the wording left after dropping phrases like “by … we get”: enough shared characters (words in English), and about the same thing (the last two characters must match, so “three-phase current” never gets the voltage formula). No model, no vectors. Stored in the habit data, so “My habits” can show, delete and export them.
+- When the local answer is sure (in the formula library, written in your notes, or a similar accepted AI answer), `watcher.ts` sends nothing and counts one saved request (`SuggestionService.sureLocally`).
+
+## Editor parts (thin glue)
+
+| File | What it does |
+| --- | --- |
+| `editor/selection.ts` | Selected text + a short pause → conversions from `features/intents/selection.ts` as gray text |
+| `editor/line-check.ts` | Cursor resting on a broken line → the fix from `features/fix/line-check.ts`; the "check this note" walk |
+| `editor/line-leave.ts` | Leaving a line you just wrote: counts what you typed yourself (`learning/mastery.ts`), underlines a problem |
+| `editor/table-delete.ts` | Backspace that did nothing in an empty Live Preview table cell → Tab deletes the whole table |
+
+## Words for structures
+
+`features/intents/data/` holds the word lists (`words-zh.ts` and `words-en.ts` with the same keys, a test checks), the filler words and the detail words (callout colors, code languages). `parse.ts` peels filler words, reads sizes, counts, levels, languages and colors, then looks the rest up (also without spaces, plurals, small typos, while still typing). `format.ts` formats the text already on the line ("123加粗"). `tests/intent-corpus.ts` holds requests and ordinary lines; the test prints how many requests are understood and how many ordinary lines stay quiet.
 
 ## What a feature looks like
 
@@ -120,7 +146,7 @@ Features are asked in the order of `BUILT_IN` in `features/index.ts`. A future a
 
 | Command | What it checks |
 | --- | --- |
-| `npm test` | Structure check + all behavior tests (feature tests live in their folders, the rest in `tests/`; `tests/pitfalls.test.ts` collects past mistakes, `tests/typos.test.ts` typos and messy math, `tests/suggestion-service.test.ts` the full text-to-gray-text pipeline, `tests/e2e.test.ts` types a whole ~1000-character note key by key with `tests/sim.ts`) |
+| `npm test` | Structure check + all behavior tests (feature tests live in their folders, the rest in `tests/`; `tests/pitfalls.test.ts` collects past mistakes, `tests/typos.test.ts` typos and messy math, `tests/suggestion-service.test.ts` the full text-to-gray-text pipeline, `tests/e2e.test.ts` types a whole ~1000-character note key by key with `tests/sim.ts`, `tests/auto-ai.test.ts` the automatic AI gate, `tests/budget.test.ts` usage, the four modes and AI answer memory) |
 | `npm run check` | TypeScript types |
 | `npm run lint` | Obsidian's official plugin review rules |
 | `npm run build` then `npm run smoke` | The bundled plugin loads on desktop and mobile |

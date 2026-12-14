@@ -1,7 +1,8 @@
 // Watches typing pauses: a light tip on an empty line, and (if turned on) asking AI by itself.
 import { StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
-import type TexLantern from "../main";
+import { editorInfoField } from "obsidian";
+import type { PluginContext } from "../plugin-context";
 import { mathContext } from "../core";
 import { LEADS_TO_FORMULA, guessContext, messySpan } from "../features/formula-guess";
 import { T, withKeys } from "../i18n";
@@ -10,12 +11,13 @@ import { leftoverItems } from "./slots";
 import { contextKey } from "../learning/habits";
 import { platform } from "../platform";
 import { AutoAi, autoAiAllowed } from "../services/ai-gate";
+import type { Saved } from "../ai/usage";
 
-export function makeWatcher(plugin: TexLantern, field: StateField<Ghost | null>) {
+export function makeWatcher(plugin: PluginContext, field: StateField<Ghost | null>) {
   /** The single check for automatic AI at the cursor of this state (see services/ai-gate.ts). */
   const mayAsk = (view: EditorView, kind: AutoAi) => {
     const st = view.state, head = st.selection.main.head;
-    return st.selection.main.empty && autoAiAllowed(plugin.settings, kind, st.doc.sliceString(0, head), platform.ai);
+    return st.selection.main.empty && autoAiAllowed(plugin.settings, kind, st.doc.sliceString(0, head), platform.ai, plugin.ai.usage.autoToday());
   };
   // Ask AI by itself after a pause, only when the rules have nothing to say
   return [ViewPlugin.fromClass(class {
@@ -37,6 +39,7 @@ export function makeWatcher(plugin: TexLantern, field: StateField<Ghost | null>)
           const now = this.view.state;
           if (now.selection.main.head !== head || now.doc.lineAt(head).text !== "" || now.field(field, false) || suggestOpen()) return;
           if (mathContext(now.doc.sliceString(0, head)).zone !== "text") return; // not in formulas or code blocks
+          if (plugin.isPracticeFile(now.field(editorInfoField, false)?.file)) return; // the level card says what to type there
           const tips = [
             T("空行可以直接写“表格”“待办”“公式”，按 Tab 就变出来", "On an empty line, just type “table”, “todo” or “formula” and press Tab"),
             T("打 # 写标题，打 - 列要点，打 $ 写公式", "Type # for a title, - for points, $ for a formula"),
@@ -88,7 +91,11 @@ export function makeWatcher(plugin: TexLantern, field: StateField<Ghost | null>)
       if (atDollar && ctx.zone === "math" && head === ctx.start && (!rest.trim() || rest.startsWith("$"))) key = guessContext(before, ctx.start, ctx.mode);
       else if (!atDollar && ctx.zone === "text") key = before.trimEnd().slice(-300);
       else return false;
-      if (plugin.formulaCache.get(key) !== undefined) return false;
+      // No request when the answer is already here: asked before (cache), or known locally with confidence
+      // (a well-known formula named there, one from your notes, an AI answer you took for similar words)
+      if (plugin.formulaCache.get(key) !== undefined) { this.saved("cache", key); return false; }
+      const sure = plugin.suggestions.sureLocally(key);
+      if (sure) { this.saved(sure, key); return false; }
       this.timer = window.setTimeout(() => {
         this.timer = null;
         if (!mayAsk(this.view, "formula")) return; // checked again right before sending
@@ -103,6 +110,13 @@ export function makeWatcher(plugin: TexLantern, field: StateField<Ghost | null>)
         });
       }, atDollar ? 300 : 800);
       return true;
+    }
+    /** A request that was not needed, counted once per place (the same text keeps firing while you type on). */
+    lastSaved = "";
+    saved(why: Saved, key: string) {
+      if (this.lastSaved === why + key) return;
+      this.lastSaved = why + key;
+      plugin.ai.usage.saved(why);
     }
     /** Enter in a list from a template: remove the template's empty items below, so no blank items stay behind. */
     dropLeftoverItems(u: ViewUpdate) {
@@ -129,7 +143,9 @@ export function makeWatcher(plugin: TexLantern, field: StateField<Ghost | null>)
       const lineBefore = line.text.slice(0, head - line.from);
       const before = st.doc.sliceString(0, head);
       const span = messySpan(before, lineBefore, mathContext(before));
-      if (!span || plugin.formulaCache.get(span.key) !== undefined) return false;
+      if (!span) return false;
+      if (plugin.formulaCache.get(span.key) !== undefined) { this.saved("cache", span.key); return false; }
+      if (plugin.learning.memory.find("rewrite", span.text)) { this.saved("memory", span.key); return false; }
       this.timer = window.setTimeout(() => {
         this.timer = null;
         if (!mayAsk(this.view, "rewrite")) return; // checked again right before sending

@@ -1,28 +1,54 @@
 import { Intent, Suggestion, allIntents } from "../../core";
+import { DEF_BY_ID } from "./defs";
+import { formatCommand, formatHint, formatHintEn } from "./format";
+import { addWords, norm, understand } from "./parse";
+import { rememberEn as remember } from "./en-hints";
 
-const SENTENCE_STARTS = "第首我你他她它这那今明昨在一有是不但因所如和对从把被让用当每其另还先再";
+const packWordsAdded = new Set<string>();
+/** Add-ons can bring their own intents (registerPack): their words count like ours. */
+function packIntents(): Intent[] {
+  const extra = allIntents().filter(i => !DEF_BY_ID.has(i.id));
+  for (const i of extra) if (!packWordsAdded.has(i.id)) { packWordsAdded.add(i.id); addWords(i.id, i.words); }
+  return extra;
+}
 
-/** Short line that names a structure ("表格", "todo", "待") → that structure, replacing the word. */
-export function intentRules(lineBefore: string, lineAfter: string, pos: number, userWords: Record<string, string>): Suggestion[] {
+/**
+ * A line that is just a request ("表格", "帮我做一个三行五列的表格", "waiting list", "make a 3x5 table") → that
+ * structure, replacing the words. "123加粗" / "bold 123" → the text formatted. Anything that reads like a sentence
+ * stays quiet. atTop: the line is the first line of the note (properties go only there).
+ */
+export function intentRules(lineBefore: string, lineAfter: string, pos: number, userWords: Record<string, string>, atTop = false): Suggestion[] {
   if (lineAfter.trim()) return [];
-  const w = lineBefore.trim().toLowerCase();
-  if (!w || lineBefore !== lineBefore.trimStart()) return [];
-  const cjk = /[\u4e00-\u9fa5]/.test(w);
-  if (cjk ? w.length > 8 : (w.length < 3 || w.length > 16)) return [];
-  if (/[#$`*>|[\-=_%!]/.test(w[0])) return []; // already typing syntax
-  const all: Intent[] = allIntents();
-  const make = (id: string, exact: boolean): Suggestion | null => {
-    const it = all.find(i => i.id === id);
-    if (!it) return null;
-    return { id: "intent:" + id, from: pos - lineBefore.length, pos, insert: it.tpl, replace: true, hint: it.zh + (exact ? "" : "？"), math: false, label: it.id };
-  };
+  if (!lineBefore.trim() || lineBefore !== lineBefore.trimStart()) return [];
+  const line = lineBefore.trim();
+  if (/[#$`*>|[\-=_%!~]/.test(line[0])) return []; // already typing syntax
+  const zh = /[一-龥]/.test(line);
+  if (zh ? line.length > 24 : line.length > 60) return [];
+  const from = pos - lineBefore.length;
+  const extra = packIntents();
   const out: Suggestion[] = [];
-  const seen = new Set<string>();
-  const add = (id: string, exact: boolean) => { if (seen.has(id)) return; const s = make(id, exact); if (s) { seen.add(id); out.push(s); } };
-  if (userWords[w]) add(userWords[w], true);                                 // your own words first
-  for (const it of all) if (it.words.includes(w)) add(it.id, true);
-  // Words that start with what was typed — but not one character that starts many ordinary sentences ("第1次…")
-  if (!(cjk && w.length === 1 && SENTENCE_STARTS.includes(w))) for (const it of all) if (it.words.some(x => x.startsWith(w) && x !== w)) add(it.id, false);
+  const add = (id: string, tpl: string, hint: string, en: string) => {
+    if (out.some(o => o.id === "intent:" + id)) return;
+    out.push(remember({ id: "intent:" + id, from, pos, insert: tpl, replace: true, hint, math: false, label: id }, en));
+  };
+  // Your own words first (learned from AI answers you took)
+  const mine = userWords[line.toLowerCase()] ?? userWords[norm(line)];
+  if (mine) {
+    const d = DEF_BY_ID.get(mine), x = extra.find(i => i.id === mine);
+    if (d) { const b = d.build({}); add(mine, b.tpl, b.zh, b.en); } else if (x) add(x.id, x.tpl, x.zh, x.en);
+  }
+  const found = understand(line, atTop);
+  for (const m of found.filter(f => f.sure)) { const b = DEF_BY_ID.get(m.id)!.build(m.params); add(m.id, b.tpl, b.zh, b.en); }
+  // Add-on intents: their exact words
+  const w = norm(line);
+  for (const x of extra) if (x.words.some(v => norm(v) === w)) add(x.id, x.tpl, x.zh, x.en);
+  // "123加粗", "bold 123": format what is on the line
+  if (!out.length) {
+    const f = formatCommand(line);
+    if (f) out.push(remember({ id: "format:" + f.kind, from, pos, insert: f.out + "§", replace: true, hint: formatHint(f), math: false, label: "format:" + f.kind }, formatHintEn(f)));
+  }
+  // Guesses while still typing, or with a small typo
+  for (const m of found.filter(f => !f.sure)) { const b = DEF_BY_ID.get(m.id)!.build(m.params); add(m.id, b.tpl, b.zh + "？", b.en + "?"); }
   return out;
 }
 

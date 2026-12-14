@@ -10,6 +10,7 @@ const files = walk(src);
 const rel = p => relative(src, p).split(sep).join("/");
 const NODE = ["child_process", "fs", "os", "path"];
 const problems = [];
+const MAX_LINES = 300;
 
 /** Which part of src a file belongs to: "core", "features/math", "platform", "main.ts"… */
 const area = r => r === "features/index.ts" ? "features-list" : r.startsWith("features/") ? r.split("/").slice(0, 2).join("/") : r.includes("/") ? r.split("/")[0] : r;
@@ -22,20 +23,25 @@ const ALLOWED = {
   feature: own => [own, "core", "i18n", "platform", "packages"],
   learning: ["learning", "core", "i18n"],
 };
-// services/ may use every part except the app shell (main.ts, commands.ts). These two never touch Obsidian,
+// services/ may use every part except the app shell (main.ts, commands.ts). These never touch Obsidian,
 // so the whole path from text to gray text and the learning can run in plain tests.
 const NO_SHELL = ["main.ts", "commands.ts"];
-const NO_OBSIDIAN = ["services/suggestion-service.ts", "services/learning-service.ts"];
+const NO_OBSIDIAN = ["services/suggestion-service.ts", "services/learning-service.ts", "services/ai-health.ts", "services/selection-rewrite.ts"];
 
 for (const f of files) {
   const r = rel(f), a = area(r), full = readFileSync(f, "utf8");
   const text = full.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'])\/\/.*$/gm, "$1"); // without comments
   const isTest = r.endsWith(".test.ts");
+  // Small files: one job each. Word lists (data/ folders) and tests may be longer.
+  const lines = full.split("\n").length;
+  if (lines > MAX_LINES && !isTest && !r.includes("/data/")) problems.push(`${r}: ${lines} lines (keep files under ${MAX_LINES}; split it)`);
   if (/process\.platform/.test(text) && r !== "platform/index.ts") problems.push(`${r}: process.platform is only read in platform/index.ts`);
   if (/\brequire\(/.test(text) && r !== "platform/node.ts") problems.push(`${r}: use node.cp()/node.fs()… from platform/node.ts instead of require()`);
   for (const m of text.matchAll(/^\s*(?:import|export)\s+(type\s+)?(?:[^"';]*?\s+from\s+)?["']([^"']+)["']/gm)) {
     const typeOnly = !!m[1], spec = m[2];
     if (NODE.includes(spec)) { if (!typeOnly) problems.push(`${r}: imports "${spec}" at the top (phones have no Node; use platform/node.ts)`); continue; }
+    // Nobody imports the app shell, not even its types: use the small PluginContext interface (src/plugin-context.ts)
+    if (spec.startsWith(".") && rel(resolve(dirname(f), spec)).replace(/\.ts$/, "") === "main") { problems.push(`${r}: imports main.ts (use PluginContext from plugin-context.ts)`); continue; }
     if (typeOnly || isTest) continue;
     if (spec === "obsidian" && NO_OBSIDIAN.includes(r)) problems.push(`${r}: may not import obsidian (keep it testable)`);
     let target;

@@ -1,11 +1,11 @@
 // Renders the preview box with Obsidian's own math and Markdown renderers.
 import { Component, MarkdownRenderer, finishRenderMath, renderMath } from "obsidian";
-import type TexLantern from "../main";
+import type { PluginContext } from "../plugin-context";
 import { T } from "../i18n";
 import { previewable } from "../core";
 import { setPreviewRenderer } from "../editor/widget";
 
-export function installPreviewRenderer(plugin: TexLantern) {
+export function installPreviewRenderer(plugin: PluginContext) {
   // Rendered Markdown needs an owner that is cleaned up: one short-lived owner, replaced with each new preview
   let owner: Component | null = null;
   plugin.register(() => owner?.unload());

@@ -6,6 +6,7 @@ import type { EditorView } from "@codemirror/view";
 import { NoteSource, VaultIndex } from "../learning/vault-index";
 import { HabitData, Habits, emptyHabits } from "../learning/habits";
 import { styleSummary } from "../learning/style";
+import { AiMemory } from "../learning/ai-memory";
 import type { CoachSettings } from "../settings/settings";
 
 export class LearningService {
@@ -19,6 +20,8 @@ export class LearningService {
   }
 
   get learner() { return this.index.learner; }
+  /** AI answers you took, reused for similar requests (stored with the habits, so export / import / clear include them). */
+  get memory() { return new AiMemory(this.habits.d.answers); }
 
   /** Habits from the saved settings (habits unused for about 9 months are forgotten). */
   load(d: HabitData) { this.habits = new Habits(d); this.habits.prune(); }

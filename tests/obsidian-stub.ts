@@ -1,6 +1,54 @@
 // Stand-in for the "obsidian" package in tests (the real one only exists inside the app).
-// Only what files under test touch at load time; nothing here is called by the checks.
+// Mostly only what files under test touch at load time. Setting / PluginSettingTab record what the settings page draws.
+import { StateField } from "@codemirror/state";
 export class Modal { constructor(..._a: unknown[]) {} }
 export class Notice { constructor(..._a: unknown[]) {} }
-export class Setting { constructor(..._a: unknown[]) {} }
 export const Platform = { isMobile: false, isDesktop: true };
+export class App {}
+
+/** Something that accepts any call or property and hands back more of itself. */
+export type Anything = ((...a: unknown[]) => Anything) & { [k: string]: Anything };
+/** An element / component that accepts any call (enough to draw the settings page). */
+export const anything = (name = ""): Anything => new Proxy(function () { /* stand-in */ }, {
+  get: (_t, k) => (k === "then" || typeof k === "symbol" ? undefined : anything(k)),
+  apply: (_t, _this, args: unknown[]) => {
+    // addToggle(cb), addButton(cb) ...: run the builder with another stand-in
+    if (name.startsWith("add")) for (const a of args) if (typeof a === "function") (a as (c: Anything) => void)(anything());
+    return anything();
+  },
+}) as unknown as Anything;
+
+/** Everything a Setting was given, newest last (cleared by tests). */
+export const drawn: { name?: string; desc?: string; heading?: boolean }[] = [];
+export class Setting {
+  rec: { name?: string; desc?: string; heading?: boolean } = {};
+  settingEl = anything(); controlEl = anything(); nameEl = anything(); descEl = anything();
+  constructor(..._a: unknown[]) { drawn.push(this.rec); }
+  setName(n: string) { this.rec.name = n; return this; }
+  setDesc(d: string) { this.rec.desc = d; return this; }
+  setHeading() { this.rec.heading = true; return this; }
+  setClass() { return this; }
+  setTooltip() { return this; }
+  setDisabled() { return this; }
+  then(cb: (s: Setting) => void) { cb(this); return this; }
+}
+for (const m of ["addToggle", "addButton", "addExtraButton", "addDropdown", "addText", "addTextArea", "addSlider", "addSearch", "addColorPicker", "addMomentFormat"])
+  (Setting.prototype as unknown as Record<string, unknown>)[m] = function (this: Setting, cb?: (c: unknown) => void) { cb?.(anything()); return this; };
+
+export let apiVersion = "1.8.7";
+export const setApiVersion = (v: string) => { apiVersion = v; };
+export const requireApiVersion = (v: string) => {
+  const a = apiVersion.split(".").map(Number), b = v.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  return true;
+};
+export class PluginSettingTab {
+  containerEl = anything();
+  updated = 0;
+  constructor(readonly app: unknown, readonly plugin: unknown) {}
+  update() { this.updated++; }
+}
+export class Menu { constructor(..._a: unknown[]) {} }
+/** The note an editor shows: tests set it with editorInfoField.init(() => ({ file })). */
+export const editorInfoField = StateField.define<{ file: { name: string } | null } | null>({ create: () => null, update: v => v });
+export class MarkdownView {}

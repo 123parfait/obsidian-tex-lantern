@@ -11,6 +11,8 @@ export interface Suggestion {
   math: boolean;     // suggestion is inside a formula
   label?: string;    // name shown in the candidate list
   preview?: Preview; // what it will look like once accepted
+  /** An AI answer worth keeping once taken (kind, what was asked, the formula), or a kept one being reused. */
+  learnAs?: { kind: "formula" | "rewrite" | "ask"; intent: string; tex: string; name: string };
 }
 
 export interface Preview { tex?: string; display?: boolean; md?: string }

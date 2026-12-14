@@ -48,7 +48,7 @@ eq("pitfall: definitions get no preview", [previewable("\\newcommand{\\R}{\\math
   const old = { learned: { "cmd:frac": 5 }, habits: { muted: ["sup"], picks: { k: { "cmd:sum": 2 } } }, latexSuiteMode: true, fadeAfter: 4 };
   const s = migrateSettings(old) as unknown as Record<string, unknown> & ReturnType<typeof migrateSettings>;
   eq("pitfall: update keeps learned + muted + own choices", [s.learned["cmd:frac"], s.habits.muted, s.fadeAfter], [5, ["sup"], 4]);
-  eq("pitfall: update drops old settings, adds new ones", ["latexSuiteMode" in s, s.mathTabOut, s.version], [false, true, 4]);
+  eq("pitfall: update drops old settings, adds new ones", ["latexSuiteMode" in s, s.mathTabOut, s.version], [false, true, 5]);
   eq("pitfall: fresh install", migrateSettings(null).enabled, true);
   { const a = migrateSettings(null), b = migrateSettings(null); a.habits.muted.push("x"); eq("pitfall: two installs never share learned data", b.habits.muted.length, 0); }
 }

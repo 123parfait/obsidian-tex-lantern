@@ -1,6 +1,7 @@
 // AI completion through the local Claude Code / Codex CLI (the user's subscription, no API key).
 import { getProvider, listProviders } from "./providers";
 import { LANG } from "../i18n";
+import { AiKind, AiUsage, DayStat, UsageBook } from "./usage";
 
 export interface AiSettings { aiBackend: string; aiCommand: string; aiModel: string }
 
@@ -57,23 +58,15 @@ function tryParse(raw: string, maxReplace: number): AiAnswer | null {
   }
 }
 
-/** Rough token count (about 1 token per 3 characters for mixed Chinese/English/LaTeX). */
-export const roughTokens = (text: string) => Math.ceil(text.length / 3);
-
-/** Today's AI use, shown in the settings. */
-export interface AiUsage { day: string; requests: number; tokens: number }
+/** How one request is counted: its kind (for acceptance per kind) and whether TeX Lantern sent it by itself. */
+export interface AskHow { timeoutMs?: number; kind?: AiKind; auto?: boolean }
 
 /** Sends prompts to whichever backend the settings name; knows nothing about any backend itself. */
 export class AiClient {
-  constructor(private settings: () => AiSettings & { aiUsage: AiUsage }, private onUse: () => void = () => {}) {}
-
-  /** Count one request (prompt + reply) toward today's total. */
-  private count(prompt: string, reply: string) {
-    const u = this.settings().aiUsage, day = new Date().toISOString().slice(0, 10);
-    if (u.day !== day) { u.day = day; u.requests = 0; u.tokens = 0; }
-    u.requests++;
-    u.tokens += roughTokens(prompt) + roughTokens(reply) + 150; // + the short system prompt
-    this.onUse();
+  /** Today's numbers and the trend (saved in the settings). */
+  readonly usage: UsageBook;
+  constructor(private settings: () => AiSettings & { aiUsage: AiUsage; aiDays: DayStat[] }, onUse: () => void = () => {}) {
+    this.usage = new UsageBook(settings, onUse);
   }
 
   private provider() {
@@ -84,11 +77,28 @@ export class AiClient {
     return p;
   }
 
-  async ask(prompt: string, timeoutMs = 30000): Promise<string> {
-    const s = this.settings();
-    const reply = await this.provider().ask({ command: s.aiCommand, model: s.aiModel, prompt, timeoutMs });
-    this.count(prompt, reply);
-    return reply;
+  /**
+   * One request. Counted before it is sent (so failures count too); tokens are what the program reports,
+   * a retry inside the provider counts as one more request.
+   */
+  async ask(prompt: string, how: AskHow | number = {}): Promise<string> {
+    const h = typeof how === "number" ? { timeoutMs: how } : how;
+    const s = this.settings(), kind = h.kind ?? "manual", book = this.usage;
+    const provider = this.provider();
+    book.sent(kind, !!h.auto);
+    let reported = false;
+    try {
+      const reply = await provider.ask({
+        command: s.aiCommand, model: s.aiModel, prompt, timeoutMs: h.timeoutMs ?? 30000,
+        onUsage: u => { if (u) { reported = true; book.answered(u, prompt, ""); } },
+        onRetry: () => book.sent(kind, !!h.auto, true),
+      });
+      if (!reported) book.answered(null, prompt, reply);
+      return reply;
+    } catch (e) {
+      if ((e as Error).message === "busy") book.notSent(kind, !!h.auto); else book.failed();
+      throw e;
+    }
   }
 
   stop() { listProviders().forEach(p => p.stop()); }

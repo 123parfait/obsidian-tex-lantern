@@ -4,6 +4,7 @@ import { SuggestionService } from "../src/services/suggestion-service";
 import { migrateSettings, CoachSettings } from "../src/settings/settings";
 import { Learner } from "../src/learning/learner";
 import { Habits, emptyHabits } from "../src/learning/habits";
+import { AiMemory } from "../src/learning/ai-memory";
 
 export interface FakeApp {
   service: SuggestionService;
@@ -26,6 +27,7 @@ export function fakeApp(notes: string[] = []): FakeApp {
     aiFormulaOn: () => app.aiOn,
     aiGuess: k => app.ai.get(k),
     seen: () => { app.saves++; },
+    memory: () => new AiMemory(app.habits.d.answers),
   });
   return app;
 }

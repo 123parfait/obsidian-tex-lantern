@@ -30,11 +30,18 @@ export function markdownRules(pos: number, before: string, after: string, firstL
         ins("ol-one", pos, " ", "只要一条，自己往下写"),
       ];
     }
+    // Obsidian may have added the ] already ("Auto pair brackets"): write over it
+    const paired = after.startsWith("]") ? 1 : 0;
     m = before.match(/^(\s*)[-*+] \[$/);
     if (m) return [
-      ins("task", pos, " ] §\n" + m[1] + "- [ ] \n" + m[1] + "- [ ] ", "待办清单，前面的小方框可以点勾"),
-      ins("task-done", pos, "x] §", "一条已经打勾的待办"),
+      { ...ins("task", pos, " ] §\n" + m[1] + "- [ ] \n" + m[1] + "- [ ] ", "待办清单，前面的小方框可以点勾"), to: pos + paired },
+      { ...ins("task-done", pos, "x] §", "一条已经打勾的待办"), to: pos + paired },
     ];
+    // "- [买咖啡", "- [买咖啡]", "- []买咖啡": the box needs a space inside it, then the words
+    m = before.match(/^(\s*)[-*+] ?\[(?:\])?\s*([^\[\]\s][^\[\]]*?)\]?$/);
+    if (m && !/^[xX]$/.test(m[2]) && !/^\s*[-*+] \[[ xX]\] /.test(before))
+      return { id: "fix-task", from: pos - before.length, pos, to: pos + paired, insert: m[1] + "- [ ] " + m[2] + "§", replace: true, math: false,
+        hint: "待办的方框要写成 [ ]，中间空一格" };
 
     m = before.match(/^(\s*)>$/);
     if (m) return [
@@ -137,6 +144,14 @@ export function markdownRules(pos: number, before: string, after: string, firstL
   ];
   for (const [mk, id, hint] of pairs) {
     const count = text.split(mk).length - 1;
+    // "** 123" / "** 123**": a space right after the opening ** and it is not bold at all. Offer it without the space
+    // (only when nothing else on the line uses the marker, so the pair is sure)
+    if (mk !== "%%" && (count === 1 || (count === 2 && before.endsWith(mk))) && text.length === before.length) {
+      const open = before.indexOf(mk), inner = before.slice(open + mk.length, count === 2 ? -mk.length : undefined);
+      if (/^\s/.test(inner) && inner.trim() && !after.includes(mk) && !/[\d)\]]\s*$/.test(before.slice(0, open))) // not 2 ** 3
+        return { id: "fix-" + id, from: pos - before.length + open, pos, insert: mk + inner.trim() + mk + "§", replace: true, math: false,
+          hint: `${mk} 和字之间不能有空格，不然不会生效` };
+    }
     if (count % 2 === 1 && !before.endsWith(mk) && !before.endsWith(mk[0]) && !/\s$/.test(before) && !after.includes(mk))
       return ins("close-" + id, pos, mk, hint);
   }

@@ -3,7 +3,7 @@
 import { EditorState, Prec } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType, keymap } from "@codemirror/view";
 import { editorLivePreviewField } from "obsidian";
-import type TexLantern from "../main";
+import type { PluginContext } from "../plugin-context";
 import { MathCtx, mathContext } from "../core";
 import { bracketMarks, emptyPairAt, formulaEnd, tabOutSkip } from "../features/math/edit";
 import { linkTabOutSkip } from "../features/markdown";
@@ -23,7 +23,7 @@ export function formulaAt(state: EditorState, ctx?: MathCtx): { from: number; to
 }
 
 /** Tab in a formula: jump past a closing bracket (or into the next empty box, or out of the formula). */
-export function tabOut(plugin: TexLantern, view: EditorView): boolean {
+export function tabOut(plugin: PluginContext, view: EditorView): boolean {
   if (!plugin.settings.enabled || !plugin.settings.mathTabOut || !mayTakeKey(view)) return false;
   const sel = view.state.selection.main;
   const pos = sel.head;
@@ -44,7 +44,7 @@ export function tabOut(plugin: TexLantern, view: EditorView): boolean {
 }
 
 /** Backspace between an empty pair removes both halves. */
-function pairBackspace(plugin: TexLantern, view: EditorView): boolean {
+function pairBackspace(plugin: PluginContext, view: EditorView): boolean {
   if (!plugin.settings.enabled || !plugin.settings.pairDelete || !mayTakeKey(view)) return false;
   const sel = view.state.selection.main;
   const pos = sel.head, doc = view.state.doc;
@@ -54,7 +54,7 @@ function pairBackspace(plugin: TexLantern, view: EditorView): boolean {
   return true;
 }
 
-export const pairDeleteKeymap = (plugin: TexLantern) =>
+export const pairDeleteKeymap = (plugin: PluginContext) =>
   Prec.high(keymap.of([{ key: "Backspace", run: v => pairBackspace(plugin, v) }]));
 
 class FormulaPreview extends WidgetType {
@@ -70,7 +70,7 @@ class FormulaPreview extends WidgetType {
 }
 
 /** Live preview + bracket colors for the formula under the cursor (nothing when the gray text is showing). */
-export function makeMathView(plugin: TexLantern, ghost: StateField<Ghost | null>) {
+export function makeMathView(plugin: PluginContext, ghost: StateField<Ghost | null>) {
   return ViewPlugin.fromClass(class {
     decorations: DecorationSet = Decoration.none;
     constructor(view: EditorView) { this.decorations = this.build(view); }

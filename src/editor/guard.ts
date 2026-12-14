@@ -22,3 +22,9 @@ export function mayTakeKey(view: EditorView): boolean {
   const sel = view.state.selection;
   return !view.composing && sel.ranges.length === 1 && sel.main.empty && normalEditor(view.state) && !view.dom.closest(IN_SMALL_EDITOR);
 }
+
+/** The same, for gray text about the selection: the selection must still be exactly what it was made for. */
+export function mayTakeSelectionKey(view: EditorView, from: number, to: number): boolean {
+  const sel = view.state.selection;
+  return !view.composing && sel.ranges.length === 1 && sel.main.from === from && sel.main.to === to && normalEditor(view.state) && !view.dom.closest(IN_SMALL_EDITOR);
+}

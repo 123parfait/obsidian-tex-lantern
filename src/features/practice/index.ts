@@ -1,10 +1,10 @@
-// The practice levels (getting started): level cards in the right sidebar + a practice note with one area per level.
+// The practice levels (getting started): a practice note that grows level by level, with the level card shown in it.
 import type { Feature } from "../../core";
-export { LEVELS, levelsFor, levelHeading, practiceArea, levelLine, practiceNote, updatePracticeNote } from "./levels";
+export { LEVELS, levelsFor } from "./levels";
+export { levelHeading, headingOf, practiceArea, levelLine, practiceNote, addLevel, prepareNote, levelHeadings } from "./note";
 export type { Check, Level } from "./levels";
-export type { PracticeProgress } from "./view";
-// The level view (view.ts) uses Obsidian's UI, so main.ts imports it directly and the tests can skip it.
+export type { PracticeProgress } from "./progress";
 export { welcomeName, welcomeNames, welcomeText } from "./welcome";
 
-/** Registered like every feature; its checks run from the level view, not the suggestion pipeline. */
+/** Registered like every feature; its checks run from the practice service, not the suggestion pipeline. */
 export const practice: Feature = { id: "practice", name: "Practice levels", zones: [] };

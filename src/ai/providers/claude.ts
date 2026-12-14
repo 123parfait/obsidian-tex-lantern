@@ -1,6 +1,6 @@
 // Claude Code CLI (the user's Claude subscription). Keeps one process open so each request skips start-up.
 import { WarmClaude, resolveCommand, runOnce } from "../cli/process";
-import { OFFICIAL, commandFor, findVersion, inspect } from "../cli/setup";
+import { OFFICIAL, commandFor, findVersion, inspect, signedInQuick } from "../cli/setup";
 import { AiProvider } from "../provider";
 
 let warm: WarmClaude | null = null;
@@ -23,10 +23,12 @@ export const claude: AiProvider = {
     { id: "default", label: { zh: "default（跟 Claude Code 自己的设置一样）", en: "default (same as Claude Code's own setting)" } },
   ],
   inspect: configured => inspect("claude", configured),
+  signedIn: exe => signedInQuick("claude", exe),
+  modelsFromProgram: false,
   version: configured => findVersion("claude", configured),
   command: (action, exe) => commandFor("claude", action, exe),
 
-  async ask({ command: configured, model, prompt, timeoutMs }) {
+  async ask({ command: configured, model, prompt, timeoutMs, onUsage, onRetry }) {
     const command = resolveCommand("claude", configured);
     const key = command + "|" + model;
     if (!warm || warm.dead || warmKey !== key) {
@@ -36,7 +38,7 @@ export const claude: AiProvider = {
     }
     if (warm.busy) throw new Error("busy");
     try {
-      const reply = await warm.send(prompt, () => { /* wait for the whole JSON */ }, timeoutMs);
+      const reply = await warm.send(prompt, () => { /* wait for the whole JSON */ }, timeoutMs, onUsage);
       // Keep each request small: the open conversation would resend earlier turns every time, so after a few
       // turns swap in a fresh process — started right away, so the next request still finds it warm.
       if (warm.turns >= MAX_TURNS) { warm.stop(); warm = new WarmClaude(command, model, true); warm.start(); }
@@ -44,7 +46,8 @@ export const claude: AiProvider = {
     } catch (e) {
       if ((e as Error).message === "NOT_SIGNED_IN") throw e;
       // Some Claude Code versions reject the slim flags: fall back to a plain one-shot call
-      return runOnce({ backend: "claude", command, model, prompt, timeoutMs });
+      onRetry?.();
+      return runOnce({ backend: "claude", command, model, prompt, timeoutMs, onUsage });
     }
   },
 

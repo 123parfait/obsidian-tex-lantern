@@ -18,9 +18,11 @@ g.window = { setTimeout: (fn: () => void, ms: number) => { const id = nextId++; 
 g.activeDocument = { querySelector: () => null };
 const runTimers = () => { const t = timers; timers = []; for (const x of t) x.fn(); };
 
-/** Settings with AI agreed to and working, both automatic switches on. */
-const aiOn = () => { const s = migrateSettings(null); s.aiConsent = true; s.aiReady = true; s.aiBackend = "claude"; s.aiFormula = true; s.aiAuto = true; return s; };
+/** Settings with AI agreed to and working, in the mode that does everything by itself. */
+const aiOn = () => { const s = migrateSettings(null); s.aiConsent = true; s.aiReady = true; s.aiBackend = "claude"; s.aiBudget = "smart"; return s; };
 
+let autoToday = 0;
+let savedWhy: string[] = [];
 function setup() {
   const settings = aiOn();
   const sent = { formula: 0, prose: 0 };
@@ -29,6 +31,9 @@ function setup() {
     trackEdit() { /* not watched here */ },
     formulaCache: new FormulaCache(async () => { sent.formula++; return '{"tex": "", "name": ""}'; }),
     compute: () => [],
+    ai: { usage: { autoToday: () => autoToday, saved: (why: string) => { savedWhy.push(why); } } },
+    suggestions: { sureLocally: (key: string) => (/勾股定理/.test(key) ? "local" : null) },
+    learning: { memory: { find: () => null } },
     aiSuggest: async () => { sent.prose++; },
   };
   const field = StateField.define<Ghost | null>({ create: () => null, update: v => v });
@@ -58,10 +63,16 @@ function setup() {
   eq("gate: not agreed → never", autoAiAllowed(s, "formula", "we have $", true), false);
   s.aiConsent = true; s.enabled = false;
   eq("gate: plugin paused → never", autoAiAllowed(s, "formula", "we have $", true), false);
-  s.enabled = true; s.aiFormula = false;
-  eq("gate: formula switch off → no formula requests", [autoAiAllowed(s, "formula", "we have $", true), autoAiAllowed(s, "rewrite", "三十除以12", true)], [false, false]);
-  s.aiAuto = false;
-  eq("gate: pause switch off → no prose requests", autoAiAllowed(s, "prose", "今天写", true), false);
+  s.enabled = true; s.aiBudget = "balanced";
+  eq("gate: balanced → formulas by itself, no prose", [autoAiAllowed(s, "formula", "we have $", true), autoAiAllowed(s, "prose", "今天写", true)], [true, false]);
+  s.aiBudget = "save";
+  eq("gate: save quota (default) → nothing by itself", [autoAiAllowed(s, "formula", "we have $", true), autoAiAllowed(s, "rewrite", "三十除以12", true), autoAiAllowed(s, "prose", "今天写", true)], [false, false, false]);
+  s.aiBudget = "local";
+  eq("gate: local only → nothing by itself", autoAiAllowed(s, "formula", "we have $", true), false);
+  s.aiBudget = "balanced";
+  eq("gate: daily cap reached → stops (49 ok, 50 not)", [autoAiAllowed(s, "formula", "we have $", true, 49), autoAiAllowed(s, "formula", "we have $", true, 50)], [true, false]);
+  s.aiBudget = "smart";
+  eq("gate: smart cap is 200", [autoAiAllowed(s, "prose", "今天写", true, 199), autoAiAllowed(s, "prose", "今天写", true, 200)], [true, false]);
 }
 
 // User scenario 1: automatic AI on, typing code in a code block and pausing → no request
@@ -92,5 +103,34 @@ function setup() {
   v.type("we have ", "$");
   runTimers();
   eq("watcher: not turned off → the guess is sent (control)", v.sent.formula, 1);
+}
+// Budget: the daily cap stops automatic requests, also one already waiting
+{
+  const t = setup();
+  t.settings.aiBudget = "balanced";
+  autoToday = 50;
+  t.type("we have ", "$");
+  runTimers();
+  eq("watcher: cap reached → no guess requested", t.sent.formula, 0);
+  autoToday = 49;
+  t.type("so we get ", "$");
+  autoToday = 50; // another request used the last one while this was waiting
+  runTimers();
+  eq("watcher: cap reached while waiting → not sent", t.sent.formula, 0);
+  autoToday = 0;
+  t.settings.aiBudget = "save";
+  t.type("we have ", "$");
+  runTimers();
+  eq("watcher: save quota (default) → no guess requested", t.sent.formula, 0);
+}
+
+// Confidence: the answer is known locally → AI is not asked, and the saved request is counted once
+{
+  const t = setup();
+  savedWhy = [];
+  t.type("由勾股定理可得 ", "$");
+  runTimers();
+  eq("watcher: named formula → AI not asked", t.sent.formula, 0);
+  eq("watcher: counted as known locally", savedWhy, ["local"]);
 }
 timers = [];

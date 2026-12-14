@@ -75,21 +75,33 @@ body.tl-popup-open .tl-ghost-wrap {
 .tl-setup-hint { font-size: var(--font-ui-small); color: var(--text-accent); }
 .tl-setup-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 
-/* Practice level cards (onboarding/level-view.ts) */
-.tl-levels { padding: 12px; }
-.tl-progress { height: 6px; border-radius: 3px; background: var(--background-modifier-border); margin-bottom: 12px; overflow: hidden; }
-.tl-progress-fill { height: 100%; background: var(--interactive-accent); transition: width .4s ease; }
-.tl-card { border: 1px solid var(--background-modifier-border); border-radius: 12px; padding: 16px; background: var(--background-primary); transition: border-color .3s, transform .3s; }
-.tl-card h3 { margin: 4px 0 10px; }
-.tl-card-kicker { font-size: var(--font-ui-smaller); color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
-.tl-card-goal { font-weight: 600; margin-bottom: 8px; }
-.tl-card-tip { color: var(--text-muted); font-size: var(--font-ui-small); }
-.tl-card-fix { margin: 10px 0; padding: 8px 10px; border-radius: 8px; background: rgba(var(--color-orange-rgb), .12); color: var(--text-normal); font-size: var(--font-ui-small); }
-.tl-card-ok { margin: 10px 0; font-size: 1.2em; font-weight: 700; color: var(--text-success); animation: tl-pop .5s ease; }
-.tl-card.is-passed { border-color: var(--text-success); }
-.tl-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; justify-content: flex-end; }
-.tl-skills { padding-left: 1.2em; }
+/* Practice levels inside the practice note (editor/practice-cards.ts) */
+.tl-card { margin: 8px 0; padding: 14px 18px; border: 1px solid hsla(var(--accent-h), var(--accent-s), var(--accent-l), .25); border-left: 4px solid var(--interactive-accent); border-radius: 10px; background: hsla(var(--accent-h), var(--accent-s), var(--accent-l), .07); font-family: var(--font-interface); cursor: default; transition: border-color .3s, background-color .3s; }
+.tl-card-kicker { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: 4px; }
+.tl-card-note { font-size: var(--font-ui-small); color: var(--text-success); margin-bottom: 6px; }
+.tl-card-goal { font-size: 1.1em; font-weight: 600; margin-bottom: 4px; }
+.tl-card-tip { color: var(--text-normal); font-size: var(--font-ui-small); }
+.tl-card-fix { margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(var(--color-orange-rgb), .12); color: var(--text-normal); font-size: var(--font-ui-small); }
+.tl-card-ok { margin-top: 8px; font-size: 1.15em; font-weight: 700; color: var(--text-success); animation: tl-pop .5s ease; }
+.tl-card.is-passed { border-color: rgba(var(--color-green-rgb), .4); border-left-color: var(--color-green); background: rgba(var(--color-green-rgb), .08); }
+.tl-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.tl-card-done { margin: 6px 0; padding: 6px 14px; border: 1px solid rgba(var(--color-green-rgb), .35); border-left: 4px solid var(--color-green); border-radius: 10px; background: rgba(var(--color-green-rgb), .08); color: var(--text-success); font-family: var(--font-interface); font-size: var(--font-ui-small); }
+.tl-card-done.is-skipped { border-color: var(--background-modifier-border); border-left-color: var(--text-faint); background: var(--background-secondary); color: var(--text-muted); }
+.tl-skills { list-style: none; padding-left: 0; margin: 6px 0; columns: 2; }
 .tl-skills li.is-done { color: var(--text-success); }
+/* First-run welcome (ui/welcome-modal.ts) */
+.tl-welcome h2 { margin: 4px 0; }
+.tl-welcome-kicker { font-size: var(--font-ui-small); color: var(--text-muted); }
+.tl-welcome-sub { color: var(--text-muted); margin: 4px 0 14px; }
+.tl-welcome-option { display: block; width: 100%; height: auto; margin: 0 0 10px; padding: 12px 16px; text-align: left; white-space: normal; border: 1px solid var(--background-modifier-border); border-radius: 10px; background: var(--background-primary); box-shadow: none; }
+.tl-welcome-option:hover, .tl-welcome-option:focus-visible { border-color: var(--interactive-accent); }
+.tl-welcome-option.is-main { border-color: var(--interactive-accent); background: hsla(var(--accent-h), var(--accent-s), var(--accent-l), .07); }
+.tl-welcome-option.is-main .tl-welcome-option-title { color: var(--text-accent); }
+.tl-welcome-option-title { font-size: 1.1em; font-weight: 600; }
+.tl-welcome-option-desc { font-size: var(--font-ui-small); color: var(--text-muted); margin-top: 2px; }
+.tl-welcome-foot { display: flex; justify-content: space-between; align-items: center; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.tl-welcome-dots span { display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--background-modifier-border); }
+.tl-welcome-dots span.is-on { background: var(--interactive-accent); }
 @keyframes tl-pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
 /* Live preview of the formula under the cursor (no "Tab" text, a little lighter than the hint box) */
 .tl-live .tl-hint {
@@ -139,3 +151,12 @@ body.tl-popup-open .tl-ghost-wrap {
   white-space: pre-line;
   margin-bottom: 8px;
 }
+
+/* Today's AI numbers in the settings: one figure per line */
+.tl-usage { white-space: pre-line; line-height: 1.7; padding-bottom: 0.8em; }
+
+/* Small ⚠ next to the status light: only when the chosen AI needs a fix (uninstalled, signed out, model gone) */
+.tl-ai-warn { color: var(--text-warning); }
+.tl-ai-warn.is-hidden { display: none; }
+/* A line you just wrote has a problem with a sure fix: put the cursor back on it for the fix */
+.tl-underline { text-decoration: underline wavy var(--text-error); text-decoration-thickness: 1px; text-underline-offset: 3px; }

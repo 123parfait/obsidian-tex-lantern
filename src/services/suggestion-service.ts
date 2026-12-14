@@ -4,11 +4,14 @@
 // path (tests/suggestion-service.test.ts); the editor supplies the text and draws the result.
 import type { EditorState } from "@codemirror/state";
 import { MathCtx, Suggestion, enHint, mathContext, suggest } from "../core";
-import { formulaGuesses, formulasNamedIn, guessContext, messySpan, rewriteSuggestion } from "../features/formula-guess";
+import { LEADS_TO_FORMULA, formulaGuesses, formulasNamedIn, guessContext, messySpan, rewriteSuggestion } from "../features/formula-guess";
 import { intentRules } from "../features/intents";
+import { askItems, askedOn } from "./ask";
 import type { Learner } from "../learning/learner";
 import { Habits, contextKey } from "../learning/habits";
 import { applyStyle } from "../learning/style";
+import { AiMemory, Remembered, intentOf } from "../learning/ai-memory";
+import { kindOf, level, noteSeen, quietRule } from "../learning/mastery";
 import { LANG, T, withKeys } from "../i18n";
 import type { CoachSettings } from "../settings/settings";
 
@@ -24,13 +27,20 @@ export interface SuggestionDeps {
   habits(): Habits;
   /** AI may guess formulas by itself (setting on, user agreed, AI ready). */
   aiFormulaOn(): boolean;
+  /** AI may be asked with Tab after ";;" (desktop, user agreed, mode allows the AI key). */
+  aiAskOn?(): boolean;
   /** A cached AI formula for this key (undefined = not asked yet). */
   aiGuess(key: string): Guess | undefined;
   /** Rendered previews for the items (the editor does this; tests leave it out). */
   preview?(state: EditorState, items: Suggestion[], ctx: MathCtx): void;
   /** A hint-only suggestion was counted as seen: save a moment later. */
   seen(): void;
+  /** AI answers taken before (kept in the habits). */
+  memory(): AiMemory;
 }
+
+/** Where a formula for these words can come from without asking AI (empty lists = nowhere). */
+export interface LocalFormula { named: { name: string; tex: string }[]; learned: { tex: string }[]; kept: Remembered | null }
 
 /** The text around the cursor. scene = the note's folder (habits are also remembered per folder). */
 export interface TextAt { textBefore: string; lineBefore: string; lineAfter: string; nextLine: string | null; pos: number; scene: string }
@@ -66,23 +76,37 @@ export class SuggestionService {
     const { textBefore, lineBefore, lineAfter, nextLine, pos } = t;
     const fm = this.properties(textBefore, lineBefore, pos);
     const ctx = mathContext(textBefore); // scans the text before the cursor once per keystroke; reused below
+    // ";;request": the editor as an input box (services/ask.ts) — nothing else on this line
+    const asked = !fm && (ctx.zone === "text" || ctx.zone === "math") ? askedOn(lineBefore, this.d.settings().askTrigger) : null;
+    if (asked) return { items: askItems(asked, pos - lineBefore.length + asked.start, pos, { words: this.d.settings().habits.words, memory: this.d.memory(), aiOn: this.d.aiAskOn?.() ?? false }), ctx, fm: false };
     // Code blocks, `inline code`, the ``` line: only what suggest() allows there, nothing learned or guessed
     if (!fm && ctx.zone !== "text" && ctx.zone !== "math") return { items: suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, fm: false };
     let raw = fm ?? this.withLearned(suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, textBefore, lineBefore, pos);
     // No symbol typed yet: a short line that names a structure ("表格", "todo") → that structure
     if (!fm && raw.every(r => r.id.startsWith("learned-")) && ctx.mode === "none")
-      raw = [...intentRules(lineBefore, lineAfter, pos, this.d.settings().habits.words), ...raw];
+      raw = [...intentRules(lineBefore, lineAfter, pos, this.d.settings().habits.words, textBefore.length === lineBefore.length), ...raw];
     // Just opened $ / $$ with nothing inside: guess the whole formula (named formula, your notes, AI)
     const guesses = !fm && ctx.mode !== "none" && pos === ctx.start && (!lineAfter.trim() || lineAfter.startsWith("$")) ? this.guessWhole(textBefore, ctx, lineAfter, pos) : [];
-    // Long, messy plain-text math the rules leave alone: AI's formula for it, once asked (see the watcher)
-    if (!fm && this.d.aiFormulaOn()) {
-      const span = messySpan(textBefore, lineBefore, ctx);
-      const g = span ? this.d.aiGuess(span.key) : undefined;
-      if (span && g) raw = [rewriteSuggestion(span, g.tex, pos, ctx.mode, lineAfter), ...raw];
+    // Long, messy plain-text math the rules leave alone: the same math you took before (free), else AI's formula
+    // for it once asked (see the watcher)
+    const span = fm ? null : messySpan(textBefore, lineBefore, ctx);
+    if (span) {
+      const kept = this.d.memory().find("rewrite", span.text);
+      const g = !kept && this.d.aiFormulaOn() ? this.d.aiGuess(span.key) : undefined;
+      if (kept) raw = [{ ...rewriteSuggestion(span, kept.tex, pos, ctx.mode, lineAfter, true), learnAs: { kind: "rewrite", intent: kept.intent, tex: kept.tex, name: "" } }, ...raw];
+      else if (g) raw = [{ ...rewriteSuggestion(span, g.tex, pos, ctx.mode, lineAfter), learnAs: { kind: "rewrite", intent: span.text, tex: g.tex, name: "" } }, ...raw];
     }
     const s = this.d.settings(), habits = this.d.habits();
     const rank = (l: Suggestion[]) => habits.rank(l, contextKey(lineBefore), s.learned, s.learnFromVault ? this.d.learner().cmds : undefined, t.scene);
-    return { items: this.yourWay([...rank(guesses), ...rank(raw)]), ctx, fm: !!fm };
+    // Seen again and again, almost never taken: stay quiet (learning/mastery.ts)
+    // Only a $ so far: "write a formula" comes first. A whole formula goes before it only when the words before say
+    // which one ("由勾股定理可得 $", or the words of an AI answer you took), or lead to one ("可得 $") for AI's guess.
+    // Formulas from your notes come once you have typed a little of one (learner.math)
+    const leads = guesses.length > 0 && LEADS_TO_FORMULA.test(guessContext(textBefore, ctx.start, ctx.mode));
+    const strong = guesses.filter(g => g.id === "formula-guess" || g.id === "remembered" || (leads && g.id === "ai-formula"));
+    const weak = guesses.filter(g => !strong.includes(g));
+    const items = this.yourWay([...rank(strong), ...rank(raw), ...rank(weak)]).filter(x => !quietRule(s.learned, x.id));
+    return { items, ctx, fm: !!fm };
   }
 
   /** What is shown for a suggestion: hint in the right language with the user's keys, faded once learned. */
@@ -93,18 +117,21 @@ export class SuggestionService {
     hint = withKeys(hint);
     const hintOnly = !insert;
     const learned = st.fadeAfter > 0 && (st.learned[s.id] ?? 0) >= st.fadeAfter * (hintOnly ? 3 : 1);
-    if (!st.showHints || learned) hint = "";
-    if (hintOnly && hint) this.countSeen(s);
+    // You type this syntax yourself all the time: the gray text may still help, the explanation is not needed
+    const kind = kindOf(s.id, insert);
+    if (!st.showHints || learned || (kind && level(st.learned, kind) === 2)) hint = "";
+    if (hint || insert) this.countSeen(s, hintOnly && !!hint);
     return { insert, hint, hintOnly };
   }
 
-  /** Hint-only suggestions are never "accepted", so count how often they were seen instead. */
-  private countSeen(s: Suggestion) {
+  /** Count how often a suggestion was on screen (once per place): hint-only ones fade by it, others go quiet if never taken. */
+  private countSeen(s: Suggestion, hintOnly: boolean) {
     const key = s.id + "@" + s.pos;
     if (key === this.lastSeen) return;
     this.lastSeen = key;
     const learned = this.d.settings().learned;
-    learned[s.id] = (learned[s.id] ?? 0) + 1;
+    if (hintOnly) learned[s.id] = (learned[s.id] ?? 0) + 1;
+    else noteSeen(learned, s.id);
     this.d.seen();
   }
 
@@ -149,12 +176,32 @@ export class SuggestionService {
     return items.length ? items : [...learner.phrase(lineBefore, pos), ...learner.word(lineBefore, pos)];
   }
 
-  private guessWhole(textBefore: string, ctx: MathCtx, lineAfter: string, pos: number): Suggestion[] {
-    const key = guessContext(textBefore, ctx.start, ctx.mode);
-    return formulaGuesses(pos, ctx.mode, lineAfter, {
+  /**
+   * A formula for the words before a $ without AI: a well-known one named there, one you wrote after similar
+   * words, or an AI answer you took before for similar words. key = the text before the $ (guessContext).
+   */
+  localFormula(key: string): LocalFormula {
+    return {
       named: formulasNamedIn(key),
       learned: this.d.settings().learnFromVault ? this.d.learner().guess(key) : [],
-      ai: this.d.aiFormulaOn() ? this.d.aiGuess(key) ?? null : null,
-    });
+      kept: this.d.memory().find("formula", key),
+    };
+  }
+
+  /** Is the local answer good enough that AI need not be asked? "memory" / "local" = yes (and why), null = ask. */
+  sureLocally(key: string): "memory" | "local" | null {
+    const l = this.localFormula(key);
+    return l.kept ? "memory" : l.named.length || l.learned.length ? "local" : null;
+  }
+
+  private guessWhole(textBefore: string, ctx: MathCtx, lineAfter: string, pos: number): Suggestion[] {
+    const key = guessContext(textBefore, ctx.start, ctx.mode);
+    const local = this.localFormula(key);
+    const ai = this.d.aiFormulaOn() ? this.d.aiGuess(key) ?? null : null;
+    const intent = intentOf(key);
+    return formulaGuesses(pos, ctx.mode, lineAfter, { ...local, ai }).map(g =>
+      g.id === "ai-formula" && ai ? { ...g, learnAs: { kind: "formula", intent, tex: ai.tex, name: ai.name } }
+      : g.id === "remembered" && local.kept ? { ...g, learnAs: { kind: "formula", intent: local.kept.intent, tex: local.kept.tex, name: local.kept.name } }
+      : g);
   }
 }

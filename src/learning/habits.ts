@@ -8,7 +8,9 @@
 //   edits   you took a suggestion and then changed it to your way    → next time it comes your way
 //   skips / muted  Esc on a hint, hints you never want
 //   words   your own word for a structure ("grid" → table), learned from AI
+//   answers AI formulas you took, offered again for similar words without asking AI (ai-memory.ts)
 import type { Suggestion } from "../core";
+import type { Remembered } from "./ai-memory";
 
 export interface HabitData {
   picks: Record<string, Record<string, number>>;  // what you typed → suggestion id → times chosen
@@ -19,9 +21,10 @@ export interface HabitData {
   scenes: Record<string, Record<string, number>>;   // folder → suggestion id → times chosen there
   seq: Record<string, Record<string, number>>;      // suggestion id → id taken right after it → times
   edits: Record<string, string>;                    // accepted text → how you changed it right after
+  answers: Remembered[];                            // AI answers you took, reused locally for similar requests (ai-memory.ts)
 }
 
-export const emptyHabits = (): HabitData => ({ picks: {}, last: {}, skips: {}, muted: [], words: {}, scenes: {}, seq: {}, edits: {} });
+export const emptyHabits = (): HabitData => ({ picks: {}, last: {}, skips: {}, muted: [], words: {}, scenes: {}, seq: {}, edits: {}, answers: [] });
 
 const MAX_KEYS = 600;
 const MAX_SCENES = 60;
@@ -65,6 +68,7 @@ export class Habits {
   constructor(public d: HabitData) {
     // data from older versions lacks the newer tables
     d.scenes ??= {}; d.seq ??= {}; d.edits ??= {};
+    if (!Array.isArray(d.answers)) d.answers = [];
   }
 
   isMuted(id: string) { return this.d.muted.includes(id); }

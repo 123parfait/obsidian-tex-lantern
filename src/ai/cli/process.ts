@@ -1,6 +1,7 @@
 // Talks to the local Claude Code / Codex CLI (billed to the user's subscription, not the API).
 import { ChildProcess, node } from "../../platform/node";
 import { platform } from "../../platform";
+import { TokenUsage, claudeJson, claudeUsage, codexEvents } from "../usage";
 
 export type Backend = "claude" | "codex";
 
@@ -34,15 +35,30 @@ export interface RunOpts {
   cwd?: string;          // run inside the vault so the agent can read notes
   readTools?: boolean;   // let Claude read/search files (read-only)
   timeoutMs?: number;
+  /** The tokens the program reported for this request (null = it reported none). */
+  onUsage?: (u: TokenUsage | null) => void;
 }
 
-/** One request, one process. The prompt goes through stdin, never the command line. */
-export function runOnce(o: RunOpts): Promise<string> {
+/** Codex versions without `--json` say so on stderr: then ask again without it (no token report). */
+const noJsonFlag = (err: string) => /--json|unexpected argument|unrecognized|unknown (option|flag)/i.test(err);
+
+/**
+ * One request, one process. The prompt goes through stdin, never the command line. Both programs are asked for
+ * their JSON output, which carries the real token numbers (Claude: `--output-format json`; Codex: `--json` events).
+ */
+export async function runOnce(o: RunOpts): Promise<string> {
+  try { return await runOnceWith(o, true); } catch (e) {
+    if (o.backend === "codex" && (e as Error & { noJson?: boolean }).noJson) return runOnceWith(o, false);
+    throw e;
+  }
+}
+
+function runOnceWith(o: RunOpts, json: boolean): Promise<string> {
   const tmpOut = node.path().join(node.os().tmpdir(), `texlantern-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
   const model = o.model ? (o.backend === "claude" ? ["--model", q(o.model)] : ["-m", q(o.model)]) : [];
   const args = o.backend === "claude"
-    ? ["-p", "--output-format", "text", ...model, ...(o.readTools ? ["--allowedTools", q("Read,Glob,Grep")] : [])]
-    : ["exec", "--skip-git-repo-check", "-s", "read-only", "-o", q(tmpOut), ...model, "-"];
+    ? ["-p", "--output-format", json ? "json" : "text", ...model, ...(o.readTools ? ["--allowedTools", q("Read,Glob,Grep")] : [])]
+    : ["exec", "--skip-git-repo-check", "-s", "read-only", ...(json ? ["--json"] : []), "-o", q(tmpOut), ...model, "-"];
   const timeoutMs = o.timeoutMs ?? 180000;
   return new Promise((resolve, reject) => {
     const child = node.cp().spawn(q(o.command), args, { shell: true, cwd: o.cwd ?? node.os().tmpdir(), windowsHide: true, env: childEnv() });
@@ -53,11 +69,19 @@ export function runOnce(o: RunOpts): Promise<string> {
     child.on("error", e => { window.clearTimeout(timer); reject(new Error(`${o.command}: ${e.message}`)); });
     child.on("close", code => {
       window.clearTimeout(timer);
-      let text = out;
-      if (o.backend === "codex") { try { text = node.fs().readFileSync(tmpOut, "utf8"); node.fs().unlinkSync(tmpOut); } catch { /* use stdout */ } }
+      let text = out, usage: TokenUsage | null = null;
+      if (o.backend === "claude") {
+        const j = claudeJson(out);
+        if (j) { text = j.text; usage = j.usage; }
+      } else {
+        const ev = json ? codexEvents(out) : { text: "", usage: null };
+        usage = ev.usage;
+        try { text = node.fs().readFileSync(tmpOut, "utf8"); node.fs().unlinkSync(tmpOut); } catch { text = ev.text || out; }
+      }
       if (authProblem(text) || (code !== 0 && authProblem(err))) reject(new Error(NOT_SIGNED_IN));
-      else if (code !== 0 && !text.trim()) reject(new Error(`${node.path().basename(o.command)} exit ${code}: ${(err || out).trim().slice(-300)}`));
-      else resolve(text.trim());
+      else if (code !== 0 && json && o.backend === "codex" && noJsonFlag(err)) reject(Object.assign(new Error("no --json"), { noJson: true }));
+      else if (code !== 0 && !text.trim()) { o.onUsage?.(usage); reject(new Error(`${node.path().basename(o.command)} exit ${code}: ${(err || out).trim().slice(-300)}`)); }
+      else { o.onUsage?.(usage); resolve(text.trim()); }
     });
     child.stdin?.end(o.prompt);
   });
@@ -88,7 +112,7 @@ export class WarmClaude {
   private child: ChildProcess | null = null;
   private buf = "";
   private acc = "";
-  private pending: { resolve: (t: string) => void; reject: (e: Error) => void; partial: (t: string) => void } | null = null;
+  private pending: { resolve: (t: string) => void; reject: (e: Error) => void; partial: (t: string) => void; usage?: (u: TokenUsage | null) => void } | null = null;
   private stderr = "";
   turns = 0;
   dead = false;
@@ -131,6 +155,7 @@ export class WarmClaude {
         if (text) { this.acc = text; p.partial(text); }
       } else if (m.type === "result") {
         this.pending = null;
+        p.usage?.(claudeUsage(m)); // this turn's own tokens (stream-json reports each turn separately)
         const final = typeof m.result === "string" && m.result ? m.result : this.acc;
         if (authProblem(final)) p.reject(new Error(NOT_SIGNED_IN));
         else if (m.is_error) p.reject(new Error(typeof m.result === "string" ? m.result : "error"));
@@ -141,7 +166,7 @@ export class WarmClaude {
 
   get busy() { return this.pending !== null; }
 
-  send(text: string, partial: (t: string) => void, timeoutMs = 90000): Promise<string> {
+  send(text: string, partial: (t: string) => void, timeoutMs = 90000, usage?: (u: TokenUsage | null) => void): Promise<string> {
     if (!this.child) this.start();
     if (this.dead) return Promise.reject(new Error(this.stderr || "claude stopped"));
     if (this.pending) return Promise.reject(new Error("busy"));
@@ -153,6 +178,7 @@ export class WarmClaude {
         resolve: t => { window.clearTimeout(timer); resolve(t); },
         reject: e => { window.clearTimeout(timer); reject(e); },
         partial,
+        usage,
       };
       const msg = { type: "user", message: { role: "user", content: [{ type: "text", text }] } };
       this.child!.stdin?.write(JSON.stringify(msg) + "\n");

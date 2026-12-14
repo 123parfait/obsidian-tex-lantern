@@ -1,6 +1,7 @@
-// The practice note (left) that goes with the level cards (right, see level-view.ts).
+// The practice note's name and first text.
 import { LANG } from "../../i18n";
-import { levelsFor, practiceNote } from "./levels";
+import { levelsFor } from "./levels";
+import { practiceNote } from "./note";
 import { platform } from "../../platform";
 
 export const welcomeName = () => (LANG === "en" ? "TeX Lantern practice ground.md" : "TeX Lantern 练习场.md");

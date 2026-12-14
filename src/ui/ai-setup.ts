@@ -1,7 +1,7 @@
 // First-run AI setup: check Claude Code and Codex, show what to do for each
 // (install / sign in / use it), or skip and do it later in the settings. Shown once; reopen from settings or the palette.
 import { Modal, Notice } from "obsidian";
-import type TexLantern from "../main";
+import type { PluginContext } from "../plugin-context";
 import { openTerminal } from "../ai/cli/setup";
 import type { AiProvider, ToolState } from "../ai/provider";
 import { listProviders } from "../ai/providers";
@@ -15,7 +15,7 @@ export class AiSetupModal extends Modal {
   private hint = "";
   private closed = false;
 
-  constructor(readonly plugin: TexLantern, private onDone?: () => void) { super(plugin.app); }
+  constructor(readonly plugin: PluginContext, private onDone?: () => void) { super(plugin.app); }
 
   onOpen() {
     this.modalEl.addClass("tl-setup");

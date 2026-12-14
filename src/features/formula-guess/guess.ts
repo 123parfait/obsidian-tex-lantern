@@ -2,6 +2,7 @@
 // Three sources, each labeled so the user knows where a guess came from:
 //   library  — a well-known formula named in the text before ("由勾股定理可得 $")
 //   notes    — a formula the user wrote in a similar spot in their own notes
+//   kept     — an AI answer you took before for similar words, reused without asking AI again
 //   ai       — the local AI's guess (only when AI is set up and the setting is on)
 import { T } from "../../i18n";
 import { MathCtx, Mode, Suggestion, messyMath, plainMath, wholeMath } from "../../core";
@@ -10,6 +11,8 @@ export interface FormulaSources {
   named: { name: string; tex: string }[];
   learned: { tex: string }[];
   ai: { tex: string; name: string } | null;
+  /** An AI answer taken before for similar words (free this time). */
+  kept?: { tex: string; name: string } | null;
 }
 
 /** Candidates for an empty, just-opened formula. pos = cursor (right after the $), after = rest of the line. */
@@ -26,6 +29,7 @@ export function formulaGuesses(pos: number, mode: Mode, after: string, src: Form
     out.push({ id, from: pos, pos, insert, replace: false, hint, math: true, label: tex, preview: { tex, display: mode === "display" } });
   };
   for (const n of src.named) add("formula-guess", n.tex, T(`前面提到「${n.name}」，猜你要写这条`, `You mentioned “${n.name}” — this one?`));
+  if (src.kept) add("remembered", src.kept.tex, T("你以前收下过这条（AI 写的），这次不花额度", "AI wrote this for you before; free this time"));
   if (src.ai) add("ai-formula", src.ai.tex, "✨ " + T("AI 猜：", "AI guess: ") + (src.ai.name || T("这条公式", "this formula")));
   for (const l of src.learned) add("learned-guess", l.tex, T("你在笔记里类似的地方写过这条", "You wrote this in a similar spot before"));
   return out;
@@ -64,8 +68,9 @@ export function messySpan(textBefore: string, lineBefore: string, ctx: MathCtx):
 }
 
 /** AI's formula for a messy span, as a suggestion that replaces it (and closes the formula if needed). */
-export function rewriteSuggestion(span: MessySpan, tex: string, pos: number, mode: Mode, after: string): Suggestion {
+export function rewriteSuggestion(span: MessySpan, tex: string, pos: number, mode: Mode, after: string, kept = false): Suggestion {
   const insert = !span.inMath ? "$" + tex + "$§" : tex + (mode === "inline" && !after.startsWith("$") ? "$" : "") + "§";
-  return { id: "ai-rewrite", from: span.from, pos, insert, replace: true, math: span.inMath, label: tex,
-    hint: "✨ " + T("AI 把这串写成公式", "AI wrote this as a formula"), preview: { tex, display: mode === "display" } };
+  return { id: kept ? "remembered-rewrite" : "ai-rewrite", from: span.from, pos, insert, replace: true, math: span.inMath, label: tex,
+    hint: kept ? T("跟你上次收下的写法一样，这次不花额度", "Same as the one you took last time; free this time") : "✨ " + T("AI 把这串写成公式", "AI wrote this as a formula"),
+    preview: { tex, display: mode === "display" } };
 }

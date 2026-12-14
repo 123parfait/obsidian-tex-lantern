@@ -9,7 +9,7 @@ const MAX = 40;
 export class FormulaCache {
   private done = new Map<string, Guess>();
   private flying: string | null = null;
-  constructor(private ask: (prompt: string) => Promise<string>, private note: () => string = () => "") {}
+  constructor(private ask: (prompt: string, key: string) => Promise<string>, private note: () => string = () => "") {}
 
   /** undefined = not asked yet; null = AI had no idea. */
   get(key: string): Guess | undefined { return this.done.get(key); }
@@ -23,7 +23,7 @@ export class FormulaCache {
     try {
       // "rewrite:…" keys: messy plain-text math to write as a formula; other keys: the text before a new $
       const prompt = key.startsWith("rewrite:") ? rewritePrompt(key.slice(8), this.note()) : formulaPrompt(key, this.note());
-      const g = parseFormula(await this.ask(prompt));
+      const g = parseFormula(await this.ask(prompt, key));
       this.remember(key, g);
       return g;
     } catch {

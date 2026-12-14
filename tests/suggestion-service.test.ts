@@ -97,6 +97,7 @@ setLang("zh");
   eq("service: English hint", /[一-鿿]/.test(app.service.shown(s).hint), false);
   setLang("zh");
   const hintOnly = { ...s, id: "test-hint", insert: "", pos: 7 };
+  const saves0 = app.saves;
   app.service.shown(hintOnly); app.service.shown(hintOnly);
-  eq("service: hint-only counted once per place", [app.settings.learned["test-hint"], app.saves], [1, 1]);
+  eq("service: hint-only counted once per place", [app.settings.learned["test-hint"], app.saves - saves0], [1, 1]);
 }

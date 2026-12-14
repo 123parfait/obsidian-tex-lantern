@@ -2,6 +2,8 @@
 import type { Feature } from "../../core";
 import { fixJustClosed } from "./fix";
 export { fixTex } from "./fix";
+export { lineProblem, noteProblems } from "./line-check";
+export type { LineFix } from "./line-check";
 
 export const fix: Feature = {
   id: "fix",

@@ -1,13 +1,14 @@
 // Commands in the command palette (keys can be changed under Settings → Hotkeys).
 import { Editor, Notice } from "obsidian";
 import { EditorView } from "@codemirror/view";
-import type TexLantern from "./main";
+import type { PluginContext } from "./plugin-context";
 import { T } from "./i18n";
 import { platform } from "./platform";
 import { AiSetupModal } from "./ui/ai-setup";
 import { HabitsModal } from "./ui/habits-modal";
+import { checkNext } from "./editor/line-check";
 
-export function registerCommands(plugin: TexLantern) {
+export function registerCommands(plugin: PluginContext) {
   // AI runs local programs: desktop only
   if (platform.ai) {
     plugin.addCommand({
@@ -24,6 +25,14 @@ export function registerCommands(plugin: TexLantern) {
       callback: () => new AiSetupModal(plugin).open(),
     });
   }
+  plugin.addCommand({
+    id: "check-note",
+    name: T("检查这篇笔记的格式", "Check this note's formatting"),
+    editorCallback: (editor: Editor) => {
+      const view = (editor as unknown as { cm?: EditorView }).cm;
+      if (view) checkNext(view, true);
+    },
+  });
   plugin.addCommand({
     id: "habits",
     name: T("我的习惯", "My habits"),

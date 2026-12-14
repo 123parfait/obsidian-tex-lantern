@@ -12,7 +12,7 @@ export function detectSlots(t: string): number[] {
   while ((m = cond.exec(t))) out.add(m.index + 9);
   const cells = /\| (?= \|)/g;                              // "|  |" table cell
   while ((m = cells.exec(t))) out.add(m.index + 2);
-  const amp = /&=? (?=\\\\|$)/gm;                            // matrix / aligned cells
+  const amp = /&=? (?=\\\\|$|&)/gm;                          // matrix / aligned cells
   while ((m = amp.exec(t))) out.add(m.index + m[0].length);
   let off = 0;
   t.split("\n").forEach((line, i) => {

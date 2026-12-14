@@ -29,22 +29,41 @@ export async function findVersion(backend: Backend, configured: string): Promise
   return { path: p, version: (await run(p, ["--version"])).out.match(/\d+\.\d+\.\d+/)?.[0] ?? null };
 }
 
-/** Installed? Which version? Signed in (Claude: one tiny real request; Codex: `codex login status`)? */
+/** Installed? Which version? Signed in (`claude auth status` / `codex login status`; an old Claude Code: one tiny request)? */
 export async function inspect(backend: Backend, configured: string): Promise<ToolState> {
   const p = await locate(backend, configured);
   if (!p) return { path: null, version: null, signedIn: null, onPath: false };
   const norm = (d: string) => d.toLowerCase().replace(/[\\/]+$/, "");
   const onPath = (await platform.freshPath()).map(norm).includes(norm(node.path().dirname(p)));
   const version = (await run(p, ["--version"])).out.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
-  let signedIn: boolean;
-  if (backend === "codex") {
-    const s = await run(p, ["login", "status"]);
-    signedIn = s.code === 0 && !/not logged in/i.test(s.out);
-  } else {
+  // Ask the status command first (no quota); only a Claude Code too old to have one gets a tiny real request
+  let signedIn = await signedInQuick(backend, p);
+  if (signedIn === null) {
     try { await runOnce({ backend, command: p, model: "haiku", prompt: "Reply with exactly: OK", timeoutMs: 60000 }); signedIn = true; }
     catch { signedIn = false; }
   }
   return { path: p, version, signedIn, onPath };
+}
+
+/**
+ * Signed in, without sending a request: `claude auth status` (JSON with loggedIn) or `codex login status`.
+ * null when the program cannot tell (an older version without the command).
+ */
+export async function signedInQuick(backend: Backend, exe: string): Promise<boolean | null> {
+  const r = await run(exe, backend === "codex" ? ["login", "status"] : ["auth", "status"], 15000);
+  return readSignIn(backend, r.code, r.out);
+}
+
+/** Reads the answer of the sign-in status commands (kept separate so tests can feed it text). */
+export function readSignIn(backend: Backend, code: number, out: string): boolean | null {
+  if (/not logged in|not signed in|logged out/i.test(out)) return false;
+  if (backend === "claude") {
+    const m = out.match(/"loggedIn"\s*:\s*(true|false)/);
+    if (m) return m[1] === "true";
+    if (/unknown command|unknown option|error: unknown/i.test(out)) return null;
+    return code === 0 && /logged in|signed in/i.test(out) ? true : null;
+  }
+  return code === 0; // the same rule as the full check: Codex answers non-zero when nobody is signed in
 }
 
 /** Opens a visible terminal running the official command, so the user sees exactly what runs. */

@@ -1,14 +1,26 @@
-import type TexLantern from "../main";
-import { T } from "../i18n";
+import { Notice } from "obsidian";
+import type { PluginContext } from "../plugin-context";
+import { LANG, T } from "../i18n";
+import { openTerminal } from "../ai/cli/setup";
+import { problemText } from "../services/ai-health";
 
-/** Small light in the status bar: click to pause / resume suggestions. */
-export function addStatusLight(plugin: TexLantern) {
+/** Small light in the status bar: click to pause / resume suggestions. Next to it, a small ⚠ only when the AI needs a fix. */
+export function addStatusLight(plugin: PluginContext) {
   const light = plugin.addStatusBarItem();
   light.addClass("tl-light", "mod-clickable");
+  const warn = plugin.addStatusBarItem();
+  warn.addClass("tl-ai-warn", "mod-clickable");
   const paint = () => {
     light.setText(plugin.settings.enabled ? "✦ TeX" : "✧ TeX");
     light.toggleClass("is-off", !plugin.settings.enabled);
     light.setAttr("aria-label", plugin.settings.enabled ? T("TeX Lantern 提示中，点一下暂停", "TeX Lantern on — click to pause") : T("TeX Lantern 已暂停，点一下继续", "TeX Lantern paused — click to resume"));
+    const p = plugin.aiProblem;
+    warn.toggleClass("is-hidden", !p);
+    if (p) {
+      const t = problemText(p, T);
+      warn.setText("⚠ AI");
+      warn.setAttr("aria-label", `${t.reason}。${t.fix}`.replace("。", T("。", ". ")));
+    }
   };
   paint();
   plugin.paintLight = paint;
@@ -16,5 +28,21 @@ export function addStatusLight(plugin: TexLantern) {
     plugin.settings.enabled = !plugin.settings.enabled;
     await plugin.saveData(plugin.settings);
     paint();
+  });
+  // One click: check again first (it may be fixed already, e.g. after installing), then fix what is still wrong
+  warn.onClickEvent(async () => {
+    const p = await plugin.checkAiNow();
+    if (!p) { new Notice(T("AI 又能用了", "AI works again")); return; }
+    if (p.kind === "missing") openTerminal(p.provider.command("install", null), LANG === "zh");
+    else if (p.kind === "signed-out") openTerminal(p.provider.command("login", p.exe), LANG === "zh");
+    else {
+      plugin.settings.aiModel = p.provider.defaultModel;
+      plugin.aiService.stop();
+      await plugin.saveData(plugin.settings);
+      new Notice(T(`已换成默认模型${p.provider.defaultModel ? "：" + p.provider.defaultModel : ""}`, `Switched to the default model${p.provider.defaultModel ? ": " + p.provider.defaultModel : ""}`));
+      await plugin.checkAiNow();
+      return;
+    }
+    new Notice(T("弄好之后，再点一下右下角的 ⚠ AI 确认", "When it is done, click ⚠ AI at the bottom right again to confirm"), 8000);
   });
 }

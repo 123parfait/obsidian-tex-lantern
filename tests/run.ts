@@ -17,6 +17,13 @@ import "./pitfalls.test";
 import "./typos.test";
 import "./suggestion-service.test";
 import "./auto-ai.test";
+import "./budget.test";
+import "./ai-health.test";
+import "./settings-tab.test";
+import "./selection-rewrite.test";
+import "./ask.test";
+import "./mastery.test";
+import "./practice-cards.test";
 import "./e2e.test";
 import "./scripts.test";
 

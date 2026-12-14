@@ -18,7 +18,10 @@ export function attachPreview(state: EditorState, items: Suggestion[], ctx?: Mat
       let end: number;
       if (ctx.mode === "inline") { const i = line.text.indexOf("$", pos - line.from); end = i < 0 ? line.to : line.from + i; }
       else { const i = doc.sliceString(pos, Math.min(doc.length, pos + 2000)).indexOf("$$"); end = i < 0 ? Math.min(doc.length, pos + 300) : pos + i; }
-      const tex = (doc.sliceString(ctx.start, s.from) + text + doc.sliceString(s.pos, end)).replace(/\{\s*\}/g, "{\\square}");
+      // A suggestion that closes the formula ($ or $$) ends the preview there: the $ is not part of it
+      const close = text.indexOf(ctx.mode === "inline" ? "$" : "$$");
+      const body = close < 0 ? text + doc.sliceString(s.pos, end) : text.slice(0, close);
+      const tex = (doc.sliceString(ctx.start, s.from) + body).replace(/\{\s*\}/g, "{\\square}");
       if (tex.trim()) s.preview = { tex, display: ctx.mode === "display" };
     } else if (text) {
       s.preview = { md: doc.sliceString(line.from, s.from) + text + doc.sliceString(s.pos, line.to) };
@@ -31,6 +34,14 @@ export function setPreviewRenderer(r: (el: HTMLElement, p: Preview) => void) { r
 /** Render a preview into an element (used by the live formula preview too). */
 export function renderPreviewInto(el: HTMLElement, p: Preview) { renderPreview?.(el, p); }
 
+/** The gray text as shown. A long one that also has a preview below (a table, a matrix) is cut short,
+ *  so it stays on the line; the preview shows the whole thing. */
+export function ghostLabel(text: string, replace: boolean, hasPreview: boolean): string {
+  const full = (replace ? " → " : "") + text.replace(/§/g, "").replace(/\n/g, " ↵ ");
+  const chars = Array.from(full);
+  return hasPreview && chars.length > 36 ? chars.slice(0, 28).join("").trimEnd() + " …" : full;
+}
+
 export class GhostWidget extends WidgetType {
   constructor(readonly text: string, readonly replace: boolean, readonly hint: string, readonly more: string, readonly preview?: Preview,
     readonly onAccept?: (view: EditorView) => void) { super(); }
@@ -42,7 +53,7 @@ export class GhostWidget extends WidgetType {
     const wrap = createSpan({ cls: "tl-ghost-wrap" });
     if (this.text) {
       const g = wrap.createSpan({ cls: "tl-ghost" });
-      g.textContent = (this.replace ? " → " : "") + this.text.replace(/§/g, "").replace(/\n/g, " ↵ ");
+      g.textContent = ghostLabel(this.text, this.replace, !!this.preview);
     }
     // Phones and tablets: a button to tap instead of Tab (keeps the keyboard open)
     const tap = platform.touch && this.text && this.onAccept;

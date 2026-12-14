@@ -1,7 +1,7 @@
 // "我的习惯": everything TeX Lantern has learned about how you type, with a way to delete any of it,
 // export it, bring it to another device, or start over. All of it lives only on this device.
 import { Modal, Notice, Setting } from "obsidian";
-import type TexLantern from "../main";
+import type { PluginContext } from "../plugin-context";
 import { T } from "../i18n";
 import { HabitData, emptyHabits } from "../learning/habits";
 import { CHOICES } from "../learning/style";
@@ -24,12 +24,13 @@ export function readHabits(text: string): HabitData | null {
     const d = emptyHabits();
     for (const k of Object.keys(d) as (keyof HabitData)[]) if (j[k] && typeof j[k] === typeof d[k]) (d as unknown as Record<string, unknown>)[k] = j[k];
     if (!Array.isArray(d.muted)) d.muted = [];
+    if (!Array.isArray(d.answers)) d.answers = [];
     return d;
   } catch { return null; }
 }
 
 export class HabitsModal extends Modal {
-  constructor(readonly plugin: TexLantern) { super(plugin.app); }
+  constructor(readonly plugin: PluginContext) { super(plugin.app); }
 
   onOpen() { this.draw(); }
 
@@ -75,6 +76,11 @@ export class HabitsModal extends Modal {
 
     section(T("你改过的写法", "Your own versions"), T("还没有。接受提示后马上改一改，下次就按你改的给。", "Nothing yet. Change a suggestion right after accepting it, and next time it comes your way."),
       Object.entries(d.edits).reverse().map(([a, b]) => ({ text: `${a}  →  ${b}`, forget: () => { delete d.edits[a]; } })));
+
+    section(T("收下过的 AI 答案（以后类似的话直接用，不花额度）", "AI answers you took (reused for similar words, free)"),
+      T("还没有。收下 AI 猜的公式后，下次说法差不多时就在本地直接给出。", "Nothing yet. Once you take a formula AI guessed, similar words later get it locally."),
+      [...d.answers].reverse().map(r => ({ text: `${r.kind === "rewrite" ? "✎ " : ""}${r.intent}  →  ${r.tex.length > 60 ? r.tex.slice(0, 60) + "…" : r.tex}` + (r.uses ? T(`（省下 ${times(r.uses)}）`, ` (saved ${times(r.uses)})`) : ""),
+        forget: () => { d.answers = d.answers.filter(x => x !== r); } })));
 
     section(T("你自己的说法", "Your own words"), T("还没有。", "Nothing yet."),
       Object.entries(d.words).map(([w, kind]) => ({ text: `${w} → ${kind}`, forget: () => { delete d.words[w]; } })));
