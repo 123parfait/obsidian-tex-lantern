@@ -17,9 +17,15 @@ export function usageLines(u: AiUsage, days: DayStat[], cap: number, today = new
   const out: string[] = [];
   const extra = [u.failed ? T(`失败 ${u.failed}`, `${u.failed} failed`) : "", u.retries ? T(`重试 ${u.retries}`, `${u.retries} retried`) : ""].filter(Boolean).join(T("，", ", "));
   out.push(T(`请求：${u.requests} 次（自己发的 ${u.auto}${cap ? ` / 每天上限 ${cap}` : ""}）`, `Requests: ${u.requests} (sent by itself: ${u.auto}${cap ? ` / daily cap ${cap}` : ""})`) + (extra ? T(`，${extra}`, `, ${extra}`) : ""));
-  if (u.measured) out.push(T(`Token：${n(u.tokens)}（${u.measured} 次请求由 Claude Code / Codex 自己报告的真实数字，其中缓存 ${n(u.cacheTokens)}）`,
-    `Tokens: ${n(u.tokens)} (reported by Claude Code / Codex for ${u.measured} requests; ${n(u.cacheTokens)} from the cache)`));
+  if (u.measured) out.push(T(`Token：${n(u.tokens)}（${u.measured} 次请求由 AI 自己报告的真实数字，其中缓存 ${n(u.cacheTokens)}）`,
+    `Tokens: ${n(u.tokens)} (reported by the AI for ${u.measured} requests; ${n(u.cacheTokens)} from the cache)`));
   if (u.rough) out.push(T(`另有约 ${n(u.rough)} Token：程序没报告的请求，按字数粗略估算`, `Plus about ${n(u.rough)} tokens: requests the program did not report, roughly estimated from their length`));
+  if (u.times.length) {
+    const avg = u.times.reduce((a, b) => a + b, 0) / u.times.length / 1000, fast = Math.min(...u.times) / 1000, slow = Math.max(...u.times) / 1000;
+    const started = u.warm + u.cold ? T(`；今天 ${u.warm} 次是已开着的 AI 直接答，${u.cold} 次要先启动`, `; today ${u.warm} answered by AI already running, ${u.cold} had to start it first`) : "";
+    out.push(T(`AI 回答用时：最近 ${u.times.length} 次平均 ${avg.toFixed(1)} 秒（最快 ${fast.toFixed(1)}，最慢 ${slow.toFixed(1)}）`,
+      `AI answer time: last ${u.times.length} averaged ${avg.toFixed(1)} s (fastest ${fast.toFixed(1)}, slowest ${slow.toFixed(1)})`) + started);
+  }
   const saved = u.saved.cache + u.saved.local + u.saved.memory;
   out.push(T(`省下的请求：${saved} 次（问过的直接用 ${u.saved.cache} · 本地已有答案 ${u.saved.local} · 以前收下的 AI 答案 ${u.saved.memory}）`,
     `Requests saved: ${saved} (asked before ${u.saved.cache} · known locally ${u.saved.local} · AI answers you took before ${u.saved.memory})`));

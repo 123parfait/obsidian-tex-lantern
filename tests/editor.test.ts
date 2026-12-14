@@ -3,7 +3,7 @@
 import { eq } from "./harness";
 import { detectSlots, leftoverItems, slotOrder } from "../src/editor/slots";
 import { attachPreview, ghostLabel } from "../src/editor/widget";
-import { EditorState } from "@codemirror/state";
+import { EditorState, Extension, Facet, StateEffect } from "@codemirror/state";
 import { slotEffect, slotField } from "../src/editor/state";
 import type { Suggestion } from "../src/core/types";
 
@@ -147,4 +147,16 @@ eq("slots in \\frac", slotOrder(detectSlots("\\frac{}{}"), 6), [8]);
   eq("backspace to $: hint again", [st.doc.toString(), st.field(field)?.items[0]?.id], ["$", "open-inline"]);
   st = st.update({ changes: { from: 0, to: 1 }, userEvent: "delete" }).state;
   eq("other deletes (cut, Tab-delete) stay quiet", st.field(field), null);
+}
+
+// New keys without a restart (main.ts applyKeys): the key bindings sit in their own array inside the registered
+// extensions; changing that array in place and reconfiguring (what Obsidian's updateOptions does) uses the new one.
+{
+  const which = Facet.define<string, string>({ combine: v => v[v.length - 1] ?? "" });
+  const slot: Extension[] = [which.of("Alt-]")];
+  const registered: Extension[] = [slotField, slot];
+  const st = EditorState.create({ extensions: registered });
+  slot.splice(0, slot.length, which.of("Ctrl-]"));
+  const after = st.update({ effects: StateEffect.reconfigure.of(registered) }).state;
+  eq("keys: the slot's new bindings apply after reconfigure", [st.facet(which), after.facet(which)], ["Alt-]", "Ctrl-]"]);
 }

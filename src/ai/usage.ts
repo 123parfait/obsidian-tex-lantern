@@ -27,6 +27,10 @@ export interface AiUsage {
   kinds: Record<string, { asked: number; accepted: number }>; // per kind: requests sent, answers taken with Tab
   accepted: number;     // suggestions taken with Tab today (all of them)
   acceptedAi: number;   // of which an AI answer that cost a request today or earlier (not remembered ones)
+  /** How long the last answers took (ms, newest last, at most 20), and how many came from an already running process. */
+  times: number[];
+  warm: number;
+  cold: number;
 }
 
 /** One day of the trend: how many suggestions were taken and how many of them needed AI. */
@@ -35,8 +39,9 @@ const KEEP_DAYS = 200;
 
 export const emptyUsage = (day = ""): AiUsage => ({
   day, requests: 0, auto: 0, failed: 0, retries: 0, measured: 0, tokens: 0, cacheTokens: 0, rough: 0,
-  saved: { cache: 0, local: 0, memory: 0 }, kinds: {}, accepted: 0, acceptedAi: 0,
+  saved: { cache: 0, local: 0, memory: 0 }, kinds: {}, accepted: 0, acceptedAi: 0, times: [], warm: 0, cold: 0,
 });
+const KEEP_TIMES = 20;
 
 /** Today's local date (the day turns at the user's midnight, not UTC). */
 export function localDay(now = new Date()): string {
@@ -49,6 +54,7 @@ export function readUsage(raw: unknown): AiUsage {
   const u: AiUsage = Object.assign(emptyUsage(), raw && typeof raw === "object" ? raw : {});
   u.saved = Object.assign({ cache: 0, local: 0, memory: 0 }, u.saved);
   u.kinds = Object.assign({}, u.kinds);
+  u.times = Array.isArray(u.times) ? u.times.filter(t => typeof t === "number").slice(-KEEP_TIMES) : [];
   // before real numbers existed, "tokens" was the rough estimate
   if (raw && typeof raw === "object" && !("measured" in raw)) { u.rough = u.tokens; u.tokens = 0; }
   return u;
@@ -149,6 +155,15 @@ export class UsageBook {
     const u = this.today();
     if (usage) { u.measured++; u.tokens += usage.input + usage.output + usage.cache; u.cacheTokens += usage.cache; }
     else u.rough += roughTokens(prompt) + roughTokens(reply);
+    this.changed();
+  }
+
+  /** How long an answer took, and whether a process was already running for it (no start-up wait). */
+  took(ms: number, warm: boolean | null) {
+    const u = this.today();
+    u.times.push(Math.round(ms));
+    if (u.times.length > KEEP_TIMES) u.times.splice(0, u.times.length - KEEP_TIMES);
+    if (warm === true) u.warm++; else if (warm === false) u.cold++; // null: nothing to start (a web service)
     this.changed();
   }
 

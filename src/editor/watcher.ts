@@ -2,22 +2,26 @@
 import { StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import { editorInfoField } from "obsidian";
-import type { PluginContext } from "../plugin-context";
-import { mathContext } from "../core";
+import type { AiCtx, GhostCtx, LearningCtx, PracticeCtx } from "../plugin-context";
+import { contextAt } from "../core";
 import { LEADS_TO_FORMULA, guessContext, messySpan } from "../features/formula-guess";
 import { T, withKeys } from "../i18n";
-import { Ghost, setEffect, slotEffect, slotField, suggestOpen } from "./state";
+import { Ghost, clearEffect, setEffect, slotEffect, slotField, suggestOpen } from "./state";
 import { leftoverItems } from "./slots";
 import { contextKey } from "../learning/habits";
 import { platform } from "../platform";
-import { AutoAi, autoAiAllowed } from "../services/ai-gate";
+import { AutoAi, autoAiAllowed, wantsMath } from "../services/ai-gate";
+import { askedOn } from "../services/ask";
 import type { Saved } from "../ai/usage";
 
-export function makeWatcher(plugin: PluginContext, field: StateField<Ghost | null>) {
+/** Pause on a ";;" line before AI is asked by itself (Tab asks at once). */
+export const ASK_PAUSE = 2000;
+
+export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learning" | "trackEdit"> & Pick<PracticeCtx, "isPracticeFile">, field: StateField<Ghost | null>) {
   /** The single check for automatic AI at the cursor of this state (see services/ai-gate.ts). */
   const mayAsk = (view: EditorView, kind: AutoAi) => {
     const st = view.state, head = st.selection.main.head;
-    return st.selection.main.empty && autoAiAllowed(plugin.settings, kind, st.doc.sliceString(0, head), platform.ai, plugin.ai.usage.autoToday());
+    return st.selection.main.empty && autoAiAllowed(plugin.settings, kind, st.doc.sliceString(0, head), platform.ai, plugin.ai.usage.autoToday(), contextAt(st.doc, head));
   };
   // Ask AI by itself after a pause, only when the rules have nothing to say
   return [ViewPlugin.fromClass(class {
@@ -28,8 +32,12 @@ export function makeWatcher(plugin: PluginContext, field: StateField<Ghost | nul
       activeDocument.body?.classList.toggle("tl-popup-open", suggestOpen());
       if (u.docChanged || u.selectionSet) plugin.trackEdit(this.view, u.docChanged ? u.changes : null);
       if (u.docChanged) this.dropLeftoverItems(u);
+      // Only typing, moving or Esc (gray text cleared) cancels a pause timer: gray text appearing (e.g. after the input
+      // method finished a word) is not a new keystroke, so a request waiting for the pause still goes out
+      if (!u.docChanged && !u.selectionSet && !u.transactions.some(t => t.effects.some(e => e.is(clearEffect)))) return;
       if (this.timer !== null) { window.clearTimeout(this.timer); this.timer = null; }
       if (!plugin.settings.enabled) return;
+      if (u.docChanged) plugin.aiWarm(); // you are writing: have AI ready (no quota; at most every 30 s)
       // Resting on an empty line: a light tip about what can be typed here (fades once seen enough)
       const st = this.view.state;
       const head = st.selection.main.head;
@@ -38,7 +46,7 @@ export function makeWatcher(plugin: PluginContext, field: StateField<Ghost | nul
           this.timer = null;
           const now = this.view.state;
           if (now.selection.main.head !== head || now.doc.lineAt(head).text !== "" || now.field(field, false) || suggestOpen()) return;
-          if (mathContext(now.doc.sliceString(0, head)).zone !== "text") return; // not in formulas or code blocks
+          if (contextAt(now.doc, head).zone !== "text") return; // not in formulas or code blocks
           if (plugin.isPracticeFile(now.field(editorInfoField, false)?.file)) return; // the level card says what to type there
           const tips = [
             T("空行可以直接写“表格”“待办”“公式”，按 Tab 就变出来", "On an empty line, just type “table”, “todo” or “formula” and press Tab"),
@@ -64,14 +72,39 @@ export function makeWatcher(plugin: PluginContext, field: StateField<Ghost | nul
         }, 350);
         return;
       }
-      if (!u.docChanged || !mayAsk(this.view, "prose")) return;
+      if (!u.docChanged || !st.selection.main.empty) return;
+      if (this.askAfterPause(head)) return;
       if (!u.transactions.some(t => t.isUserEvent("input.type"))) return;
+      // Nothing local to say: in "smart" any pause may ask; in "balanced" only words that ask for math, after a longer one
+      const lineBefore = st.doc.sliceString(st.doc.lineAt(head).from, head);
+      const gate = mayAsk(this.view, "prose") ? "prose" : mayAsk(this.view, "formula") && wantsMath(lineBefore) ? "formula" : null;
+      if (!gate) return;
       this.timer = window.setTimeout(() => {
         this.timer = null;
         if (this.view.state.field(field, false) || suggestOpen()) return;
-        if (!mayAsk(this.view, "prose")) return; // checked again: AI turned off, or moved into code, while waiting
-        void plugin.aiSuggest(this.view, true);
-      }, Math.max(500, plugin.settings.aiDelay));
+        if (!mayAsk(this.view, gate)) return; // checked again: AI turned off, or moved into code, while waiting
+        void plugin.aiSuggest(this.view, true, gate);
+      }, gate === "prose" ? Math.max(500, plugin.settings.aiDelay) : Math.max(1500, plugin.settings.aiDelay * 1.5));
+    }
+    /** The last ";;" request sent by itself (the same words are not sent again on every pause). */
+    lastAsked = "";
+    /**
+     * A ";;" line that nothing local can answer (its gray text says "Tab lets AI write it"): after a pause, ask AI
+     * without waiting for Tab — you wrote ";;" to ask. Once per request text. True when this took the timer.
+     */
+    askAfterPause(head: number): boolean {
+      const st = this.view.state, line = st.doc.lineAt(head);
+      const asked = askedOn(line.text.slice(0, head - line.from), plugin.settings.askTrigger);
+      if (!asked || asked.request.length < 2) return false;
+      this.timer = window.setTimeout(() => {
+        this.timer = null;
+        const now = this.view.state;
+        if (this.dead || now.doc !== st.doc || now.selection.main.head !== head || this.view.composing) return;
+        if (now.field(field, false)?.items[0]?.id !== "ask" || this.lastAsked === asked.request) return; // answered locally, dismissed, or sent
+        this.lastAsked = asked.request;
+        void plugin.aiAsk(this.view, line.from + asked.start, asked.request, true);
+      }, ASK_PAUSE);
+      return true;
     }
     /**
      * AI guess of the whole formula. Right after $ / $$: ask (unless already cached) and show the answer if
@@ -85,7 +118,7 @@ export function makeWatcher(plugin: PluginContext, field: StateField<Ghost | nul
       const atDollar = lineBefore.endsWith("$");
       if (!atDollar && !LEADS_TO_FORMULA.test(lineBefore)) return false;
       const before = st.doc.sliceString(0, head);
-      const ctx = mathContext(before);
+      const ctx = contextAt(st.doc, head);
       let key: string;
       const rest = line.text.slice(head - line.from);
       if (atDollar && ctx.zone === "math" && head === ctx.start && (!rest.trim() || rest.startsWith("$"))) key = guessContext(before, ctx.start, ctx.mode);
@@ -101,7 +134,7 @@ export function makeWatcher(plugin: PluginContext, field: StateField<Ghost | nul
         if (!mayAsk(this.view, "formula")) return; // checked again right before sending
         const doc = this.view.state.doc;
         void plugin.formulaCache.fetch(key).then(g => {
-          if (!g || !atDollar) return; // pre-warm: just keep it for when $ is typed
+          if (!g || !atDollar || this.dead) return; // pre-warm: just keep it for when $ is typed
           const now = this.view.state;
           if (now.doc !== doc || now.selection.main.head !== head || !now.selection.main.empty) return;
           if (!now.field(field, false) && !line.text.slice(head - line.from).startsWith("$")) return; // dismissed with Esc
@@ -142,7 +175,7 @@ export function makeWatcher(plugin: PluginContext, field: StateField<Ghost | nul
       const line = st.doc.lineAt(head);
       const lineBefore = line.text.slice(0, head - line.from);
       const before = st.doc.sliceString(0, head);
-      const span = messySpan(before, lineBefore, mathContext(before));
+      const span = messySpan(before, lineBefore, contextAt(st.doc, head));
       if (!span) return false;
       if (plugin.formulaCache.get(span.key) !== undefined) { this.saved("cache", span.key); return false; }
       if (plugin.learning.memory.find("rewrite", span.text)) { this.saved("memory", span.key); return false; }
@@ -152,14 +185,16 @@ export function makeWatcher(plugin: PluginContext, field: StateField<Ghost | nul
         const doc = this.view.state.doc;
         void plugin.formulaCache.fetch(span.key).then(g => {
           const now = this.view.state;
-          if (!g || now.doc !== doc || now.selection.main.head !== head || now.field(field, false) || suggestOpen()) return;
+          if (!g || this.dead || now.doc !== doc || now.selection.main.head !== head || now.field(field, false) || suggestOpen()) return;
           const items = plugin.compute(now);
           if (items.length) this.view.dispatch({ effects: setEffect.of({ items, index: 0, key: contextKey(lineBefore) }) });
         });
       }, 900);
       return true;
     }
-    destroy() { if (this.timer !== null) window.clearTimeout(this.timer); }
+    /** The editor closed (or the plugin turned off): an AI answer arriving later is not shown. */
+    dead = false;
+    destroy() { this.dead = true; if (this.timer !== null) window.clearTimeout(this.timer); }
   }),
   // Input method finished a word (e.g. pinyin → 电机): now look for suggestions, once
   EditorView.domEventHandlers({

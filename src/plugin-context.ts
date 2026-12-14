@@ -1,5 +1,7 @@
 // What the editor parts, windows, settings page and commands may use of the plugin. main.ts implements it;
 // nothing outside the app shell imports main.ts, not even for types (scripts/check-structure.mjs checks).
+// Split by job (settings, gray text, AI, learning, practice, app shell): each part asks only for the jobs it uses,
+// so a change to one job shows which parts it can reach. PluginContext is all of them (settings page, commands).
 import type { Plugin, TFile } from "obsidian";
 import type { EditorState, ChangeDesc, StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
@@ -12,41 +14,78 @@ import type { Shown, SuggestionService } from "./services/suggestion-service";
 import type { LearningService } from "./services/learning-service";
 import type { AiService } from "./services/ai-service";
 import type { AiProblem } from "./services/ai-health";
+import type { AutoAi } from "./services/ai-gate";
 
-export interface PluginContext extends Pick<Plugin, "app" | "addCommand" | "addStatusBarItem" | "register" | "registerDomEvent" | "saveData"> {
+/** The settings and the one way to write them. */
+export interface SettingsCtx {
   settings: CoachSettings;
-  paintLight: () => void;
-  aiProblem: AiProblem | null;
+  /** Save a moment later (many small changes become one write). */
+  saveSoon(): void;
+  /** Save now (and drop a save that was waiting): the one way to write the settings. */
+  saveNow(): Promise<void>;
+}
+
+/** Gray text: work it out, show it, take it. */
+export interface GhostCtx extends SettingsCtx {
   ghostField: StateField<Ghost | null> | null;
   acceptNow: (view: EditorView) => boolean;
-  readonly learning: LearningService;
-  readonly aiService: AiService;
   readonly suggestions: SuggestionService;
-  readonly learner: LearningService["learner"];
-  readonly habits: LearningService["habits"];
-  readonly ai: AiService["client"];
-  readonly formulaCache: AiService["formulaCache"];
-  aiSeq: number;
-  aiAcceptedAt: number;
-
   compute(state: EditorState): Suggestion[];
   shown(s: Suggestion): Shown;
-  aiSuggest(view: EditorView, auto?: boolean): ReturnType<AiService["suggest"]>;
-  aiAsk(view: EditorView, from: number, request: string): Promise<void>;
+  noteAccepted(s: Suggestion): void;
+  sceneOf(state: EditorState): string;
+}
+
+/** AI: requests at the cursor, the chosen AI's health, its models and key. */
+export interface AiCtx extends SettingsCtx {
+  aiProblem: AiProblem | null;
+  readonly aiService: AiService;
+  readonly ai: AiService["client"];
+  readonly formulaCache: AiService["formulaCache"];
+  /** Drop the AI answer still on its way in this editor (Esc); other editors keep theirs. */
+  cancelAi(view: EditorView): void;
+  /** Start the AI program ahead of a request (no quota; only when AI is on and works; at most every 30 s). */
+  aiWarm(): void;
+  aiAcceptedAt: number;
+  aiSuggest(view: EditorView, auto?: boolean, gate?: AutoAi): ReturnType<AiService["suggest"]>;
+  aiAsk(view: EditorView, from: number, request: string, auto?: boolean): Promise<void>;
   modelList(provider: AiProvider): ModelChoice[];
   refreshModels(provider: AiProvider, exe: string, version: string | null): ReturnType<AiService["refreshModels"]>;
-  noteAccepted(s: Suggestion): void;
+  checkAiNow(): Promise<AiProblem | null>;
+  /** The API key for the web AI service in the settings ("" = none). */
+  apiKey(): string;
+  /** Keep a new API key for that service (empty = forget it) and save. */
+  setApiKey(key: string): Promise<void>;
+  openAiSetup(done?: () => void): void;
+}
+
+/** What is learned from your notes and habits. */
+export interface LearningCtx extends SettingsCtx {
+  readonly learning: LearningService;
+  readonly learner: LearningService["learner"];
+  readonly habits: LearningService["habits"];
   replaceHabits(d: HabitData): void;
   watchEdit(view: EditorView, from: number, to: number, text: string): void;
   trackEdit(view: EditorView, changes: ChangeDesc | null): void;
   rebuildIndex(): ReturnType<LearningService["rebuild"]>;
+}
+
+/** The practice note. */
+export interface PracticeCtx {
   openPractice(moveHere?: boolean): Promise<void>;
   restartPractice(): Promise<void>;
   isPracticeFile(f: TFile | null | undefined): boolean;
-  checkAiNow(): Promise<AiProblem | null>;
-  openAiSetup(done?: () => void): void;
-  sceneOf(state: EditorState): string;
+}
+
+/** The app shell: Obsidian's plugin calls, the status light, keys and language. */
+export interface ShellCtx extends Pick<Plugin, "app" | "addCommand" | "addStatusBarItem" | "register" | "registerDomEvent"> {
+  paintLight: () => void;
   applyKeys(refresh?: boolean): void;
   applyLanguage(): void;
-  saveSoon(): void;
 }
+
+/** Everything (the settings page and the commands use all of it). */
+export interface PluginContext extends ShellCtx, GhostCtx, AiCtx, LearningCtx, PracticeCtx {}
+
+/** Obsidian's app, for windows. */
+export type AppCtx = Pick<Plugin, "app">;

@@ -62,14 +62,18 @@ export function plainMath(raw: string): { start: number; tex: string; square: ""
   if (/:\/\/|www\./.test(before)) return null;                          // web addresses
   if (/^[A-Za-z]{2,}_[A-Za-z]{2,}$/.test(src)) return null;             // snake_case names
   if (/^\d+[/-]\d+[/-]\d+$/.test(src)) return null;                     // dates 2026-12-13, 12/13/2026
+  if (/^\d+(\.\d+)?\s*\/\s*\d+$/.test(src) && SCORE.test(pre)) return null;   // scores: 得分 70/100, rated 4/5
   if (!words && !symbols && /^[A-Za-z]+-\d+$/.test(src)) return null;   // names like COVID-19
   const only = src.match(new RegExp(`^(${OPERAND})(的?平方|的?立方| ?squared| ?cubed)$`));
   const used = fixed.filter(([, good]) => src.includes(good));
   return { start: start + offset, tex: toTex(src), square: only ? (/平方|squared/.test(only[2]) ? "2" : "3") : "", fixed: used };
 }
 
+/** Words before a/b that make it a score or rating, not a fraction. */
+const SCORE = /(得分|分数|成绩|评分|打分|考了|考到|拿了|满分|总分|评价|星级|score[sd]?|grade[sd]?|rat(ed|ing)|marks?|points?)\s*(是|为|了|[:：])?\s*$/i;
+
 /** The text before the found expression is itself part of the math ("三十除以12，除以|16乘以300"): not a whole expression. */
-function partOfLonger(pre: string): boolean {
+export function partOfLonger(pre: string): boolean {
   const p = pre.trimEnd();
   if (/[+\-*/=^×÷]$/.test(p) || p.endsWith("百分之") || new RegExp(`[${NUMERALS}]$`).test(p)) return true;
   const rest = p.replace(new RegExp(`(?:${OP_WORDS})$`), "");

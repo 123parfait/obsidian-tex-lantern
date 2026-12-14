@@ -1,7 +1,7 @@
 // Holds the current suggestions and draws them.
 import { StateField } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView } from "@codemirror/view";
-import type { PluginContext } from "../plugin-context";
+import type { GhostCtx } from "../plugin-context";
 import { contextKey } from "../learning/habits";
 import { Ghost, clearEffect, cycleEffect, setEffect } from "./state";
 import { GhostWidget } from "./widget";
@@ -9,7 +9,7 @@ import { moreNote } from "./more-note";
 import { normalEditor } from "./guard";
 import { askedOn } from "../services/ask";
 
-export function makeGhostField(plugin: PluginContext) {
+export function makeGhostField(plugin: GhostCtx) {
   return StateField.define<Ghost | null>({
     create: () => null,
     update(value, tr) {

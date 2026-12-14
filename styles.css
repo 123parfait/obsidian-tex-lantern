@@ -39,6 +39,8 @@ body.tl-popup-open .tl-ghost-wrap {
   max-width: 520px;
 }
 .tl-preview > :first-child { margin-top: 0; }
+/* No explanation above it (you know this one already): no dividing line either */
+.tl-preview:first-child { margin-top: 0; padding-top: 0; border-top: none; }
 .tl-preview > :last-child { margin-bottom: 0; }
 .tl-preview p, .tl-preview ul, .tl-preview ol, .tl-preview table, .tl-preview blockquote, .tl-preview pre { margin: 2px 0; }
 .tl-preview .MathJax[display="true"] { margin: 2px 0; }
@@ -87,7 +89,7 @@ body.tl-popup-open .tl-ghost-wrap {
 .tl-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .tl-card-done { margin: 6px 0; padding: 6px 14px; border: 1px solid rgba(var(--color-green-rgb), .35); border-left: 4px solid var(--color-green); border-radius: 10px; background: rgba(var(--color-green-rgb), .08); color: var(--text-success); font-family: var(--font-interface); font-size: var(--font-ui-small); }
 .tl-card-done.is-skipped { border-color: var(--background-modifier-border); border-left-color: var(--text-faint); background: var(--background-secondary); color: var(--text-muted); }
-.tl-skills { list-style: none; padding-left: 0; margin: 6px 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+.tl-skills { list-style: none; padding-left: 0; margin: 6px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .tl-skills li.is-done { color: var(--text-success); }
 /* First-run welcome (ui/welcome-modal.ts) */
 .tl-welcome h2 { margin: 4px 0; }

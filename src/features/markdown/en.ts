@@ -44,6 +44,7 @@ const EN: Record<string, string> = {
   "tag": "A tag, to find notes by topic later (no spaces)",
   "formula-start": "Write math between two $ to make it a formula",
   "wrap-math": "Turn it into a real formula",
+  "spoken-wait": "Keep going: once it is complete it can become a formula",
   "close-bold": "Add ** to close; the text in between turns bold",
   "close-highlight": "Add == to close; the text in between gets highlighted",
   "close-strike": "Add ~~ to close; the text in between is crossed out",

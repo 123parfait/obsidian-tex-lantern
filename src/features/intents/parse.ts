@@ -228,7 +228,9 @@ function headed(s: string, atTop: boolean): Match[] {
   const zh = HEADS_ZH.find(h => k.endsWith(h) && k.length > h.length);
   if (zh) {
     const front = k.slice(0, -zh.length).replace(/的$/, "");
-    if (/^[一-龥]{1,4}$/.test(front)) return exact(s.replace(t.rest, zh), atTop);
+    // A longer topic ("三相异步电机参数表格") only when it cannot be the start of a sentence ("我觉得这个表格")
+    if (/^[一-龥]{1,4}$/.test(front) || (/^[一-龥]{5,8}$/.test(front) && !SENTENCE_STARTS.includes(front[0]) && !/[了吗呢吧很太不没就都也还]|变成|改成|设为|换成|转成|做成/.test(front)))
+      return exact(s.replace(t.rest, zh), atTop);
     return [];
   }
   const en = HEADS_EN.find(h => k.endsWith(" " + h));
@@ -274,6 +276,13 @@ export function hasTopic(request: string): boolean {
     return rest.replace(/[\s\d]/g, "").length >= 2;
   }
   return rest.split(" ").filter(w => w && !SHORT_EN.has(w) && !/^(a|an|the|of|for|with|my|me)$/.test(w)).length > 0;
+}
+
+/** The words of a request once filler words, sizes and counts are out ("请帮我做个电机控制表格" → "电机控制表格"). */
+export function requestWords(request: string): string {
+  const forms = peel(norm(request));
+  const last = forms[forms.length - 1];
+  return details(numbers(last))?.rest ?? last;
 }
 
 /** What a whole line asks for, best first ([] = nothing, keep quiet). */

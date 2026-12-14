@@ -20,7 +20,8 @@ eq("no words for unknown structures", Object.keys(WORDS_ZH).filter(k => !DEFS.so
 
 // Basics kept from before
 eq("intent 表格", ids("表格"), ["table"]);
-eq("intent prefix 待", ids("待"), ["todo"]);
+eq("intent prefix 待办", ids("待办"), ["todo"]);
+eq("one character alone is not a request yet (表, 标, 待: the start of almost any sentence)", [ids("表"), ids("标"), ids("待")], [[], [], []]);
 eq("intent user word", intentRules("foo", "", 3, { foo: "table" })[0].label, "table");
 eq("long line no intent", intentRules("我今天去吃饭了然后回家", "", 11, {}).length, 0);
 eq("intentOf table", intentOf("| a | b |"), "table");
@@ -68,11 +69,13 @@ if (loud.length) console.log("  not quiet:\n    " + loud.map(l => `${l} → ${in
 eq("corpus: at least 97% of requests understood", hit / ASKS.length >= 0.97, true);
 eq("corpus: at most 3% of ordinary lines get a suggestion", loud.length / QUIET.length <= 0.03, true);
 
-// Every listed word, alone, gives its own structure (words shared by two structures are listed in SHARED)
+// Every listed word, alone, gives its own structure (words shared by two structures are listed in SHARED; a word of one
+// Chinese character, "表" or "图", only inside a longer request such as "来一张表")
 const SHARED = new Set<string>();
 let wordHit = 0, words = 0;
 const wrong: string[] = [];
 for (const d of DEFS) for (const w of [...WORDS_ZH[d.id], ...WORDS_EN[d.id]]) {
+  if (/^[一-龥]$/.test(w)) continue;
   words++;
   const got = intentRules(w, "", w.length, {}, d.atTop).filter(s => !s.hint.endsWith("？")).map(s => s.label);
   if (got.includes(d.id)) wordHit++; else if (!SHARED.has(w)) wrong.push(`${w} → ${got.join(",") || "nothing"} (want ${d.id})`);
@@ -109,4 +112,15 @@ eq("every listed word works alone", wrong, []);
   eq("budget table → table", first("budget table"), "table");
   eq("a long sentence ending in 清单 stays quiet", first("今天老师给我们发了一份清单"), undefined);
   eq("a sentence ending in list stays quiet", first("I forgot to bring the list"), undefined);
+}
+
+// The topic you wrote stays, as a heading over the list or table (0.4.3)
+{
+  const ins = (l: string) => top(l)?.insert ?? null;
+  eq("topic: 电机控制表格 → heading + table", ins("请帮我做个电机控制表格"), "## 电机控制\n\n| § |  |\n| --- | --- |\n|  |  |");
+  eq("topic: 期末复习清单 → heading + to-dos", ins("给我列一份期末复习清单"), "## 期末复习\n\n- [ ] §\n- [ ] \n- [ ] ");
+  eq("topic: a longer topic", ins("三相异步电机参数表格")?.split("\n")[0], "## 三相异步电机参数");
+  eq("topic: English keeps the whole name", ins("make a shopping list")?.split("\n")[0], "## Shopping list");
+  eq("no topic: only the structure named", [ins("表格"), ins("待办清单"), ins("有序列表"), ins("to do list"), ins("三行五列的表格")].map(x => x?.startsWith("## ")), [false, false, false, false, false]);
+  eq("no topic: a sentence about a table stays quiet", [ins("我觉得这个表格"), ins("表格里的数据不对"), ins("标题是电机控制，先别改")], [null, null, null]);
 }

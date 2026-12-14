@@ -1,11 +1,11 @@
 // Renders the preview box with Obsidian's own math and Markdown renderers.
 import { Component, MarkdownRenderer, finishRenderMath, renderMath } from "obsidian";
-import type { PluginContext } from "../plugin-context";
+import type { ShellCtx } from "../plugin-context";
 import { T } from "../i18n";
-import { previewable } from "../core";
+import { previewable, previewMarkdown } from "../core";
 import { setPreviewRenderer } from "../editor/widget";
 
-export function installPreviewRenderer(plugin: PluginContext) {
+export function installPreviewRenderer(plugin: Pick<ShellCtx, "app" | "register">) {
   // Rendered Markdown needs an owner that is cleaned up: one short-lived owner, replaced with each new preview
   let owner: Component | null = null;
   plugin.register(() => owner?.unload());
@@ -24,7 +24,8 @@ export function installPreviewRenderer(plugin: PluginContext) {
         owner?.unload();
         owner = new Component();
         owner.load();
-        void MarkdownRenderer.render(plugin.app, p.md, el, "", owner);
+        el.addClass("markdown-rendered"); // Obsidian's own look for tables, lists and quotes
+        void MarkdownRenderer.render(plugin.app, previewMarkdown(p.md), el, "", owner);
       }
     } catch { el.remove(); }
   });

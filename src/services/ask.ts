@@ -6,6 +6,8 @@
 
 import type { Suggestion } from "../core";
 import { hasTopic, intentRules } from "../features/intents";
+import { FORMULAS, formulaByName } from "../features/formula-guess";
+import { spokenMath } from "../core";
 import type { AiMemory } from "../learning/ai-memory";
 import { T } from "../i18n";
 
@@ -17,9 +19,12 @@ export interface Asked { start: number; request: string }
 /** The request after the trigger at the end of the text before the cursor on this line, or null. */
 export function askedOn(lineBefore: string, trigger: string): Asked | null {
   const t = trigger || DEFAULT_TRIGGER;
-  const i = lineBefore.lastIndexOf(t);
+  // With a Chinese input method on, ";;" comes out as "；；": the same trigger
+  const wide = t === DEFAULT_TRIGGER ? lineBefore.lastIndexOf("；；") : -1;
+  const narrow = lineBefore.lastIndexOf(t);
+  const i = Math.max(wide, narrow);
   if (i < 0) return null;
-  const request = lineBefore.slice(i + t.length);
+  const request = lineBefore.slice(i + (i === narrow ? t.length : 2));
   // ";; 三阶矩阵" (a space after the trigger) is the same request; ";;" alone, or a long line, is not one
   if (!request.trim() || request.length > 120) return null;
   return { start: i, request: request.trim() };
@@ -71,18 +76,40 @@ export function readAskAnswer(raw: string): string | null {
  * What to show for ";;request" at pos. from = where the trigger starts. Local answers replace the request right
  * away; otherwise a hint that Tab asks AI (or why it can't).
  */
-export function askItems(a: Asked, from: number, pos: number, opts: { words: Record<string, string>; memory: AiMemory; aiOn: boolean }): Suggestion[] {
+export interface AskOpts { words: Record<string, string>; memory: AiMemory; aiOn: boolean; /** nothing but the request on this line */ ownLine?: boolean; /** the request is inside a formula */ inMath?: boolean }
+
+export function askItems(a: Asked, from: number, pos: number, opts: AskOpts): Suggestion[] {
+  // A ";;" line is a request you are writing: what Tab does there is always said (it is not a tip that fades)
+  return askItemsFor(a, from, pos, opts).map(s => ({ ...s, keepHint: true }));
+}
+
+function askItemsFor(a: Asked, from: number, pos: number, opts: AskOpts): Suggestion[] {
   const base = { from, pos, replace: true, math: false };
   const rule = ruleIn(a.request);
   if (rule) return [{ ...base, id: "ask-rule", insert: "", hint: T(`按 Tab 记住这条规则：${rule}`, `Tab to remember this rule: ${rule}`) }];
   if (refused(a.request)) return [{ ...base, id: "ask-no", insert: "", hint: T("这里只帮你写格式（公式、表格、清单、图），不翻译、不总结", "This only writes structure (formulas, tables, lists, diagrams): no translating or summaries") }];
+  // A formula asked for by name (";;帕克变换", ";;maxwell's equations"): from the local library, no AI
+  const named = formulaByName(a.request);
+  if (named) {
+    const block = named.display || opts.ownLine;
+    const insert = block ? (opts.ownLine ? "" : "\n") + "$$\n" + named.tex + "\n$$" : "$" + named.tex + "$";
+    const en = FORMULAS.find(([n]) => n[0] === named.name)?.[0].find(n => /^[a-z]/.test(n)) ?? named.name;
+    return [{ ...base, id: "named-formula", insert, hint: T(`${named.name}（本地公式库，不花额度）`, `${en} (from the local formula list, no quota)`) }];
+  }
+  // Math said in words (";;x的平方除以2", ";;i从1到n求和", ";;x squared"): read here, as a whole, no AI
+  const said = spokenMath(a.request);
+  if (said) {
+    const block = opts.ownLine && /\\(?:int|sum|prod|lim|frac)|[=<>]/.test(said); // a whole equation on its own line: centered
+    const insert = opts.inMath ? said : block ? "$$\n" + said + "\n$$" : "$" + said + "$";
+    return [{ ...base, id: "spoken-math", insert, math: !!opts.inMath, hint: T("白话写成公式（本地就会，不花额度）", "Plain words as a formula (done locally, no quota)") }];
+  }
   const local = intentRules(a.request, "", a.request.length, opts.words).filter(s => !s.hint.endsWith("？")).map(s => ({ ...s, from, pos }));
   // A request with a topic ("学习计划", "购物清单") wants content: AI writes it first, the empty structure is next
-  const topic = local.length > 0 && opts.aiOn && hasTopic(a.request);
+  const topic = local.length > 0 && opts.aiOn && hasTopic(a.request) && local[0].id !== "intent:identity"; // an identity matrix is complete as it is
   if (local.length && !topic) return local;
   const kept = needsContext(a.request) ? null : opts.memory.find("ask", a.request);
   if (kept) return [{ ...base, id: "remembered-ask", insert: kept.tex, hint: T("你以前收下的 AI 答案（不花额度）", "An AI answer you took before (no quota)"), learnAs: { kind: "ask", intent: kept.intent, tex: kept.tex, name: "" } }];
   if (!opts.aiOn) return [{ ...base, id: "ask-off", insert: "", hint: T("这个要 AI 才能写：先在设置里打开 AI", "This needs AI: turn AI on in the settings first") }];
   if (topic) return [{ ...base, id: "ask", insert: "", hint: T("按 Tab 让 AI 写一份带内容的", "Tab to let AI write it with content") }, ...local];
-  return [{ ...base, id: "ask", insert: "", hint: T("按 Tab 让 AI 写", "Tab to let AI write it") }];
+  return [{ ...base, id: "ask", insert: "", hint: T("按 Tab 让 AI 写（停一下它也会自己写）", "Tab to let AI write it (or just pause)") }];
 }

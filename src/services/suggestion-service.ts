@@ -3,7 +3,7 @@
 // finally what is shown for each (hint language, keys, faded hints). No Obsidian here, so tests can run the whole
 // path (tests/suggestion-service.test.ts); the editor supplies the text and draws the result.
 import type { EditorState } from "@codemirror/state";
-import { MathCtx, Suggestion, enHint, mathContext, suggest } from "../core";
+import { MathCtx, Suggestion, bySure, contextAt, enHint, mathContext, spaceTable, suggest } from "../core";
 import { LEADS_TO_FORMULA, formulaGuesses, formulasNamedIn, guessContext, messySpan, rewriteSuggestion } from "../features/formula-guess";
 import { intentRules } from "../features/intents";
 import { askItems, askedOn } from "./ask";
@@ -11,7 +11,7 @@ import type { Learner } from "../learning/learner";
 import { Habits, contextKey } from "../learning/habits";
 import { applyStyle } from "../learning/style";
 import { AiMemory, Remembered, intentOf } from "../learning/ai-memory";
-import { kindOf, level, noteSeen, quietRule } from "../learning/mastery";
+import { kindOf, level, noteSeen, quietRule, sureNow } from "../learning/mastery";
 import { LANG, T, withKeys } from "../i18n";
 import type { CoachSettings } from "../settings/settings";
 
@@ -43,7 +43,7 @@ export interface SuggestionDeps {
 export interface LocalFormula { named: { name: string; tex: string }[]; learned: { tex: string }[]; kept: Remembered | null }
 
 /** The text around the cursor. scene = the note's folder (habits are also remembered per folder). */
-export interface TextAt { textBefore: string; lineBefore: string; lineAfter: string; nextLine: string | null; pos: number; scene: string }
+export interface TextAt { textBefore: string; lineBefore: string; lineAfter: string; nextLine: string | null; pos: number; scene: string; ctx?: MathCtx }
 
 /** The text around the cursor of an editor state. */
 export function textAt(state: EditorState, scene = ""): TextAt {
@@ -54,7 +54,7 @@ export function textAt(state: EditorState, scene = ""): TextAt {
     lineBefore: line.text.slice(0, pos - line.from),
     lineAfter: line.text.slice(pos - line.from),
     nextLine: line.number < state.doc.lines ? state.doc.line(line.number + 1).text : null,
-    pos, scene,
+    pos, scene, ctx: contextAt(state.doc, pos), // the scan shared with the rest of this keystroke
   };
 }
 
@@ -73,12 +73,26 @@ export class SuggestionService {
   candidates(t: TextAt): Suggestion[] { return this.run(t).items; }
 
   private run(t: TextAt): { items: Suggestion[]; ctx: MathCtx; fm: boolean } {
+    const r = this.find(t);
+    // A table put on a line right under other text (or above it) gets the empty line Markdown needs between them
+    const lineStart = t.pos - t.lineBefore.length;
+    const before = t.textBefore.slice(0, lineStart);
+    const prevLine = lineStart > 0 ? before.slice(before.lastIndexOf("\n", before.length - 2) + 1, -1) : null;
+    for (const s of r.items) {
+      if (!s.insert || s.math || t.textBefore.slice(lineStart, s.from).trim() || t.lineAfter.trim()) continue;
+      const spaced = spaceTable(s.insert, prevLine, t.nextLine);
+      if (spaced !== s.insert) Object.assign(s, { insert: spaced });
+    }
+    return r;
+  }
+
+  private find(t: TextAt): { items: Suggestion[]; ctx: MathCtx; fm: boolean } {
     const { textBefore, lineBefore, lineAfter, nextLine, pos } = t;
     const fm = this.properties(textBefore, lineBefore, pos);
-    const ctx = mathContext(textBefore); // scans the text before the cursor once per keystroke; reused below
+    const ctx = t.ctx ?? mathContext(textBefore); // one scan of the text before the cursor per keystroke; reused below
     // ";;request": the editor as an input box (services/ask.ts) — nothing else on this line
     const asked = !fm && (ctx.zone === "text" || ctx.zone === "math") ? askedOn(lineBefore, this.d.settings().askTrigger) : null;
-    if (asked) return { items: askItems(asked, pos - lineBefore.length + asked.start, pos, { words: this.d.settings().habits.words, memory: this.d.memory(), aiOn: this.d.aiAskOn?.() ?? false }), ctx, fm: false };
+    if (asked) return { items: askItems(asked, pos - lineBefore.length + asked.start, pos, { words: this.d.settings().habits.words, memory: this.d.memory(), aiOn: this.d.aiAskOn?.() ?? false, ownLine: !lineBefore.slice(0, asked.start).trim() && !lineAfter.trim(), inMath: ctx.zone === "math" }), ctx, fm: false };
     // Code blocks, `inline code`, the ``` line: only what suggest() allows there, nothing learned or guessed
     if (!fm && ctx.zone !== "text" && ctx.zone !== "math") return { items: suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, fm: false };
     let raw = fm ?? this.withLearned(suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, textBefore, lineBefore, pos);
@@ -99,13 +113,13 @@ export class SuggestionService {
     const s = this.d.settings(), habits = this.d.habits();
     const rank = (l: Suggestion[]) => habits.rank(l, contextKey(lineBefore), s.learned, s.learnFromVault ? this.d.learner().cmds : undefined, t.scene);
     // Seen again and again, almost never taken: stay quiet (learning/mastery.ts)
-    // Only a $ so far: "write a formula" comes first. A whole formula goes before it only when the words before say
-    // which one ("由勾股定理可得 $", or the words of an AI answer you took), or lead to one ("可得 $") for AI's guess.
+    // Best first by how sure each one is (core/confidence.ts) moved by how often you take it; your habits order
+    // the ones that are equally sure. Only a $ so far: "write a formula" comes before a guessed whole formula unless
+    // the words before say which one ("由勾股定理可得 $", or the words of an answer you took) or lead to one ("可得 $").
     // Formulas from your notes come once you have typed a little of one (learner.math)
     const leads = guesses.length > 0 && LEADS_TO_FORMULA.test(guessContext(textBefore, ctx.start, ctx.mode));
-    const strong = guesses.filter(g => g.id === "formula-guess" || g.id === "remembered" || (leads && g.id === "ai-formula"));
-    const weak = guesses.filter(g => !strong.includes(g));
-    const items = this.yourWay([...rank(strong), ...rank(raw), ...rank(weak)]).filter(x => !quietRule(s.learned, x.id));
+    const all = [...guesses.map(g => leads && (g.id === "ai-formula" || g.id === "learned-guess") ? { ...g, sure: g.id === "ai-formula" ? 85 : 80 } : g), ...raw];
+    const items = bySure(this.yourWay(rank(all)), x => sureNow(x, s.learned)).filter(x => !quietRule(s.learned, x.id));
     return { items, ctx, fm: !!fm };
   }
 
@@ -116,6 +130,7 @@ export class SuggestionService {
     let hint = (LANG === "en" ? enHint(s) : null) ?? s.hint;
     hint = withKeys(hint);
     const hintOnly = !insert;
+    if (s.keepHint) return { insert, hint, hintOnly }; // the ";;" box: not a tip, so not faded or counted
     const learned = st.fadeAfter > 0 && (st.learned[s.id] ?? 0) >= st.fadeAfter * (hintOnly ? 3 : 1);
     // You type this syntax yourself all the time: the gray text may still help, the explanation is not needed
     const kind = kindOf(s.id, insert);
@@ -168,10 +183,7 @@ export class SuggestionService {
     if (!this.d.settings().learnFromVault) return items;
     const learner = this.d.learner();
     if (ctx.mode !== "none") {
-      const learned = learner.math(textBefore.slice(ctx.start), pos);
-      // A "close the formula" nudge is less useful than a formula you wrote before
-      if (items.length === 1 && items[0].id === "close-inline") return [...learned, ...items];
-      return [...items, ...learned];
+      return [...items, ...learner.math(textBefore.slice(ctx.start), pos)]; // after the rules, before "close the $" (confidence.ts)
     }
     return items.length ? items : [...learner.phrase(lineBefore, pos), ...learner.word(lineBefore, pos)];
   }

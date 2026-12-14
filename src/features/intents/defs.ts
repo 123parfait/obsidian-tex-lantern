@@ -70,6 +70,11 @@ export const DEFS: Def[] = [
   fixed("aligned", block("\\begin{aligned}\n§ &= \\\\\n &= \n\\end{aligned}"), "等号对齐的多行公式", "Several lines lined up at ="),
   fixed("equations", block("\\begin{cases}\n§ \\\\\n \n\\end{cases}"), "一组方程（左边一个大括号）", "A system of equations"),
   { id: "matrix", takes: ["size"], build: p => matrix(p, "bmatrix", "矩阵", "matrix") },
+  { id: "identity", takes: ["size"], build: p => {
+    const n = Math.min(p.rows ?? 3, MAX_MATRIX);
+    const rows = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? "1" : "0")).join(" & ")).join(" \\\\\n");
+    return { tpl: block(`\\begin{bmatrix}\n${rows}\n\\end{bmatrix}`) + "§", zh: `${n} 阶单位矩阵`, en: `A ${n}×${n} identity matrix` };
+  } },
   { id: "determinant", takes: ["size"], build: p => matrix(p, "vmatrix", "行列式", "determinant") },
   fixed("piecewise", block("f(x) = \\begin{cases}\n§ & \\text{if } \\\\\n & \\text{otherwise}\n\\end{cases}"), "分段函数", "A piecewise function"),
   fixed("fraction", "$\\frac{§}{}$", "分数：上面分子，下面分母", "A fraction: top, then bottom"),

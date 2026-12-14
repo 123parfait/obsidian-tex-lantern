@@ -36,6 +36,7 @@ for (const f of files) {
   const lines = full.split("\n").length;
   if (lines > MAX_LINES && !isTest && !r.includes("/data/")) problems.push(`${r}: ${lines} lines (keep files under ${MAX_LINES}; split it)`);
   if (/process\.platform/.test(text) && r !== "platform/index.ts") problems.push(`${r}: process.platform is only read in platform/index.ts`);
+  if (/\.saveData\(/.test(text) && r !== "main.ts") problems.push(`${r}: save with saveNow() / saveSoon() (only main.ts calls saveData)`);
   if (/\brequire\(/.test(text) && r !== "platform/node.ts") problems.push(`${r}: use node.cp()/node.fs()… from platform/node.ts instead of require()`);
   for (const m of text.matchAll(/^\s*(?:import|export)\s+(type\s+)?(?:[^"';]*?\s+from\s+)?["']([^"']+)["']/gm)) {
     const typeOnly = !!m[1], spec = m[2];

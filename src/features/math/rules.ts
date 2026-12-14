@@ -1,6 +1,6 @@
 import { Cmd, COMMANDS, ENVS } from "./commands";
 import { EN, PINYIN, ZH } from "./words";
-import { Mode, Suggestion, editDistance, fixZhTypos, ins, leadingMath, messyMath, nearestWord, wholeMath } from "../../core";
+import { Mode, Suggestion, editDistance, fixZhTypos, ins, leadingMath, messyMath, nearestWord, spokenMath, spokenSoFar, wholeMath } from "../../core";
 
 const BS = "\\";
 const NAMES = COMMANDS.map(c => c.name);
@@ -23,6 +23,14 @@ function typoCommand(word: string, from: number, pos: number, backslash: boolean
     hint: `是 ${BS}${c.name} 吧${backslash ? "" : "（前面要加 \\）"}：${c.hint}` };
 }
 
+/** Only one word to change, and the word hints below know it ("a 阿尔法", "x squared", "(a+b)开根号"): leave it to them. */
+function oneWord(content: string): boolean {
+  const words = content.replace(/\\[A-Za-z]+/g, " ").match(/[一-龥]+|[A-Za-z]{3,}(?: [A-Za-z]{3,})*/g) ?? [];
+  if (words.length !== 1) return false;
+  const w = words[0].replace(/^的/, "");
+  return ZH.some(z => z[0] === w) || EN.some(e => e[0] === w.toLowerCase()) || /^(?:开根号|平方根|开方|立方根|开立方)$/.test(w);
+}
+
 export function mathRules(pos: number, content: string, mode: Mode, before: string, after: string): Suggestion | Suggestion[] | null {
   // Just opened a formula
   if (content === "") {
@@ -38,6 +46,18 @@ export function mathRules(pos: number, content: string, mode: Mode, before: stri
     }
     if (mode === "inline") return ins("open-inline", pos, "§$", "要写数学式？写在两个 $ 中间");
     return ins("open-display", pos, "\n§\n$$", "这样写的公式会单独占一行、居中，适合重要的式子");
+  }
+
+  // Math said in words inside the formula ("$x的平方除以2", "$i从1到n求和a_i"): when ALL of it reads, the whole thing
+  // as LaTeX (core of 0.4.3: plain words → formula with no AI). Half-typed words fall through to the word hints below.
+  if (/[一-龥]|[a-z]{3,}/i.test(content) && !content.includes("\n") && !/\\[a-zA-Z]*$/.test(content) && !oneWord(content) && !content.endsWith("百")) { // "…除以百": 百分之 is still being typed
+    const said = spokenMath(content, 2); // while typing in a formula, a long chain of words stays with AI (no half hints)
+    if (said && said.replace(/\s/g, "") !== content.replace(/\s/g, ""))
+      return { id: "spoken-math", from: pos - content.length, pos, insert: said + (said.includes("§") ? "" : "§"), replace: true, math: true,
+        hint: "这段白话写成公式", preview: { tex: said.replace("§", ""), display: mode === "display" } };
+    // Said halfway ("x的平方加"): understood so far; say so instead of going quiet
+    const soFar = spokenSoFar(content);
+    if (soFar && soFar.start === 0) return { id: "spoken-wait", from: pos, pos, insert: "", replace: false, math: true, hint: "接着写，写完就能变成公式", preview: { tex: soFar.tex, display: mode === "display" } };
   }
 
   // A long run of words instead of symbols ("π加上20除以百分之16乘以13立方根"): turn it into a formula as a whole
@@ -162,6 +182,10 @@ export function mathRules(pos: number, content: string, mode: Mode, before: stri
     return out;
   }
 
+  // Two-letter Greek names with the backslash forgotten ("$mu", "$pi"): sure enough as a whole word
+  m = before.match(/(?:^|[^\\a-zA-Z])(mu|nu|pi)$/);
+  if (m && !/^[a-zA-Z]/.test(after) && !/\\(text|mathrm|operatorname)\{[^}]*$/.test(before))
+    return { id: "cmd:" + m[1], from: pos - 2, pos, insert: BS + m[1], replace: true, hint: (COMMANDS.find(c => c.name === m![1])?.hint ?? m[1]) + "（前面要加 \\）", math: true, label: BS + m[1] };
   // A bare word like "alp" or "frac" (backslash forgotten) → \alpha, \frac{}{}
   m = before.match(/(?:^|[^\\a-zA-Z])([a-zA-Z]{3,})$/);
   if (m && !/\\(text|mathrm|operatorname)\{[^}]*$/.test(before)) {

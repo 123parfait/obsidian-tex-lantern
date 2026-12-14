@@ -1,11 +1,11 @@
 import { Notice } from "obsidian";
-import type { PluginContext } from "../plugin-context";
+import type { AiCtx, ShellCtx } from "../plugin-context";
 import { LANG, T } from "../i18n";
 import { openTerminal } from "../ai/cli/setup";
 import { problemText } from "../services/ai-health";
 
 /** Small light in the status bar: click to pause / resume suggestions. Next to it, a small ⚠ only when the AI needs a fix. */
-export function addStatusLight(plugin: PluginContext) {
+export function addStatusLight(plugin: AiCtx & ShellCtx) {
   const light = plugin.addStatusBarItem();
   light.addClass("tl-light", "mod-clickable");
   const warn = plugin.addStatusBarItem();
@@ -26,11 +26,13 @@ export function addStatusLight(plugin: PluginContext) {
   plugin.paintLight = paint;
   light.onClickEvent(async () => {
     plugin.settings.enabled = !plugin.settings.enabled;
-    await plugin.saveData(plugin.settings);
+    await plugin.saveNow();
     paint();
   });
   // One click: check again first (it may be fixed already, e.g. after installing), then fix what is still wrong
   warn.onClickEvent(async () => {
+    const was = plugin.aiProblem;
+    if (was?.provider.http) { new Notice(problemText(was, T).fix, 8000); return; } // a web API is fixed in the settings
     const p = await plugin.checkAiNow();
     if (!p) { new Notice(T("AI 又能用了", "AI works again")); return; }
     if (p.kind === "missing") openTerminal(p.provider.command("install", null), LANG === "zh");
@@ -38,7 +40,7 @@ export function addStatusLight(plugin: PluginContext) {
     else {
       plugin.settings.aiModel = p.provider.defaultModel;
       plugin.aiService.stop();
-      await plugin.saveData(plugin.settings);
+      await plugin.saveNow();
       new Notice(T(`已换成默认模型${p.provider.defaultModel ? "：" + p.provider.defaultModel : ""}`, `Switched to the default model${p.provider.defaultModel ? ": " + p.provider.defaultModel : ""}`));
       await plugin.checkAiNow();
       return;

@@ -3,6 +3,7 @@ import { DEF_BY_ID } from "./defs";
 import { formatCommand, formatHint, formatHintEn } from "./format";
 import { addWords, norm, understand } from "./parse";
 import { rememberEn as remember } from "./en-hints";
+import { TOPIC_IDS, topicOf } from "./topic";
 
 const packWordsAdded = new Set<string>();
 /** Add-ons can bring their own intents (registerPack): their words count like ours. */
@@ -24,6 +25,7 @@ export function intentRules(lineBefore: string, lineAfter: string, pos: number, 
   if (/[#$`*>|[\-=_%!~]/.test(line[0])) return []; // already typing syntax
   const zh = /[一-龥]/.test(line);
   if (zh ? line.length > 24 : line.length > 60) return [];
+  if (zh && line.length === 1) return []; // one character ("表", "标") is the start of almost any sentence
   const from = pos - lineBefore.length;
   const extra = packIntents();
   const out: Suggestion[] = [];
@@ -38,7 +40,13 @@ export function intentRules(lineBefore: string, lineAfter: string, pos: number, 
     if (d) { const b = d.build({}); add(mine, b.tpl, b.zh, b.en); } else if (x) add(x.id, x.tpl, x.zh, x.en);
   }
   const found = understand(line, atTop);
-  for (const m of found.filter(f => f.sure)) { const b = DEF_BY_ID.get(m.id)!.build(m.params); add(m.id, b.tpl, b.zh, b.en); }
+  // The topic you wrote stays, as a heading over the list or table ("电机控制表格" → "## 电机控制" + table)
+  const topic = found.some(f => f.sure && TOPIC_IDS.has(f.id)) ? topicOf(line) : null;
+  for (const m of found.filter(f => f.sure)) {
+    const b = DEF_BY_ID.get(m.id)!.build(m.params);
+    if (topic && TOPIC_IDS.has(m.id)) add(m.id, `## ${topic}\n\n${b.tpl}`, `${b.zh}，「${topic}」当标题`, `${b.en}, titled "${topic}"`);
+    else add(m.id, b.tpl, b.zh, b.en);
+  }
   // Add-on intents: their exact words
   const w = norm(line);
   for (const x of extra) if (x.words.some(v => norm(v) === w)) add(x.id, x.tpl, x.zh, x.en);

@@ -4,7 +4,7 @@
 import { Platform, Plugin, editorInfoField, TAbstractFile, TFile, getLanguage } from "obsidian";
 import type { ChangeDesc, EditorState, Extension, StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { Pack, Suggestion, registerPack } from "./core";
+import { Pack, Suggestion, clearPacks, registerPack } from "./core";
 import { registerBuiltIns } from "./features";
 import type { HabitData } from "./learning/habits";
 import { KEYS, setKeyLabels, setLang } from "./i18n";
@@ -30,9 +30,12 @@ import { watchTableDelete } from "./editor/table-delete";
 import { makePracticeCards } from "./editor/practice-cards";
 import { Shown, SuggestionService } from "./services/suggestion-service";
 import { LearningService } from "./services/learning-service";
+import type { AutoAi } from "./services/ai-gate";
 import { AiService } from "./services/ai-service";
 import { PracticeService } from "./services/practice-service";
 import { AiProblem, checkAi } from "./services/ai-health";
+import { getApiKey, setApiKey } from "./settings/api-key";
+import { contextCarry } from "./editor/context-carry";
 import { getProvider } from "./ai/providers";
 import type { PluginContext } from "./plugin-context";
 
@@ -74,16 +77,16 @@ export default class TexLantern extends Plugin implements PluginContext {
   get habits() { return this.learning.habits; }
   get ai() { return this.aiService.client; }
   get formulaCache() { return this.aiService.formulaCache; }
-  get aiSeq() { return this.aiService.seq; }
-  set aiSeq(n: number) { this.aiService.seq = n; }
+  cancelAi(view: EditorView) { this.aiService.cancel(view); }
+  aiWarm() { this.aiService.warmUp(); }
   get aiAcceptedAt() { return this.aiService.acceptedAt; }
   set aiAcceptedAt(n: number) { this.aiService.acceptedAt = n; }
 
   compute(state: EditorState): Suggestion[] { return this.suggestions.compute(state, this.sceneOf(state)); }
   shown(s: Suggestion): Shown { return this.suggestions.shown(s); }
   aiFormulaOn(): boolean { return this.aiService.formulaOn(); }
-  aiSuggest(view: EditorView, auto = false) { return this.aiService.suggest(view, auto); }
-  aiAsk(view: EditorView, from: number, request: string) { return this.aiService.ask(view, from, request); }
+  aiSuggest(view: EditorView, auto = false, gate: AutoAi = "prose") { return this.aiService.suggest(view, auto, gate); }
+  aiAsk(view: EditorView, from: number, request: string, auto = false) { return this.aiService.ask(view, from, request, auto); }
   modelList(provider: AiProvider): ModelChoice[] { return this.aiService.modelList(provider); }
   refreshModels(provider: AiProvider, exe: string, version: string | null) { return this.aiService.refreshModels(provider, exe, version); }
   /** A suggestion was taken with Tab (counts it; keeps AI formulas you took). */
@@ -102,12 +105,17 @@ export default class TexLantern extends Plugin implements PluginContext {
     if (!platform.ai) return null;
     const before = this.settings.aiReady;
     try {
-      this.aiProblem = await checkAi(this.settings, { provider: getProvider(this.settings.aiBackend), modelList: p => this.modelList(p), refreshModels: (p, e, v) => this.refreshModels(p, e, v) });
+      this.aiProblem = await checkAi(this.settings, { provider: getProvider(this.settings.aiBackend), modelList: p => this.modelList(p), refreshModels: (p, e, v) => this.refreshModels(p, e, v), apiKey: () => this.apiKey() });
     } catch { this.aiProblem = null; } // a check that fails says nothing
-    if (this.settings.aiReady !== before) await this.saveData(this.settings);
+    if (this.settings.aiReady !== before) await this.saveNow();
     this.paintLight();
     return this.aiProblem;
   }
+
+  /** The API key for the web AI service whose address is in the settings ("" = none yet). */
+  apiKey(): string { return getApiKey(this.app, this.settings, this.settings.aiBaseUrl); }
+  /** Keep a new API key for that address (empty = forget it); saves. */
+  async setApiKey(key: string) { setApiKey(this.app, this.settings, this.settings.aiBaseUrl, key); await this.saveNow(); }
 
   /** A real request found the AI signed out: show the ⚠ until it is fixed. */
   reportSignedOut() {
@@ -125,13 +133,17 @@ export default class TexLantern extends Plugin implements PluginContext {
     return state.field(editorInfoField, false)?.file?.parent?.path ?? "";
   }
 
-  private editorExtensions: Extension[] = [];
+  /**
+   * The key bindings, in their own slot of the registered editor extensions: Obsidian's way to change extensions is
+   * to change the registered array in place and call updateOptions(), so new keys apply without a restart.
+   */
+  private keymapSlot: Extension[] = [];
   /** Use the keys from the settings: rebuild the editor key bindings and the key names shown in hints. */
   applyKeys(refresh = true) {
     setKeyLabels(effectiveKeys(this.settings.keys));
     if (platform.touch) KEYS.accept = "✓"; // texts say "按 ✓ 用它": tap the ✓ in the hint box
     if (!refresh || !this.ghostField) return;
-    this.editorExtensions[3] = makeKeymap(this, this.ghostField);
+    this.keymapSlot.splice(0, this.keymapSlot.length, makeKeymap(this, this.ghostField));
     this.app.workspace.updateOptions();
   }
 
@@ -146,9 +158,17 @@ export default class TexLantern extends Plugin implements PluginContext {
   private saveTimer: number | null = null;
   /** Save a moment later (many small changes in a row become one write). */
   saveSoon() {
+    if (this.unloaded) return; // turned off: nothing more is written (the last pending save went out in onunload)
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(() => { this.saveTimer = null; void this.saveData(this.settings); }, 2000);
+    this.saveTimer = window.setTimeout(() => void this.saveNow(), 2000);
   }
+  /** Save now, and drop a save that was waiting: the only place that writes the settings (check-structure checks). */
+  saveNow(): Promise<void> {
+    if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
+    if (this.unloaded) return Promise.resolve();
+    return this.saveData(this.settings);
+  }
+  private unloaded = false;
 
   private relearn(f: TAbstractFile) {
     if (f instanceof TFile && f.extension === "md") this.learning.relearnSoon(f.path, () => this.app.vault.getAbstractFileByPath(f.path) === f);
@@ -164,8 +184,8 @@ export default class TexLantern extends Plugin implements PluginContext {
     installPreviewRenderer(this);
     const field = makeGhostField(this);
     this.ghostField = field;
-    this.editorExtensions = [field, slotField, makeWatcher(this, field), makeKeymap(this, field), pairDeleteKeymap(this), makeMathView(this, field), makeSelectionWatcher(this, field), makeLineCheck(this, field), makeLineLeave(this), makePracticeCards(this.practice, field, () => this.settings.enabled)];
-    this.registerEditorExtension(this.editorExtensions);
+    this.keymapSlot.push(makeKeymap(this, field));
+    this.registerEditorExtension([contextCarry, field, slotField, makeWatcher(this, field), this.keymapSlot, pairDeleteKeymap(this), makeMathView(this, field), makeSelectionWatcher(this, field), makeLineCheck(this, field), makeLineLeave(this), makePracticeCards(this.practice, field, () => this.settings.enabled)]);
     this.applyKeys(false);
     registerCommands(this);
     this.addSettingTab(new CoachSettingTab(this.app, this));
@@ -173,12 +193,13 @@ export default class TexLantern extends Plugin implements PluginContext {
     watchTableDelete(this);
     this.practice.start();
     this.aiService.loadModelLists();
+    if (platform.ai) this.registerInterval(window.setInterval(() => this.aiService.sweep(), 60_000));
 
     this.app.workspace.onLayoutReady(async () => {
       void this.rebuildIndex();
       this.practice.firstRun();
       // A few seconds after start: is the chosen AI still there? (quiet, no quota, never a popup)
-      if (platform.ai) this.registerInterval(window.setTimeout(() => void this.checkAiNow(), 4000));
+      if (platform.ai) this.registerInterval(window.setTimeout(() => void this.checkAiNow().then(p => { if (!p) this.aiWarm(); }), 4000));
     });
     this.registerEvent(this.app.vault.on("modify", f => this.relearn(f)));
     this.registerEvent(this.app.vault.on("create", f => this.relearn(f)));
@@ -187,7 +208,13 @@ export default class TexLantern extends Plugin implements PluginContext {
   }
 
   onunload() {
-    this.aiService.stop();
+    this.aiService.unload();
     this.learning.stop();
+    this.practice.stop();
+    clearPacks(); // add-ons other plugins registered through api.registerPack
+    activeDocument.body?.classList.remove("tl-popup-open"); // set while Obsidian's own popup is open
+    // Settings changed in the last 2 seconds are still written
+    if (this.saveTimer !== null) void this.saveNow();
+    this.unloaded = true;
   }
 }

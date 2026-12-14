@@ -92,6 +92,12 @@ function runOnceWith(o: RunOpts, json: boolean): Promise<string> {
  * no MCP servers, no slash commands, nothing saved to disk. Still the normal subscription login (never --bare, which
  * would need an API key). If a Claude Code version rejects any of these, the caller falls back to the normal start.
  */
+/**
+ * How lean a kept-open process starts. 2: our own short system prompt, no tools, no MCP servers, no slash commands,
+ * no saved session, and --safe-mode (none of your Claude Code plugins, hooks or CLAUDE.md: less to load, nothing
+ * extra in every request). 1: the same without --safe-mode (older Claude Code). 0: plain (oldest versions).
+ */
+export type WarmLevel = 0 | 1 | 2;
 const SLIM = ["--system-prompt", q("You are an inline autocomplete engine for Markdown and LaTeX notes. Reply only with the exact JSON the user asks for. Never use tools."),
   "--tools", q(""), "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"];
 
@@ -116,12 +122,20 @@ export class WarmClaude {
   private stderr = "";
   turns = 0;
   dead = false;
+  /** At least one answer came back: the process started fine with these flags. */
+  answered = false;
+  /** Last time a request was sent (or the process started). */
+  usedAt = Date.now();
+  private idleWaiters: (() => void)[] = [];
 
-  constructor(private command: string, private model: string, readonly slim = false) {}
+  constructor(private command: string, private model: string, readonly level: WarmLevel = 2) {}
+
+  get started() { return this.child !== null; }
 
   start() {
+    this.usedAt = Date.now();
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-      ...(this.model ? ["--model", q(this.model)] : []), ...(this.slim ? SLIM : [])];
+      ...(this.model ? ["--model", q(this.model)] : []), ...(this.level >= 1 ? SLIM : []), ...(this.level >= 2 ? ["--safe-mode"] : [])];
     const child = node.cp().spawn(q(this.command), args, { shell: true, cwd: node.os().tmpdir(), windowsHide: true, env: childEnv() });
     this.child = child;
     child.stdout?.on("data", (d: Buffer) => this.onData(d.toString()));
@@ -130,6 +144,7 @@ export class WarmClaude {
       this.dead = true;
       this.pending?.reject(new Error(why));
       this.pending = null;
+      this.wakeIdle();
     };
     child.on("error", e => fail(e.message));
     child.on("close", code => fail(`claude exit ${code}: ${this.stderr.trim()}`));
@@ -155,6 +170,8 @@ export class WarmClaude {
         if (text) { this.acc = text; p.partial(text); }
       } else if (m.type === "result") {
         this.pending = null;
+        this.answered = true;
+        this.wakeIdle();
         p.usage?.(claudeUsage(m)); // this turn's own tokens (stream-json reports each turn separately)
         const final = typeof m.result === "string" && m.result ? m.result : this.acc;
         if (authProblem(final)) p.reject(new Error(NOT_SIGNED_IN));
@@ -166,14 +183,21 @@ export class WarmClaude {
 
   get busy() { return this.pending !== null; }
 
+  /** Resolves when the request on its way is done (at once when there is none). */
+  whenIdle(): Promise<void> {
+    return this.pending ? new Promise(r => this.idleWaiters.push(r)) : Promise.resolve();
+  }
+  private wakeIdle() { const w = this.idleWaiters; this.idleWaiters = []; w.forEach(f => f()); }
+
   send(text: string, partial: (t: string) => void, timeoutMs = 90000, usage?: (u: TokenUsage | null) => void): Promise<string> {
     if (!this.child) this.start();
     if (this.dead) return Promise.reject(new Error(this.stderr || "claude stopped"));
     if (this.pending) return Promise.reject(new Error("busy"));
     this.acc = "";
     this.turns++;
+    this.usedAt = Date.now();
     return new Promise((resolve, reject) => {
-      const timer = window.setTimeout(() => { this.pending = null; this.stop(); reject(new Error("timeout")); }, timeoutMs);
+      const timer = window.setTimeout(() => { this.pending = null; this.stop(); this.wakeIdle(); reject(new Error("timeout")); }, timeoutMs);
       this.pending = {
         resolve: t => { window.clearTimeout(timer); resolve(t); },
         reject: e => { window.clearTimeout(timer); reject(e); },
@@ -187,6 +211,7 @@ export class WarmClaude {
 
   stop() {
     this.dead = true;
+    this.wakeIdle();
     try { this.child?.stdin?.end(); } catch { /* gone */ }
     killTree(this.child);
     this.child = null;

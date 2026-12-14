@@ -1,7 +1,7 @@
 // Where the cursor is: quiet zones (code blocks, `code`, money) and the pipeline.
 // Run with: npm test (tests/run.ts runs every *.test.ts)
 import { eq, first, none } from "../../tests/harness";
-import { mathContext, suggest } from ".";
+import { clearPacks, enHint, mathContext, registerPack, suggest } from ".";
 
 eq("money is not a formula", suggest("价格 $5 和 $", "价格 $5 和 $", "").length, 0);
 eq("plain prose has no hint", suggest("普通文字", "普通文字", "").length, 0);
@@ -20,3 +20,17 @@ eq("quiet: money then formula later", mathContext("价格 $5，然后 $x^").zone
 eq("$5x is still a formula", mathContext("$5x").zone, "math");
 eq("$2 + 3 is still a formula", mathContext("$2 + ").zone, "math");
 eq("escaped \\$ is not math", mathContext("cost \\$5 and x").zone, "text");
+
+// One broken feature (an add-on, or a bug) never stops the others: its active(), rules and en() are each guarded
+{
+  const quiet = console.error;
+  console.error = () => {};
+  registerPack({ id: "broken-active", active: () => { throw new Error("x"); }, rules: () => ({ id: "never", from: 0, pos: 0, insert: "!", replace: false, hint: "", math: false }) });
+  registerPack({ id: "broken-rules", rules: () => { throw new Error("x"); }, en: () => { throw new Error("x"); } });
+  eq("broken add-on: built-in rules still answer", first("# 标题\n**粗体"), "**");
+  eq("broken add-on: English hints still work", enHint({ id: "nothing-knows-me", from: 0, pos: 0, insert: "", replace: false, hint: "", math: false }), null);
+  clearPacks();
+  console.error = quiet;
+  eq("unload: add-ons are forgotten", none("**粗体").includes("never"), false);
+}
+

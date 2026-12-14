@@ -49,7 +49,8 @@ export class LearningService {
   }
   remove(path: string) { this.index.remove(path); }
   rename(from: string, to: string) { this.index.rename(from, to); }
-  stop() { for (const t of this.pending.values()) window.clearTimeout(t); this.pending.clear(); }
+  /** Plugin off: no more re-reads, and a full read still running is dropped. */
+  stop() { for (const t of this.pending.values()) window.clearTimeout(t); this.pending.clear(); this.index.stop(); }
 
   /** A formula just taken with Tab, watched for a quick change of your own (see Habits.learnEdit). */
   watchEdit(view: EditorView, from: number, to: number, text: string) {

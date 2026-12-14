@@ -1,4 +1,4 @@
-import { Suggestion, ins, messyMath, plainMath } from "../../core";
+import { Suggestion, ins, messyMath, plainMath, spokenSoFar, spokenTail } from "../../core";
 
 /** Every Obsidian-native Markdown syntax (no other plugins). */
 export function markdownRules(pos: number, before: string, after: string, firstLine: boolean, nextLine: string | null, prevLine: string | null = null): Suggestion | Suggestion[] | null {
@@ -122,17 +122,25 @@ export function markdownRules(pos: number, before: string, after: string, firstL
       hint: `${rest.trim()} 也是算式，放进公式里`, preview: { tex: (formula + rest).slice(1) } };
   }
   const pm = plainMath(before);
+  const wrap = (start: number, tex: string, hint: string, label?: string): Suggestion => {
+    const dollar = before[start - 1] === "$" ? 1 : 0; // "$8开根号" read as money: the $ already typed opens it
+    // A space between the words and the formula ("所以 $3^{2}$"): a $ stuck to the text before it may not be read as math
+    const space = !dollar && start > 0 && !/[\s(（「“'"：:，,。、；;！？]/.test(before[start - 1]) ? " " : "";
+    return { id: "wrap-math", from: pos - before.length + start - dollar, pos, insert: space + "$" + tex + "$" + (tex.includes("§") ? "" : "§"), replace: true, math: false, hint, label };
+  };
+  // Math said in words ("二分之一", "根号下x加一", "x的三次方"): the same reading as inside a formula, when all of it reads
   // Long, messy plain-text math that the rules cannot read as a whole: no hint (AI may offer one), never half of it
   const messy = messyMath(before, false);
+  const said = spokenTail(before);
+  if (said && (!pm || said.start < pm.start) && !(messy && messy.start < said.start)) return wrap(said.start, said.tex, "白话变成公式");
   if (pm && !(messy && messy.start < pm.start)) {
     const what = pm.square === "2" ? "变成真正的平方" : pm.square === "3" ? "变成真正的立方" : "变成真正的公式";
     const typo = pm.fixed.map(([bad, good]) => `「${good}」不是「${bad}」`).join("，");
-    const dollar = before[pm.start - 1] === "$" ? 1 : 0; // "$8开根号" read as money: the $ already typed opens it
-    // A space between the words and the formula ("所以 $3^{2}$"): a $ stuck to the text before it may not be read as math
-    const space = !dollar && pm.start > 0 && !/[\s(（「“'"：:，,。、；;！？]/.test(before[pm.start - 1]) ? " " : "";
-    return { id: "wrap-math", from: pos - before.length + pm.start - dollar, pos, insert: space + "$" + pm.tex + "$§", replace: true, math: false,
-      hint: typo ? `${what}（是${typo}）` : what, label: pm.fixed.length ? pm.fixed.map(f => f.join("→")).join(" ") : undefined };
+    return wrap(pm.start, pm.tex, typo ? `${what}（是${typo}）` : what, pm.fixed.length ? pm.fixed.map(f => f.join("→")).join(" ") : undefined);
   }
+  // Said halfway ("x的平方加"): it is understood so far; say so instead of going quiet
+  const soFar = spokenSoFar(before);
+  if (soFar) return { id: "spoken-wait", from: pos, pos, insert: "", replace: false, math: false, hint: "接着写，写完就能变成公式", preview: { tex: soFar.tex } };
 
   // Unclosed inline markers on this line (what is inside $...$ or `...` does not count)
   const text = before.replace(/\$[^$]*\$/g, "x").replace(/`[^`]*`/g, "x");

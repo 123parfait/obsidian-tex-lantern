@@ -6,7 +6,7 @@
 // One change, so one Ctrl+Z brings it back. Watches keys on the page because the cells are editors of their own.
 import { Notice } from "obsidian";
 import { EditorView } from "@codemirror/view";
-import type { PluginContext } from "../plugin-context";
+import type { SettingsCtx, ShellCtx } from "../plugin-context";
 import { effectiveKeys, keyFromEvent } from "../settings/keys";
 import { T, withKeys } from "../i18n";
 import { setEffect, clearEffect, slotEffect, slotField } from "./state";
@@ -16,7 +16,7 @@ export const TABLE_TIP_TIMES = 2;
 /** After the tip was shown TABLE_TIP_TIMES times, it still comes when the key did nothing this many times in a row. */
 export const TABLE_STUCK_PRESSES = 3;
 
-export function watchTableDelete(plugin: PluginContext) {
+export function watchTableDelete(plugin: SettingsCtx & Pick<ShellCtx, "registerDomEvent">) {
   let offerRange: { from: number; to: number } | null = null;
   let offer: { view: EditorView; doc: string; widget: Element } | null = null;
   let misses = { widget: null as Element | null, n: 0 };

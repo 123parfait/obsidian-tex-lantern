@@ -23,6 +23,7 @@ export const WORDS_EN: Record<string, string[]> = {
   aligned: ["aligned", "align", "aligned equations", "multi line equation", "multiline equation", "derivation", "chain of equations", "step by step math"],
   equations: ["system of equations", "equation system", "simultaneous equations", "linear system"],
   matrix: ["matrix", "matrices", "bmatrix", "pmatrix", "square matrix"],
+  identity: ["identity matrix", "unit matrix"],
   determinant: ["determinant", "vmatrix"],
   piecewise: ["piecewise", "piecewise function", "cases", "case function", "conditional function"],
   fraction: ["fraction", "frac", "fractions"],

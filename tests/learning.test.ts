@@ -5,6 +5,8 @@ import { suggest } from "../src/core";
 import { Habits, emptyHabits, contextKey } from "../src/learning/habits";
 import { Learner } from "../src/learning/learner";
 import { VaultIndex } from "../src/learning/vault-index";
+import { LearningService } from "../src/services/learning-service";
+import { migrateSettings } from "../src/settings/settings";
 
 const h = new Habits(emptyHabits());
 const key = contextKey("$\\s");
@@ -48,6 +50,13 @@ eq("learned tag", L.tag("mo", 0)[0]?.insert, "tor");
   const up = idx2.update("d.md");
   idx2.stop(); on = false; release2(); await up;
   eq("learning off mid-edit: not learned", idx2.learner.tag("de", 0).length, 0);
+  // the plugin turned off during a full read: what is read after that is dropped (0.4.2: stop() missed the index)
+  let release3: () => void = () => {};
+  const gate3 = new Promise<void>(r => (release3 = r));
+  const ls = new LearningService({ list: () => ["e.md"], read: async () => { await gate3; return "#epsilon tag"; }, enabled: () => true }, () => migrateSettings(null), () => {});
+  const full = ls.index.rebuild();
+  ls.stop(); release3(); await full;
+  eq("plugin off mid-read: nothing learned", ls.learner.tag("ep", 0).length, 0);
 }
 
 {
@@ -133,4 +142,21 @@ eq("habits page: import only TeX Lantern exports", [readHabits("{}"), readHabits
   idx2.rename("c.md", "d.md");            // renamed while the full read was on it
   release2(); await scan;
   eq("renamed note: no copy under the old name", idx2.learner.has("c.md"), false);
+}
+
+// Nothing learned grows without end (user question 0.4.3): words, Esc counts, muted hints, last-used times, and counts
+// for tags / property names from notes all have a cap; the strongest / newest stay.
+{
+  const d = emptyHabits();
+  for (let i = 0; i < 400; i++) d.words["词" + i] = "table";
+  for (let i = 0; i < 700; i++) d.skips["prop-tag:t" + i] = i;
+  for (let i = 0; i < 400; i++) d.muted.push("m" + i);
+  for (let i = 0; i < 2000; i++) d.last["id" + i] = i;
+  new Habits(d).prune(2000);
+  eq("caps: words, skips, muted, last", [Object.keys(d.words).length, Object.keys(d.skips).length, d.muted.length, Object.keys(d.last).length], [300, 500, 300, 1500]);
+  eq("caps: the newest word, the most skipped, the latest muted, the most recent use stay", [!!d.words["词399"], d.skips["prop-tag:t699"], d.muted[299], d.last["id1999"]], [true, 699, "m399", 1999]);
+  const learned: Record<string, number> = { "accepted-any": 3 };
+  for (let i = 0; i < 900; i++) learned["seen:prop-tag:标签" + i] = i;
+  const s = migrateSettings({ learned });
+  eq("caps: counts for tags from notes kept to 500, the rest of learned untouched", [Object.keys(s.learned).filter(k => k.includes("prop-")).length, s.learned["accepted-any"], s.learned["seen:prop-tag:标签899"]], [500, 3, 899]);
 }

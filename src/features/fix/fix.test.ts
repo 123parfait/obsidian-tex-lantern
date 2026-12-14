@@ -29,4 +29,8 @@ eq("fine line: nothing", fixed("今天天气不错"), null);
   const all = noteProblems(note);
   eq("note check: skips properties, code and block formulas", all.map(p => p.kind), ["heading", "list"]);
   eq("note check: offsets point at the line", note.slice(all[1].from, all[1].to), "1.第一步");
+  // 0.4.3: after a fix only the rest of the note is checked; code blocks before the cursor still count
+  const same = [-1, 0, 20, note.indexOf("```"), note.indexOf("$$") + 1, all[1].from, all[1].to, note.length].every(after =>
+    JSON.stringify(noteProblems(note, after)) === JSON.stringify(all.filter(p => p.to > after)));
+  eq("note check from a position: same as the whole check, minus what is before", same, true);
 }

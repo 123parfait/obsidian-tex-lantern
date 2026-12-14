@@ -1,10 +1,10 @@
-// The local AI (Claude Code / Codex on this computer): asking it at the cursor (the AI hotkey), the cache of whole-
+// The AI (Claude Code / Codex on this computer, or a web API with the user's key): asking it at the cursor (the AI hotkey), the cache of whole-
 // formula guesses, and the model lists for the settings. Whether AI may run by itself is decided in settings.ts
 // (aiMayRunByItself: the user agreed, AI found and working).
 import { Notice } from "obsidian";
 import type { StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { Suggestion, mathContext } from "../core";
+import { Suggestion, contextAt } from "../core";
 import { AiClient, buildPrompt, parseAnswer } from "../ai/client";
 import { FormulaCache } from "../ai/formula-cache";
 import type { AiProvider, ModelChoice } from "../ai/provider";
@@ -16,33 +16,41 @@ import { platform } from "../platform";
 import { CoachSettings, aiAnswersShown, aiMay } from "../settings/settings";
 import type { AiKind } from "../ai/usage";
 import type { AiMemory } from "../learning/ai-memory";
-import { autoAiAllowed } from "./ai-gate";
+import { AutoAi, autoAiAllowed } from "./ai-gate";
 import { MAX_SELECTION, readSelectionAnswer, selectionPrompt, whereOf } from "./selection-rewrite";
 import { askPrompt, askedOn, needsContext, readAskAnswer } from "./ask";
+import { NEEDS_FIX, aiErrorText } from "./ai-errors";
 
 /** What the AI part needs from the app. */
 export interface AiHost {
   settings: CoachSettings;
   ghostField: StateField<Ghost | null> | null;
   saveSoon(): void;
-  saveData(data: unknown): Promise<void>;
+  saveNow(): Promise<void>;
   styleNote(): string;
-  /** A request found the AI signed out (shows the small ⚠ next to the status light). */
+  /** A request found the AI signed out, or its API key refused (shows the small ⚠ next to the status light). */
   reportSignedOut?(): void;
+  /** The API key for the web AI service in the settings ("" = none). */
+  apiKey?(): string;
 }
+
+/** One editor's AI requests. */
+interface AiSession { seq: number }
+/** One request: its editor, that editor's session, and its number there. */
+interface Ticket { view: EditorView; session: AiSession; seq: number }
 
 export class AiService {
   readonly client: AiClient;
   /** AI guesses of the whole formula after $ (and rewrites of messy math), cached by their text. */
   readonly formulaCache: FormulaCache;
-  /** Bumped to drop an answer still on its way (Esc, a newer request). */
-  seq = 0;
+  /** Each editor's own requests (split panes, pop-out windows): a request in one never drops or clears another's. */
+  private sessions = new WeakMap<EditorView, AiSession>();
   /** When an AI suggestion was last taken (the AI practice level checks this). */
   acceptedAt = 0;
   private builtInModels: Record<string, ModelChoice[]> = {};
 
   constructor(private host: AiHost) {
-    this.client = new AiClient(() => host.settings, () => host.saveSoon());
+    this.client = new AiClient(() => host.settings, () => host.saveSoon(), () => host.apiKey?.() ?? "");
     // Formula guesses and messy-math rewrites are always sent by TeX Lantern itself: they count toward the daily cap
     this.formulaCache = new FormulaCache((p, key) => this.client.ask(p, { timeoutMs: 15000, kind: key.startsWith("rewrite:") ? "rewrite" : "formula", auto: true }), () => host.styleNote());
   }
@@ -71,11 +79,61 @@ export class AiService {
     return false;
   }
 
-  /** Which kind of request the AI suggestion on screen came from (for acceptance per kind). */
-  shownKind: AiKind = "manual";
+  private session(view: EditorView): AiSession {
+    let s = this.sessions.get(view);
+    if (!s) { s = { seq: 0 }; this.sessions.set(view, s); }
+    return s;
+  }
+
+  /** Drop the AI answer still on its way in this editor (Esc). Other editors keep theirs. */
+  cancel(view: EditorView) { this.session(view).seq++; }
+
+  /** Start a request in this editor: shows "AI is thinking" there, and drops an older request of the same editor. */
+  private begin(view: EditorView, wait: Suggestion): Ticket {
+    const session = this.session(view);
+    const t = { view, session, seq: ++session.seq };
+    view.dispatch({ effects: setEffect.of({ items: [wait], index: 0 }) });
+    return t;
+  }
+
+  /** Still the newest request of its editor (not cancelled, not replaced) and the editor is still open. */
+  private current(t: Ticket): boolean { return !this.stopped && t.session.seq === t.seq && t.view.dom.isConnected; }
+
+  /** Its "AI is thinking" is still what the editor shows (no ghost at all counts too: nothing to overwrite). */
+  private stillWaiting(t: Ticket): boolean {
+    const g = t.view.state.field(this.host.ghostField!, false);
+    return !g || g.items[0]?.id === "ai-wait";
+  }
+
+  /** Show the answer of a request, only when it is current and the editor still shows its own "AI is thinking". */
+  private show(t: Ticket, items: Suggestion[]) {
+    if (this.current(t) && this.stillWaiting(t)) t.view.dispatch({ effects: setEffect.of({ items, index: 0 }) });
+  }
+
+  /** A request ended with nothing to show: take away its own "AI is thinking", never other gray text. */
+  private settle(t: Ticket) {
+    if (!this.current(t)) return;
+    const g = t.view.state.field(this.host.ghostField!, false);
+    if (g?.items[0]?.id === "ai-wait") t.view.dispatch({ effects: clearEffect.of(null) });
+  }
+
+  /** A request failed or timed out: clear its own wait, and say why unless it was cancelled or replaced meanwhile. */
+  private failed(t: Ticket, e: unknown, auto: boolean) {
+    this.settle(t);
+    if (!this.current(t)) return;
+    const msg = (e as Error).message;
+    if (msg === "busy") { if (!auto) new Notice(T("AI 还在回答上一个请求，稍等一下再试", "AI is still answering another request: try again in a moment"), 4000); return; }
+    if (NEEDS_FIX.includes(msg)) {
+      this.host.reportSignedOut?.();
+      // A wrong key stays wrong: no more requests by itself until it is changed in the settings
+      if (msg !== "NOT_SIGNED_IN") { this.host.settings.aiReady = false; this.host.saveSoon(); }
+    } else if (auto) return; // asked by itself: a failure is not worth a popup (the next pause tries again)
+    new Notice(aiErrorText(msg), 8000);
+  }
 
   /** Ask the local AI for one suggestion at the cursor and show it as ghost text. */
-  async suggest(view: EditorView, auto = false) {
+  /** gate: which kind of automatic request this is (a pause anywhere = "prose"; words that ask for math = "formula"). */
+  async suggest(view: EditorView, auto = false, gate: AutoAi = "prose") {
     const host = this.host, field = host.ghostField;
     if (!platform.ai || host.settings.aiBackend === "off" || !field) return;
     if (!auto && !this.manualAllowed()) return;
@@ -87,34 +145,26 @@ export class AiService {
     const asked = auto ? null : askedOn(state.doc.sliceString(here.from, pos), host.settings.askTrigger);
     if (asked) { await this.ask(view, here.from + asked.start, asked.request); return; }
     // Asked by itself (on a pause): the same gate as every automatic request, checked right before sending
-    if (auto && !autoAiAllowed(host.settings, "prose", state.doc.sliceString(0, pos), platform.ai, this.client.usage.autoToday())) return;
+    if (auto && !autoAiAllowed(host.settings, gate, state.doc.sliceString(0, pos), platform.ai, this.client.usage.autoToday(), contextAt(state.doc, pos))) return;
     const before = state.doc.sliceString(Math.max(0, pos - 1500), pos);
     const line = state.doc.lineAt(pos);
     const after = line.text.slice(pos - line.from);
-    const inMath = mathContext(state.doc.sliceString(0, pos)).mode !== "none";
-    const seq = ++this.seq;
+    const inMath = contextAt(state.doc, pos).mode !== "none";
     const base = { from: pos, pos, replace: false, math: inMath };
-    view.dispatch({ effects: setEffect.of({ items: [{ ...base, id: "ai-wait", insert: "", hint: T("✨ AI 想一下…（Esc 取消）", "✨ AI is thinking… (Esc to cancel)") }], index: 0 }) });
+    const t = this.begin(view, { ...base, id: "ai-wait", insert: "", hint: T("✨ AI 想一下…（Esc 取消）", "✨ AI is thinking… (Esc to cancel)") });
     try {
       const text = await this.client.ask(buildPrompt(before, after, inMath, host.styleNote()), { kind: auto ? "auto" : "manual", auto });
+      if (this.stopped) return; // the plugin turned off meanwhile: touch nothing
       if (host.settings.aiReady !== true) { host.settings.aiReady = true; host.saveSoon(); } // it works (whether it may run by itself is the user's choice)
       const a = parseAnswer(text, Math.min(before.length, 200));
       // Only show it if nothing moved while waiting
-      if (seq !== this.seq || view.state.doc !== state.doc || view.state.selection.main.head !== pos) return;
-      const g = view.state.field(field, false);
-      if (g && g.items[0]?.id !== "ai-wait") return; // user dismissed it
-      if (!a) { view.dispatch({ effects: clearEffect.of(null) }); if (!auto) new Notice(T("AI 没给出建议", "AI had no suggestion")); return; }
-      const items: Suggestion[] = [{ ...base, id: "ai", from: pos - a.replace, insert: a.insert, replace: a.replace > 0, hint: "✨ " + a.hint }];
+      if (!this.current(t) || view.state.doc !== state.doc || view.state.selection.main.head !== pos) return;
+      if (!a) { this.settle(t); if (!auto) new Notice(T("AI 没给出建议", "AI had no suggestion")); return; }
+      const items: Suggestion[] = [{ ...base, id: "ai", from: pos - a.replace, insert: a.insert, replace: a.replace > 0, hint: "✨ " + a.hint, aiKind: auto ? "auto" : "manual" }];
       if (host.settings.showPreview) attachPreview(view.state, items);
-      this.shownKind = auto ? "auto" : "manual";
-      view.dispatch({ effects: setEffect.of({ items, index: 0 }) });
+      this.show(t, items);
     } catch (e) {
-      if (seq !== this.seq) return;
-      view.dispatch({ effects: clearEffect.of(null) });
-      const msg = (e as Error).message;
-      if (msg === "busy") return;
-      if (msg === "NOT_SIGNED_IN") host.reportSignedOut?.();
-      new Notice(msg === "NOT_SIGNED_IN" ? T("TeX Lantern：Claude Code / Codex 还没登录，去设置里点「登录」", "TeX Lantern: Claude Code / Codex is not signed in — click Sign in in the settings") : T("TeX Lantern AI 出错：", "TeX Lantern AI error: ") + msg.slice(0, 150), 8000);
+      this.failed(t, e, auto);
     }
   }
 
@@ -124,67 +174,60 @@ export class AiService {
     return platform.ai && s.enabled && s.aiBackend !== "off" && aiMay(s, "manual", 0);
   }
 
-  /** ";;request" + Tab: AI writes the Markdown for it, shown as gray text in place of the request. */
-  async ask(view: EditorView, from: number, request: string) {
+  /**
+   * ";;request" + Tab: AI writes the Markdown for it, shown as gray text in place of the request. auto = asked by
+   * itself after a pause on a ";;" line nothing local could answer (you wrote ";;" to ask, so no Tab is needed).
+   */
+  async ask(view: EditorView, from: number, request: string, auto = false) {
     const host = this.host, field = host.ghostField;
-    if (!platform.ai || !field || !this.manualAllowed()) return;
+    if (!platform.ai || !field || !(auto ? this.askOn() : this.manualAllowed())) return;
     const state = view.state, pos = state.selection.main.head;
-    const inMath = mathContext(state.doc.sliceString(0, from)).mode !== "none";
-    const seq = ++this.seq;
+    const inMath = contextAt(state.doc, from).mode !== "none";
     const base = { from, pos, replace: true, math: inMath };
-    view.dispatch({ effects: setEffect.of({ items: [{ ...base, id: "ai-wait", insert: "", hint: T("✨ AI 在写…（Esc 取消）", "✨ AI is writing… (Esc to cancel)") }], index: 0 }) });
+    const t = this.begin(view, { ...base, id: "ai-wait", insert: "", hint: T("✨ AI 在写…（Esc 取消）", "✨ AI is writing… (Esc to cancel)") });
     try {
-      const raw = await this.client.ask(askPrompt(request, state.doc.sliceString(0, from), inMath, host.settings.aiRules, host.styleNote()), { kind: "manual", timeoutMs: 40000 });
+      // The answer shows while it is being written (gray, Tab waits until it is done)
+      let shownAt = 0;
+      const onPartial = (text: string) => {
+        const now = Date.now();
+        if (now - shownAt < 120 || !this.current(t) || view.state.doc !== state.doc || !this.stillWaiting(t)) return;
+        shownAt = now;
+        const part = readAskAnswer(text);
+        if (part) view.dispatch({ effects: setEffect.of({ items: [{ ...base, id: "ai-wait", insert: part, hint: T("✨ AI 在写…（Esc 取消）", "✨ AI is writing… (Esc to cancel)") }], index: 0 }) });
+      };
+      const raw = await this.client.ask(askPrompt(request, state.doc.sliceString(0, from), inMath, host.settings.aiRules, host.styleNote()), { kind: "manual", timeoutMs: 40000, onPartial });
       const a = readAskAnswer(raw);
-      if (seq !== this.seq || view.state.doc !== state.doc || view.state.selection.main.head !== pos) return;
-      const g = view.state.field(field, false);
-      if (g && g.items[0]?.id !== "ai-wait") return;
-      if (!a) { view.dispatch({ effects: clearEffect.of(null) }); new Notice(T("AI 没给出答案", "AI had no answer")); return; }
-      this.shownKind = "manual";
+      if (!this.current(t) || view.state.doc !== state.doc || view.state.selection.main.head !== pos) return;
+      if (!a) { this.settle(t); if (!auto) new Notice(T("AI 没给出答案", "AI had no answer")); return; }
       const keep = needsContext(request) ? undefined : { kind: "ask" as const, intent: request, tex: a, name: "" }; // about the text around it: never kept
-      const items: Suggestion[] = [{ ...base, id: "ai-ask", insert: a, hint: T("✨ AI 写好的", "✨ Written by AI"), learnAs: keep }];
+      const items: Suggestion[] = [{ ...base, id: "ai-ask", insert: a, hint: T("✨ AI 写好的", "✨ Written by AI"), learnAs: keep, aiKind: "manual" }];
       // How it will look, before Tab (the gray source text itself is cut short when there is a preview)
       if (host.settings.showPreview) attachPreview(view.state, items);
-      view.dispatch({ effects: setEffect.of({ items, index: 0 }) });
+      this.show(t, items);
     } catch (e) {
-      if (seq !== this.seq) return;
-      view.dispatch({ effects: clearEffect.of(null) });
-      const msg = (e as Error).message;
-      if (msg === "busy") return;
-      if (msg === "NOT_SIGNED_IN") host.reportSignedOut?.();
-      new Notice(T("TeX Lantern AI 出错：", "TeX Lantern AI error: ") + msg.slice(0, 150), 8000);
+      this.failed(t, e, auto);
     }
   }
 
   /** Selected text + the AI key: AI fixes only its formatting, shown as gray text for the selection (Tab applies). */
   private async rewriteSelection(view: EditorView) {
-    const host = this.host, field = host.ghostField!;
     const state = view.state, sel = state.selection.main;
     if (state.selection.ranges.length !== 1) return;
     const selected = state.doc.sliceString(sel.from, sel.to);
     if (!selected.trim()) return;
     if (selected.length > MAX_SELECTION) { new Notice(T("选得太多了：一次最多 2000 个字", "Too much selected: at most 2000 characters at a time"), 5000); return; }
-    const where = whereOf(state.doc.lineAt(sel.from).text, mathContext(state.doc.sliceString(0, sel.from)).mode !== "none");
-    const seq = ++this.seq;
+    const where = whereOf(state.doc.lineAt(sel.from).text, contextAt(state.doc, sel.from).mode !== "none");
     const base = { from: sel.from, to: sel.to, pos: sel.head, replace: true, math: where === "math" };
-    view.dispatch({ effects: setEffect.of({ items: [{ ...base, id: "ai-wait", insert: "", hint: T("✨ AI 在整理选中文字的格式…（Esc 取消）", "✨ AI is fixing the formatting of the selection… (Esc to cancel)") }], index: 0 }) });
+    const t = this.begin(view, { ...base, id: "ai-wait", insert: "", hint: T("✨ AI 在整理选中文字的格式…（Esc 取消）", "✨ AI is fixing the formatting of the selection… (Esc to cancel)") });
     try {
       const raw = await this.client.ask(selectionPrompt(selected, where), { kind: "manual", timeoutMs: 30000 });
       const a = readSelectionAnswer(raw, selected);
       const now = view.state.selection.main;
-      if (seq !== this.seq || view.state.doc !== state.doc || now.from !== sel.from || now.to !== sel.to) return;
-      const g = view.state.field(field, false);
-      if (g && g.items[0]?.id !== "ai-wait") return; // dismissed
-      if (!a) { view.dispatch({ effects: clearEffect.of(null) }); new Notice(T("格式没问题，不用改", "The formatting is fine: nothing to change")); return; }
-      this.shownKind = "manual";
-      view.dispatch({ effects: setEffect.of({ items: [{ ...base, id: "sel:ai", insert: a, hint: T("✨ AI 整理好的格式（意思不变）", "✨ Formatting fixed by AI (same meaning)") }], index: 0 }) });
+      if (!this.current(t) || view.state.doc !== state.doc || now.from !== sel.from || now.to !== sel.to) return;
+      if (!a) { this.settle(t); new Notice(T("格式没问题，不用改", "The formatting is fine: nothing to change")); return; }
+      this.show(t, [{ ...base, id: "sel:ai", insert: a, hint: T("✨ AI 整理好的格式（意思不变）", "✨ Formatting fixed by AI (same meaning)"), aiKind: "manual" }]);
     } catch (e) {
-      if (seq !== this.seq) return;
-      view.dispatch({ effects: clearEffect.of(null) });
-      const msg = (e as Error).message;
-      if (msg === "busy") return;
-      if (msg === "NOT_SIGNED_IN") host.reportSignedOut?.();
-      new Notice(T("TeX Lantern AI 出错：", "TeX Lantern AI error: ") + msg.slice(0, 150), 8000);
+      this.failed(t, e, false);
     }
   }
 
@@ -193,7 +236,7 @@ export class AiService {
    * an AI formula you took so similar words get it again without asking AI.
    */
   accepted(s: Suggestion, memory: AiMemory) {
-    const kind: AiKind | null = s.id === "ai" || s.id === "sel:ai" || s.id === "ai-ask" ? this.shownKind : s.id === "ai-formula" ? "formula" : s.id === "ai-rewrite" ? "rewrite" : null;
+    const kind: AiKind | null = s.id === "ai" || s.id === "sel:ai" || s.id === "ai-ask" ? s.aiKind ?? "manual" : s.id === "ai-formula" ? "formula" : s.id === "ai-rewrite" ? "rewrite" : null;
     this.client.usage.accepted(kind);
     const keep = s.learnAs;
     if (!keep) return;
@@ -213,9 +256,29 @@ export class AiService {
   async refreshModels(provider: AiProvider, exe: string, version: string | null) {
     try {
       const list = await provider.models(exe);
-      if (list.length) { this.host.settings.aiModels[provider.id] = { version, list }; await this.host.saveData(this.host.settings); }
+      if (list.length) { this.host.settings.aiModels[provider.id] = { version, list }; await this.host.saveNow(); }
     } catch { /* keep the old list */ }
   }
 
+  /** Stop the AI programs (another model or program was chosen). */
   stop() { this.client.stop(); }
+  private stopped = false;
+  private warmedAt = 0;
+  /**
+   * Have the AI program started before it is needed (Claude Code keeps one open; it sends nothing and costs no
+   * quota): at start-up once AI checked fine, and while you write. Only when you turned AI on and it works.
+   */
+  warmUp() {
+    const s = this.host.settings;
+    if (this.stopped || !platform.ai || !s.enabled || s.aiBackend === "off" || !s.aiConsent || s.aiReady !== true) return;
+    const now = Date.now();
+    if (now - this.warmedAt < 30_000) return;
+    this.warmedAt = now;
+    this.client.warmUp();
+  }
+  /** Stop a kept-open AI program nobody used for a long time (it starts again when you write). */
+  sweep() { this.client.sweep(); }
+
+  /** Plugin off: stop the AI programs, and drop answers still on their way. */
+  unload() { this.stopped = true; this.client.stop(); }
 }

@@ -21,6 +21,7 @@ const EN: Record<string, string> = {
   "sub": "Small text at the bottom right (like i); more than one character goes in {}",
   "close-inline": "Done? Close it with a $",
   "whole-math": "Turn the whole thing into formula writing",
+  "spoken-math": "These plain words as a formula",
 };
 
 const CMD: Record<string, string> = {

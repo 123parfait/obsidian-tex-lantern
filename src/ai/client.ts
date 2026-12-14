@@ -1,9 +1,9 @@
-// AI completion through the local Claude Code / Codex CLI (the user's subscription, no API key).
+// AI completion through the local Claude Code / Codex CLI (the user's subscription), or a web API with the user's own key.
 import { getProvider, listProviders } from "./providers";
 import { LANG } from "../i18n";
 import { AiKind, AiUsage, DayStat, UsageBook } from "./usage";
 
-export interface AiSettings { aiBackend: string; aiCommand: string; aiModel: string }
+export interface AiSettings { aiBackend: string; aiCommand: string; aiModel: string; aiBaseUrl: string }
 
 export interface AiAnswer { replace: number; insert: string; hint: string }
 
@@ -59,13 +59,19 @@ function tryParse(raw: string, maxReplace: number): AiAnswer | null {
 }
 
 /** How one request is counted: its kind (for acceptance per kind) and whether TeX Lantern sent it by itself. */
-export interface AskHow { timeoutMs?: number; kind?: AiKind; auto?: boolean }
+export interface AskHow {
+  timeoutMs?: number;
+  kind?: AiKind;
+  auto?: boolean;
+  /** The answer so far, while it is being written. */
+  onPartial?: (text: string) => void;
+}
 
 /** Sends prompts to whichever backend the settings name; knows nothing about any backend itself. */
 export class AiClient {
   /** Today's numbers and the trend (saved in the settings). */
   readonly usage: UsageBook;
-  constructor(private settings: () => AiSettings & { aiUsage: AiUsage; aiDays: DayStat[] }, onUse: () => void = () => {}) {
+  constructor(private settings: () => AiSettings & { aiUsage: AiUsage; aiDays: DayStat[] }, onUse: () => void = () => {}, private key: () => string = () => "") {
     this.usage = new UsageBook(settings, onUse);
   }
 
@@ -86,14 +92,19 @@ export class AiClient {
     const s = this.settings(), kind = h.kind ?? "manual", book = this.usage;
     const provider = this.provider();
     book.sent(kind, !!h.auto);
-    let reported = false;
+    let reported = false, warm: boolean | null = null;
+    const t0 = Date.now();
     try {
       const reply = await provider.ask({
-        command: s.aiCommand, model: s.aiModel, prompt, timeoutMs: h.timeoutMs ?? 30000,
+        command: provider.http ? s.aiBaseUrl : s.aiCommand, apiKey: provider.http ? this.key() : undefined, model: s.aiModel, prompt, timeoutMs: h.timeoutMs ?? 30000,
         onUsage: u => { if (u) { reported = true; book.answered(u, prompt, ""); } },
         onRetry: () => book.sent(kind, !!h.auto, true),
+        onPartial: h.onPartial,
+        queue: !h.auto, // what you asked for waits for a request on its way instead of being refused
+        onPath: w => { warm = w; },
       });
       if (!reported) book.answered(null, prompt, reply);
+      book.took(Date.now() - t0, warm);
       return reply;
     } catch (e) {
       if ((e as Error).message === "busy") book.notSent(kind, !!h.auto); else book.failed();
@@ -102,6 +113,16 @@ export class AiClient {
   }
 
   stop() { listProviders().forEach(p => p.stop()); }
+
+  /** Start the chosen program ahead of the first request, if it keeps one open (sends nothing, no quota). */
+  warmUp() {
+    const s = this.settings();
+    if (s.aiBackend === "off") return;
+    getProvider(s.aiBackend)?.warmUp?.(s.aiCommand, s.aiModel);
+  }
+
+  /** Stop a kept-open program nobody used for a long time. */
+  sweep() { listProviders().forEach(p => p.sweep?.()); }
 }
 
 /** Prompt for guessing the whole formula the user is about to write right after typing $ (kept short: ~1k tokens). */

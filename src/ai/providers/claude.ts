@@ -1,12 +1,10 @@
 // Claude Code CLI (the user's Claude subscription). Keeps one process open so each request skips start-up.
 import { WarmClaude, resolveCommand, runOnce } from "../cli/process";
 import { OFFICIAL, commandFor, findVersion, inspect, signedInQuick } from "../cli/setup";
+import { WarmPool } from "../cli/warm-pool";
 import { AiProvider } from "../provider";
 
-let warm: WarmClaude | null = null;
-let warmKey = "";
-/** Requests per process before starting a fresh one (keeps every request around 1k tokens). */
-const MAX_TURNS = 3;
+const pool = new WarmPool((command, model, level) => new WarmClaude(command, model, level));
 
 export const claude: AiProvider = {
   id: "claude",
@@ -28,28 +26,17 @@ export const claude: AiProvider = {
   version: configured => findVersion("claude", configured),
   command: (action, exe) => commandFor("claude", action, exe),
 
-  async ask({ command: configured, model, prompt, timeoutMs, onUsage, onRetry }) {
+  async ask({ command: configured, model, prompt, timeoutMs, onUsage, onRetry, onPartial, queue, onPath }) {
     const command = resolveCommand("claude", configured);
-    const key = command + "|" + model;
-    if (!warm || warm.dead || warmKey !== key) {
-      warm?.stop();
-      warm = new WarmClaude(command, model, true);
-      warmKey = key;
-    }
-    if (warm.busy) throw new Error("busy");
-    try {
-      const reply = await warm.send(prompt, () => { /* wait for the whole JSON */ }, timeoutMs, onUsage);
-      // Keep each request small: the open conversation would resend earlier turns every time, so after a few
-      // turns swap in a fresh process — started right away, so the next request still finds it warm.
-      if (warm.turns >= MAX_TURNS) { warm.stop(); warm = new WarmClaude(command, model, true); warm.start(); }
-      return reply;
-    } catch (e) {
-      if ((e as Error).message === "NOT_SIGNED_IN") throw e;
-      // Some Claude Code versions reject the slim flags: fall back to a plain one-shot call
-      onRetry?.();
-      return runOnce({ backend: "claude", command, model, prompt, timeoutMs, onUsage });
-    }
+    const r = await pool.ask({ command, model, prompt, timeoutMs, onUsage, onPartial, queue });
+    if (r) { onPath?.(r.warm); return r.reply; }
+    // No kept-open process here (this Claude Code refused its start flags): a plain one-shot call
+    if (pool.levelFor(command, model) < 2) onRetry?.();
+    onPath?.(false);
+    return runOnce({ backend: "claude", command, model, prompt, timeoutMs, onUsage });
   },
 
-  stop() { warm?.stop(); warm = null; },
+  warmUp(configured, model) { pool.warmUp(resolveCommand("claude", configured), model); },
+  sweep() { pool.sweep(); },
+  stop() { pool.stop(); },
 };

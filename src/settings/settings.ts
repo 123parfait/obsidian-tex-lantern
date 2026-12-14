@@ -2,7 +2,7 @@ import { AiUsage, DayStat, emptyUsage, readUsage } from "../ai/usage";
 import type { KeyMap } from "./keys";
 import type { PracticeProgress } from "../features/practice/progress";
 import type { ModelChoice } from "../ai/provider";
-import { HabitData, emptyHabits } from "../learning/habits";
+import { HabitData, emptyHabits, keepTop } from "../learning/habits";
 import type { Lang } from "../i18n";
 
 export interface CoachSettings {
@@ -35,6 +35,8 @@ export interface CoachSettings {
                                   // finding a signed-in AI never turns it on, and nothing is sent by itself without this
   aiBackend: string;              // an AI provider id (ai/providers), or "off"
   aiCommand: string;              // path to the CLI; empty = find it
+  aiBaseUrl: string;              // address of a web AI service (provider "openai": DeepSeek, Qwen, Kimi, Zhipu…)
+  aiKeys: Record<string, string>; // API keys on Obsidian older than 1.11.4 (newer ones keep them in Obsidian's secret storage)
   aiModel: string;
   aiModels: Record<string, { version: string | null; list: ModelChoice[] }>; // last model list per provider (refreshed on Check / new version)
   aiBudget: AiBudget;             // how much AI may do: see BUDGETS (default "save": only when you press the AI key)
@@ -46,7 +48,7 @@ export interface CoachSettings {
 /** Fresh default settings (new objects each time, so nothing is shared between two loads). */
 export const defaults = (): CoachSettings => ({
   version: 5, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, showPreview: true, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
-  aiBackend: "claude", aiCommand: "", aiModel: "haiku", aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, learned: {},
+  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, learned: {},
 });
 export const DEFAULTS: CoachSettings = defaults();
 
@@ -58,17 +60,25 @@ const OBSOLETE = ["latexSuiteMode", "aiEngine", "aiFormula", "aiAuto"];
  * Only the user's own choices and what was learned are stored; built-in rules are never copied into the data,
  * so an update brings new rules to everyone. Learned habits, muted hints and progress are always kept.
  */
+/** Learned counts kept for ids made from your notes (tags, property names). */
+const MAX_NOTE_COUNTS = 500;
+
 export function migrateSettings(raw: unknown): CoachSettings {
   const d = (raw && typeof raw === "object" ? { ...(raw as Record<string, unknown>) } : {}) as Record<string, unknown>;
   for (const k of OBSOLETE) delete d[k];
   const s = Object.assign(defaults(), d) as CoachSettings;
   s.learned = Object.assign({}, s.learned);
+  // Counts for tags and property names from your notes can pile up: keep the most seen ones
+  const fromNotes = Object.fromEntries(Object.entries(s.learned).filter(([k]) => k.includes("prop-")));
+  if (Object.keys(fromNotes).length > MAX_NOTE_COUNTS) { keepTop(fromNotes, MAX_NOTE_COUNTS); for (const k of Object.keys(s.learned)) if (k.includes("prop-") && !(k in fromNotes)) delete s.learned[k]; }
   s.habits = Object.assign(emptyHabits(), s.habits);
   s.practice = Object.assign({ level: 0, done: [] }, s.practice);
   s.keys = Object.assign({}, s.keys);
   s.aiRules = Array.isArray(s.aiRules) ? s.aiRules.filter(r => typeof r === "string") : [];
   if (typeof s.askTrigger !== "string" || !s.askTrigger.trim()) s.askTrigger = ";;";
   s.aiModels = Object.assign({}, s.aiModels);
+  s.aiKeys = Object.fromEntries(Object.entries(Object.assign({}, s.aiKeys)).filter(([, v]) => typeof v === "string"));
+  if (typeof s.aiBaseUrl !== "string") s.aiBaseUrl = "";
   s.aiUsage = readUsage(s.aiUsage);
   s.aiDays = Array.isArray(s.aiDays) ? s.aiDays.filter(x => x && typeof x.day === "string") : [];
   if (!(s.aiBudget in BUDGETS)) s.aiBudget = "save";

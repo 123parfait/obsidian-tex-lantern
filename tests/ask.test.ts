@@ -6,6 +6,7 @@ import { fakeApp } from "./fake-app";
 
 eq("asked: request after ;;", askedOn("能量 ;;三阶矩阵", ";;"), { start: 3, request: "三阶矩阵" });
 eq("asked: nothing yet after ;;", askedOn(";;", ";;"), null);
+eq("asked: ；； from a Chinese input method works too", askedOn("；；三阶矩阵", ";;"), { start: 0, request: "三阶矩阵" });
 eq("asked: custom trigger", askedOn("//表格", "//")?.request, "表格");
 eq("rule: 以后…", ruleIn("以后电角度用 θ"), "电角度用 θ");
 eq("rule: from now on…", ruleIn("from now on write vectors in bold"), "write vectors in bold");
@@ -51,3 +52,31 @@ eq("answer: a mermaid block stays", readAskAnswer("```mermaid\ngraph LR\n```"), 
   eq("pipeline: ;;三阶矩阵 → matrix in place of the request", [s.id, s.from], ["intent:matrix", 3]);
 }
 eq("asked: a space after ;; is the same request", askedOn(";; dq方程", ";;")?.request, "dq方程");
+
+// User test (0.4.2): after a while a ";;" line showed nothing at all. Its "Tab lets AI write it" hint was counted as a
+// tip on every keystroke and faded for good after ~24 keystrokes, and Esc could mute it. It is the box's only answer.
+{
+  const app = fakeApp();
+  (app.service as unknown as { d: { aiAskOn: () => boolean } }).d.aiAskOn = () => true;
+  const hintAt = (line: string) => { const s = app.service.candidates({ textBefore: line, lineBefore: line, lineAfter: "", nextLine: null, pos: line.length, scene: "" })[0]; return s ? app.service.shown(s).hint : null; };
+  const request = ";;帮我写傅里叶变换 和拉普拉斯变换的对照表";
+  let last: (string | null)[] = [];
+  for (let round = 0; round < 6; round++) { last = []; for (let i = 3; i <= request.length; i++) last.push(hintAt(request.slice(0, i))); }
+  eq(";; hint: still there after many requests, also after a space", last.every(h => !!h), true);
+  eq(";; hint: going back (Backspace) shows it again", hintAt(";;帮我写傅里叶"), "按 Tab 让 AI 写（停一下它也会自己写）");
+  app.settings.showHints = false;
+  eq(";; hint: shown even with tips turned off (it is not a tip)", hintAt(";;帮我写傅里叶"), "按 Tab 让 AI 写（停一下它也会自己写）");
+  eq(";; hint: never counted toward fading", app.settings.learned.ask ?? 0, 0);
+}
+
+// ";;" + a formula's name → the formula from the local list (no AI): its own line → a $$ block, in a sentence → $…$
+{
+  const app = fakeApp();
+  (app.service as unknown as { d: { aiAskOn: () => boolean } }).d.aiAskOn = () => true;
+  const top = (line: string, after = "") => app.service.candidates({ textBefore: line, lineBefore: line, lineAfter: after, nextLine: null, pos: line.length, scene: "" })[0];
+  const own = top(";;帕克变换");
+  eq(";; name: own line → $$ block from the local list", [own?.id, own?.insert.startsWith("$$\n\\begin{bmatrix} i_d"), own?.insert.endsWith("\n$$")], ["named-formula", true, true]);
+  eq(";; name: in a sentence → inline", top("所以 ;;欧姆定律")?.insert, "$V = IR$");
+  eq(";; name: hint says it costs nothing", top(";;克拉克变换")?.hint, "克拉克变换（本地公式库，不花额度）");
+  eq(";; name: not a known name → AI", top(";;帕克变换和克拉克变换的区别")?.id, "ask");
+}

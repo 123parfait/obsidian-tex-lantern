@@ -9,7 +9,7 @@ import { addRule, ruleIn } from "../services/ask";
 import { platform } from "../platform";
 import { EditorView, keymap } from "@codemirror/view";
 import { Notice } from "obsidian";
-import type { PluginContext } from "../plugin-context";
+import type { AiCtx, GhostCtx, LearningCtx } from "../plugin-context";
 import type { Suggestion } from "../core";
 import { intentOf } from "../features/intents";
 import { contextKey } from "../learning/habits";
@@ -23,7 +23,7 @@ import { Ghost, clearEffect, cycleEffect, setEffect, slotEffect, slotField, sugg
 /** Gray text about selected text (see editor/selection.ts). */
 const isSel = (s: Suggestion) => s.id.startsWith("sel:");
 
-export function makeKeymap(plugin: PluginContext, field: StateField<Ghost | null>) {
+export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits" | "watchEdit">, field: StateField<Ghost | null>) {
   const current = (view: EditorView): Suggestion | null => {
     const g = view.state.field(field, false);
     return g ? g.items[g.index] : null;
@@ -33,6 +33,7 @@ export function makeKeymap(plugin: PluginContext, field: StateField<Ghost | null
     const s = current(view);
     if (!s || !(isSel(s) ? mayTakeSelectionKey(view, s.from, s.to ?? s.pos) : mayTakeKey(view)) || view.state.selection.main.head !== s.pos) return false;
     if (suggestOpen()) return false; // let Obsidian's own popup (tags, links) keep Tab
+    if (s.id === "ai-wait") return true; // AI is still writing: Tab waits for the whole answer
     // ";;request": Tab asks AI, or keeps a rule you taught
     if (s.id === "ask" || s.id === "ask-rule") return askKey(view, s);
     if (!plugin.shown(s).insert) return false;
@@ -71,14 +72,14 @@ export function makeKeymap(plugin: PluginContext, field: StateField<Ghost | null
         hint: withKeys(T("写完这里按 Tab，跳到下一个要填的地方", "When this part is done, press Tab to jump to the next spot to fill")) }], index: 0 }) });
     }
     // "Check this note": straight on to the next problem
-    if (s.id.startsWith("check:")) { checkNext(view); void plugin.saveData(plugin.settings); return true; }
+    if (s.id.startsWith("check:")) { checkNext(view); void plugin.saveNow(); return true; }
     // Show the next step right away so Tab, Tab, Tab flows (not when boxes are waiting for Tab)
     if (!boxes.length && plugin.settings.enabled) {
       const next = plugin.compute(view.state).filter(n => n.insert && n.id !== s.id);
       const line = view.state.doc.lineAt(view.state.selection.main.head);
       if (next.length) view.dispatch({ effects: setEffect.of({ items: next, index: 0, key: contextKey(line.text.slice(0, view.state.selection.main.head - line.from)) }) });
     }
-    void plugin.saveData(plugin.settings);
+    void plugin.saveNow();
     return true;
   };
   plugin.acceptNow = accept;
@@ -90,7 +91,7 @@ export function makeKeymap(plugin: PluginContext, field: StateField<Ghost | null
     plugin.settings.aiRules = addRule(plugin.settings.aiRules, rule);
     view.dispatch({ changes: { from: s.from, to: s.pos }, effects: clearEffect.of(null), userEvent: "delete" });
     new Notice(T(`记住了：以后${rule}（设置 → AI 里能看到和删掉）`, `Remembered: ${rule} (see or remove it under Settings → AI)`), 5000);
-    void plugin.saveData(plugin.settings);
+    void plugin.saveNow();
     return true;
   };
   // Ctrl+→ takes just the next word of the gray text, like Copilot
@@ -127,13 +128,13 @@ export function makeKeymap(plugin: PluginContext, field: StateField<Ghost | null
       view.dispatch({ effects: slotEffect.of(null) });
       return true;
     }
-    plugin.aiSeq++; // drop an AI answer still on its way
+    plugin.cancelAi(view); // drop an AI answer still on its way (in this editor only)
     const s = g.items[g.index];
     if (s?.id.startsWith("check:")) { view.dispatch({ effects: clearEffect.of(null) }); checkNext(view); return true; } // skip this one
-    if (s && !s.id.startsWith("ai") && plugin.habits.skip(s.id, plugin.settings.muteAfter)) {
+    if (s && !s.id.startsWith("ai") && !s.keepHint && plugin.habits.skip(s.id, plugin.settings.muteAfter)) {
       new Notice(T(`以后不再提示：${s.label ?? s.hint.slice(0, 20)}（设置里可以恢复）`, `Won't suggest this again: ${s.label ?? s.hint.slice(0, 30)} (restore in settings)`), 6000);
     }
-    void plugin.saveData(plugin.settings);
+    void plugin.saveNow();
     view.dispatch({ effects: clearEffect.of(null) });
     return true;
   };

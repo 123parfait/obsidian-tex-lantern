@@ -15,7 +15,9 @@ export interface ModelChoice {
 }
 
 export interface AskOptions {
-  command: string;           // program path from settings ("" = find it)
+  command: string;           // program path from settings ("" = find it); for a web API (http) its address
+  /** The user's API key (web APIs only). */
+  apiKey?: string;
   model: string;
   prompt: string;
   timeoutMs: number;
@@ -23,6 +25,12 @@ export interface AskOptions {
   onUsage?: (u: TokenUsage | null) => void;
   /** Called when the provider sends the request again after a failed first try (e.g. a plain start instead of the fast one). */
   onRetry?: () => void;
+  /** The answer so far, while it is being written (providers that can stream). */
+  onPartial?: (text: string) => void;
+  /** Wait for a request already on its way instead of refusing with "busy" (requests the user asked for). */
+  queue?: boolean;
+  /** How it went: warm = an already running process answered (no start-up wait). */
+  onPath?: (warm: boolean) => void;
 }
 
 export interface AiProvider {
@@ -31,6 +39,8 @@ export interface AiProvider {
   defaultModel: string;                         // "" = the backend's own default
   modelHint: { zh: string; en: string };        // help text under the model box
   installCommand: string;                       // shown when not installed
+  /** A web API with the user's own key (nothing to install or sign in to; the address and key are in the settings). */
+  http?: boolean;
   /**
    * Models for the dropdown, best first. Asked again after Check and whenever the program's version changes.
    * exe = the program found by inspect (null = not checked yet: return the built-in list).
@@ -50,4 +60,8 @@ export interface AiProvider {
   ask(o: AskOptions): Promise<string>;
   /** Close anything kept open (warm processes). */
   stop(): void;
+  /** Start a process ahead of the first request, if this backend keeps one open (sends nothing, no quota). */
+  warmUp?(command: string, model: string): void;
+  /** Stop a kept-open process that has been idle for a long time. */
+  sweep?(): void;
 }

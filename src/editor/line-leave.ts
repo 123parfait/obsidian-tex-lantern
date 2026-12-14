@@ -3,8 +3,8 @@
 // opening a note never underlines anything. Resting the cursor on an underlined line offers the fix (line-check.ts).
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
-import type { PluginContext } from "../plugin-context";
-import { mathContext } from "../core";
+import type { SettingsCtx } from "../plugin-context";
+import { contextAt } from "../core";
 import { lineProblem } from "../features/fix";
 import { noteTyped } from "../learning/mastery";
 
@@ -32,7 +32,7 @@ export const underlineField = StateField.define<DecorationSet>({
   provide: f => EditorView.decorations.from(f),
 });
 
-export function makeLineLeave(plugin: PluginContext) {
+export function makeLineLeave(plugin: SettingsCtx) {
   return [underlineField, ViewPlugin.fromClass(class {
     /** Lines changed in this session (line starts, kept up to date) and whether the gray text wrote on them. */
     edited = new Set<number>();
@@ -60,7 +60,7 @@ export function makeLineLeave(plugin: PluginContext) {
       if (!this.edited.has(prevStart) || prevStart > u.state.doc.length) return;
       const line = u.state.doc.lineAt(prevStart);
       this.edited.delete(line.from);
-      if (!line.text.trim() || mathContext(u.state.doc.sliceString(0, line.from)).zone !== "text") return;
+      if (!line.text.trim() || contextAt(u.state.doc, line.from).zone !== "text") return;
       const s = plugin.settings;
       // Typed it yourself (the gray text didn't write this line): counts toward knowing it
       if (!this.fromGhost.has(line.from)) { noteTyped(s.learned, line.text); plugin.saveSoon(); }

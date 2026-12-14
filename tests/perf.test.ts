@@ -1,0 +1,108 @@
+// Long notes (0.4.2 architecture review): every part of the plugin that asks "am I in a formula / code block?" on a
+// keystroke used to scan the whole text before the cursor again (about 8 scans per keystroke, ~4.5 ms each at 300k
+// characters). Now one scan per document version and position is shared (core contextAt).
+import { EditorState } from "@codemirror/state";
+import { eq } from "./harness";
+import { contextAt, mathContext } from "../src/core";
+import { textAt } from "../src/services/suggestion-service";
+import { fakeApp } from "./fake-app";
+import { spokenTail } from "../src/core/spoken/tail";
+
+const para = "今天推导电机方程，$v_d = R i_d + L \\frac{di_d}{dt}$，然后看 **重点** 和 `code`。\n\n$$\nx^2 + y^2 = r^2\n$$\n\n- [ ] 待办\n";
+let big = ""; while (big.length < 300000) big += para;
+
+// The shared scan gives the same answer as a fresh one, and is reused for the same version and place
+{
+  const doc = big + "最后一行 $x^";
+  const st = EditorState.create({ doc, selection: { anchor: doc.length } });
+  const a = contextAt(st.doc, doc.length);
+  eq("shared scan: same answer as a fresh scan", a, mathContext(doc));
+  eq("shared scan: reused on the same keystroke", contextAt(st.doc, doc.length) === a, true);
+  const next = st.update({ changes: { from: doc.length, insert: "2$" } }).state;
+  eq("shared scan: a new version is scanned again", contextAt(next.doc, next.doc.length).mode, "none");
+  eq("shared scan: the suggestion pipeline gets it", textAt(st).ctx === a, true);
+}
+
+// One keystroke at the end of a 300k-character note: gray text + the other parts asking. Compared with the old way
+// (each part scanning again) on the same machine, so a slow test computer does not matter.
+{
+  const app = fakeApp();
+  const median = (f: (st: EditorState) => void, mark: string) => {
+    const times: number[] = [];
+    let doc = big + "最后一行 $x";
+    let st = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: contextCarry });
+    for (let k = 0; k < 15; k++) {
+      st = st.update({ changes: { from: doc.length, insert: mark }, selection: { anchor: doc.length + 1 } }).state;
+      doc += mark;
+      const t0 = performance.now();
+      f(st);
+      times.push(performance.now() - t0);
+    }
+    return times.sort((a, b) => a - b)[times.length >> 1];
+  };
+  // textAt scans once and candidates() without ctx scans again: 2 + 6 = the 8 scans of the old way
+  const before = median(st => { const pos = st.selection.main.head; app.service.candidates({ ...textAt(st), ctx: undefined }); for (let i = 0; i < 6; i++) mathContext(st.doc.sliceString(0, pos)); }, "+");
+  const now = median(st => { const pos = st.selection.main.head; app.service.compute(st); for (let i = 0; i < 7; i++) contextAt(st.doc, pos); }, "-");
+  console.log(`  (300k chars, one keystroke: ${before.toFixed(1)} ms the old way, ${now.toFixed(1)} ms now)`);
+  eq("300k chars: one keystroke takes well under the old way (< 40%)", now < before * 0.4, true);
+}
+
+// 0.4.3 incremental scan: line states are remembered every ~2000 characters and carried to the next version of the
+// note for the part before the edit (editor/context-carry.ts), so a keystroke scans from the last line before the
+// cursor. Checked against a fresh scan from the top on random notes with random edits.
+import { contextCarry } from "../src/editor/context-carry";
+{
+  let seed = 7;
+  const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const bits = ["$", "$$", "```", "~~~", "`", "\\", "\\$", "\n", "\n", "\n", "a b ", "价格 $5 ", "x^2", "> ```", "  ```", "$5 和 $", "\\frac{1}{2}", "文字", "\n$$\n", "```js\n"];
+  const piece = (k: number) => { let t = ""; for (let i = 0; i < k; i++) t += bits[rnd(bits.length)]; return t; };
+  let bad = 0, checks = 0;
+  for (let round = 0; round < 12; round++) {
+    let st = EditorState.create({ doc: piece(3000), extensions: contextCarry });
+    for (let i = 0; i < 6; i++) contextAt(st.doc, rnd(st.doc.length + 1)); // remember some line states
+    contextAt(st.doc, st.doc.length);
+    for (let edit = 0; edit < 25; edit++) {
+      const len = st.doc.length, from = rnd(len + 1), to = Math.min(len, from + rnd(4));
+      st = st.update({ changes: { from, to, insert: rnd(3) ? piece(1 + rnd(3)) : "" } }).state;
+      for (let q = 0; q < 4; q++) {
+        const pos = q === 0 ? Math.min(st.doc.length, from + rnd(50)) : rnd(st.doc.length + 1);
+        checks++;
+        const a = contextAt(st.doc, pos), b = mathContext(st.doc.sliceString(0, pos));
+        if (a.mode !== b.mode || a.start !== b.start || a.zone !== b.zone) bad++;
+      }
+    }
+  }
+  eq(`incremental scan: same answer as scanning from the top (${checks} random checks)`, bad, 0);
+}
+
+// A keystroke near the end of a 300k-character note, with the editor carrying line states: compared with scanning
+// from the top, on the same machine.
+{
+  const timed = (carry: boolean) => {
+    let st = EditorState.create({ doc: big, extensions: carry ? contextCarry : [] });
+    contextAt(st.doc, st.doc.length); // opening the note: one full scan
+    const times: number[] = [];
+    for (let k = 0; k < 15; k++) {
+      st = st.update({ changes: { from: st.doc.length - 10, insert: "x" } }).state;
+      const t0 = performance.now();
+      if (carry) contextAt(st.doc, st.doc.length - 9); else mathContext(st.doc.sliceString(0, st.doc.length - 9));
+      times.push(performance.now() - t0);
+    }
+    return times.sort((a, b) => a - b)[times.length >> 1];
+  };
+  const full = timed(false), inc = timed(true);
+  console.log(`  (300k chars, context per keystroke: ${full.toFixed(2)} ms from the top, ${inc.toFixed(3)} ms incremental)`);
+  eq("300k chars: incremental context well under scanning from the top (< 10%)", inc < full * 0.1, true);
+}
+
+// Math said in words: the calculus phrases are only tried when their fixed words are there, and each piece is read
+// once (it took 5–15 ms per keystroke on a long line before 0.4.3)
+{
+
+  const lines = ["三分之二乘以x的平方加根号五等于", "所以面积是二分之一，x的平方加", "今天测了转速，误差小于百分之二", "\\frac{a}{b} + \\alpha + x的平方除以"];
+  const t0 = performance.now();
+  for (let i = 0; i < 25; i++) for (const l of lines) spokenTail(l);
+  const each = (performance.now() - t0) / 100;
+  console.log(`  (math said in words, end of a long line: ${each.toFixed(2)} ms a keystroke)`);
+  eq("math said in words: a keystroke on a long line stays fast (< 3 ms)", each < 3, true);
+}

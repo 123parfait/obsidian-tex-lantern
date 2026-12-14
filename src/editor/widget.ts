@@ -2,14 +2,14 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { platform } from "../platform";
-import { MathCtx, Preview, Suggestion, mathContext } from "../core";
+import { MathCtx, Preview, Suggestion, contextAt } from "../core";
 import { T, withKeys } from "../i18n";
 
 /** Fills in what the line/formula will look like once a suggestion is accepted. */
 export function attachPreview(state: EditorState, items: Suggestion[], ctx?: MathCtx) {
   const pos = state.selection.main.head;
   const doc = state.doc;
-  ctx ??= mathContext(doc.sliceString(0, pos));
+  ctx ??= contextAt(doc, pos);
   const line = doc.lineAt(pos);
   for (const s of items) {
     if (s.preview || s.id === "learned-word" || s.id === "learned-phrase") continue;

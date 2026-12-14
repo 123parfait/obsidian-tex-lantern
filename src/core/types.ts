@@ -13,6 +13,12 @@ export interface Suggestion {
   preview?: Preview; // what it will look like once accepted
   /** An AI answer worth keeping once taken (kind, what was asked, the formula), or a kept one being reused. */
   learnAs?: { kind: "formula" | "rewrite" | "ask"; intent: string; tex: string; name: string };
+  /** An AI answer: asked with the AI key ("manual") or by TeX Lantern itself on a pause ("auto"), for acceptance per kind. */
+  aiKind?: "auto" | "manual";
+  /** Its hint is the only answer there is (the ";;" input box): never faded, never muted, shown even with hints off. */
+  keepHint?: boolean;
+  /** How sure this is what you want, 0–100 (core/confidence.ts); left out = by its kind. */
+  sure?: number;
 }
 
 export interface Preview { tex?: string; display?: boolean; md?: string }

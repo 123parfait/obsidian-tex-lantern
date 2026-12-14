@@ -23,6 +23,7 @@ export const WORDS_ZH: Record<string, string[]> = {
   aligned: ["多行公式", "对齐公式", "公式对齐", "推导", "推导过程", "连等", "等号对齐", "多行推导"],
   equations: ["方程组", "联立方程", "联立", "方程组公式", "大括号方程组"],
   matrix: ["矩阵", "方阵", "juzhen"],
+  identity: ["单位矩阵", "单位阵", "恒等矩阵"],
   determinant: ["行列式"],
   piecewise: ["分段函数", "分段", "分情况", "分类讨论"],
   fraction: ["分数", "分式", "几分之几"],

@@ -4,7 +4,7 @@
 /** [line, structure id] — id "format:<kind>" for "format the text on this line". */
 export const ASKS: [string, string][] = [
   // tables
-  ["表格", "table"], ["表", "table"], ["做个表格", "table"], ["帮我做一个表格", "table"], ["来一张表", "table"], ["插入表格", "table"], ["我要一个表格", "table"],
+  ["表格", "table"], ["做个表格", "table"], ["帮我做一个表格", "table"], ["来一张表", "table"], ["插入表格", "table"], ["我要一个表格", "table"],
   ["表格三行五列", "table"], ["三行五列的表格", "table"], ["3行5列表格", "table"], ["五列三行的表格", "table"], ["3x5表格", "table"], ["3×5 的表格", "table"],
   ["做一个五行三列表格", "table"], ["帮我做一个三行五列的表格", "table"], ["表格 4行", "table"], ["对比表", "table"], ["biaoge", "table"],
   ["table", "table"], ["a table", "table"], ["make a table", "table"], ["insert a table", "table"], ["3x5 table", "table"], ["table 3 rows 5 cols", "table"],

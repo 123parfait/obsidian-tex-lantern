@@ -1,11 +1,11 @@
-// The quiet AI check when Obsidian starts: is the chosen Claude Code / Codex still there, which version, signed in,
+// The quiet AI check when Obsidian starts: is the chosen Claude Code / Codex still there (for a web API: address and key filled in), which version, signed in,
 // is the chosen model still offered? Only version / status commands, never an AI request, so it costs no quota.
 // It never changes the user's choice or their yes, and never updates the programs. A problem is only reported
 // (the small ⚠ next to the status light shows it); fixing it is one click there. No Obsidian here (tested directly).
 import type { AiProvider, ModelChoice } from "../ai/provider";
 import type { CoachSettings } from "../settings/settings";
 
-export type AiProblemKind = "missing" | "signed-out" | "model-gone";
+export type AiProblemKind = "missing" | "signed-out" | "model-gone" | "no-key";
 export interface AiProblem { kind: AiProblemKind; provider: AiProvider; exe: string | null; model?: string }
 
 export interface HealthDeps {
@@ -13,12 +13,20 @@ export interface HealthDeps {
   /** The model list shown in the settings (after a refresh, the one read from the program). */
   modelList(p: AiProvider): ModelChoice[];
   refreshModels(p: AiProvider, exe: string, version: string | null): Promise<void>;
+  /** The API key for the web service in the settings (web APIs only). */
+  apiKey?(): string;
 }
 
 /** Check the chosen AI. Returns the problem to show, or null when all is well (or AI is not in use). */
 export async function checkAi(s: CoachSettings, deps: HealthDeps): Promise<AiProblem | null> {
   const provider = deps.provider;
   if (!provider || s.aiBackend === "off" || !s.aiConsent) return null; // AI not in use: nothing to check
+  if (provider.http) {
+    // A web API: ready when its address and key are filled in (whether the key works shows at the first request)
+    const ok = !!(await provider.version(s.aiBaseUrl)).path && !!deps.apiKey?.();
+    s.aiReady = ok;
+    return ok ? null : { kind: "no-key", provider, exe: null };
+  }
   const v = await provider.version(s.aiCommand);
   if (!v.path) { s.aiReady = false; return { kind: "missing", provider, exe: null }; }
   // A new version may offer other models: read the list again (only then, so start-up stays light)
@@ -37,6 +45,10 @@ export async function checkAi(s: CoachSettings, deps: HealthDeps): Promise<AiPro
 /** One line on what is wrong and what one click does. */
 export function problemText(p: AiProblem, T: (zh: string, en: string) => string): { reason: string; fix: string } {
   const n = p.provider.name;
+  if (p.provider.http) {
+    const fix = T("去设置 → TeX Lantern → AI 补全里填", "Fill it in under Settings → TeX Lantern → AI completion");
+    return { reason: p.kind === "no-key" ? T("还没填好 AI 服务的地址或 API key", "The AI service address or API key is missing") : T("AI 服务说 API key 不对或已过期", "The AI service says the API key is wrong or expired"), fix };
+  }
   if (p.kind === "missing") return { reason: T(`没找到 ${n}（可能被卸载了）`, `${n} was not found (maybe uninstalled)`), fix: T("点一下打开安装窗口", "Click to open the installer") };
   if (p.kind === "signed-out") return { reason: T(`${n} 退出登录了`, `${n} is signed out`), fix: T("点一下打开登录窗口", "Click to open sign-in") };
   return { reason: T(`${n} 里已经没有你选的模型 ${p.model ?? ""}`, `${n} no longer offers the model you picked (${p.model ?? ""})`), fix: T("点一下换回默认模型", "Click to switch to the default model") };

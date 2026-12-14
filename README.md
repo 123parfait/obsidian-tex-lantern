@@ -49,10 +49,10 @@ Works on desktop (Windows, macOS, Linux) and on phones and tablets. Needs Obsidi
 - Just type. When gray text shows up, **Tab** uses it, **Esc** hides it, and the “other guess” key shows another one (see [Keys](#keys)).
 - Start a line with `#`, `-`, `1.`, `>`, or a word like “table” or “todo”, and press Tab for the whole structure.
 - Inside `$…$`, type `\fr` or `x^` and press Tab. Tab also jumps out of brackets and boxes.
-- Write plain math such as `3 squared + 4 squared` or `sqrt3` without `$`, and Tab turns it into a formula.
+- Write plain math such as `3 squared + 4 squared` or `sqrt3` without `$`, and Tab turns it into a formula. Chinese math words work the same way with or without `$` (`二分之一` → ½, `根号下x加一`, `x的三次方`); scores like `70/100` after “score” stay as they are.
 - The first time, TeX Lantern asks whether you know Markdown. Choose “show me” for the practice note with levels: Basics first (headings, lists, formulas…), then Advanced. Choose “let me write” for fewer hints. Both are followed by AI setup (can be skipped). You can reopen the levels from the command palette (search “levels”).
-- Optional AI on desktop: press the AI key (see [Keys](#keys)) to have the Claude Code or Codex command line tool already signed in on your computer turn plain words into a formula. No API key. Change the key under Settings → TeX Lantern → Keys. Four AI modes (local only / save quota / balanced / smart first; save quota by default): no AI when the local answer is sure, AI answers you accepted are reused locally later, and the settings show requests, real token counts, acceptance rate and how much was solved locally.
-- Type `;;` and what you want (`;;3x3 matrix`, `;;derivative of the formula above`, `;;project plan table`), then Tab. What TeX Lantern knows locally comes right away; the rest goes to AI if you allowed it. Requests about the text above are worked out fresh each time; others you took are reused for free. Teach it with `;;from now on …`. It writes structure only: no translating or summaries.
+- Optional AI on desktop: press the AI key (see [Keys](#keys)) to have AI turn plain words into a formula: either the Claude Code or Codex command line tool already signed in on your computer (your subscription, no API key), or your own API key from an OpenAI-compatible service such as DeepSeek, Qwen, Kimi or Zhipu. Change the key under Settings → TeX Lantern → Keys. Four AI modes (local only / save quota / balanced / smart first; save quota by default). Write `;;` and what you want: when nothing local fits, AI starts writing after a short pause; in balanced mode, plain words describing math (like "derivative of x squared") that nothing local answers are sent after a longer pause. No AI when the local answer is sure, AI answers you accepted are reused locally later, and the settings show requests, real token counts, acceptance rate and how much was solved locally.
+- Type `;;` and what you want (`;;3x3 matrix`, `;;derivative of the formula above`, `;;project plan table`), then Tab. A list or table request with a topic keeps the topic as a heading over it (`make a shopping list` → `## Shopping list` and the list). What TeX Lantern knows locally comes right away, including math said in plain words (`;;x squared over 2`, `;;integral of x from 0 to 1`, `;;sum of a_i from i=1 to n`) and the same words typed inside a formula; the rest goes to AI if you allowed it. Requests about the text above are worked out fresh each time; others you took are reused for free. Teach it with `;;from now on …`. It writes structure only: no translating or summaries.
 - Select some lines or words and pause: gray text offers to turn them into a list, table, to-dos, bold, a formula… Tab applies it. With the AI key on a selection, AI fixes only its formatting (same words, same meaning).
 - Every part can be turned off in the settings. The plugin follows Obsidian’s language (English or Chinese).
 
@@ -70,10 +70,10 @@ The hints in the app always show the keys for your computer, and any key you cha
 Every key can be changed under Settings → TeX Lantern → Keys. On a phone or tablet, tap “✓ Use it” instead of Tab.
 
 ### Privacy
-- **Everything stays on your device.** The plugin itself makes no network requests and has no telemetry.
+- **Everything stays on your device.** No telemetry, no account, no server of our own. The plugin itself goes online only in one case: when you pick “OpenAI-compatible API” as your AI (see below), and then only to the address you filled in.
 - **Reading your notes:** if “Learn from my notes” is on (it is by default), the plugin lists and reads the Markdown files in your vault to remember formulas and long words you wrote, so it can complete them later. This stays in memory and in the plugin’s own data file. Turn it off in the settings and nothing is read.
 - **Clipboard:** the plugin only writes to the clipboard when you press a Copy button (exporting your habits, or copying an install command in the AI setup). It never reads the clipboard; to import habits you paste the text yourself.
-- **AI is off until you say yes.** When you allow it, the plugin starts the Claude Code or Codex command line tool on your computer and gives it only what that request needs:
+- **AI is off until you say yes.** When you allow it, the plugin starts the Claude Code or Codex command line tool on your computer (or, with an API key, sends one request to the service you chose) and gives it only what that request needs:
   - writing on by itself or with the AI key: the text before the cursor (at most 1500 characters) and the rest of the current line;
   - guessing a formula after `$`: the words before it (at most 300 characters); messy plain-text math: only that math;
   - a selection with the AI key: only the selection (at most 2000 characters);
@@ -81,6 +81,8 @@ Every key can be changed under Settings → TeX Lantern → Keys. On a phone or 
   - With “Learn from my notes” and “Suggest in my notation” (in My habits) on, a short note on your notation goes along (for example “uses `\dfrac`”), never the notes themselves.
 
   That tool then talks to its own service under your own account and its own privacy terms. Set the AI mode to local only, or turn AI off, and nothing is sent.
+- **Network use (only with “OpenAI-compatible API”):** if you choose this AI instead of Claude Code / Codex, each AI request is one HTTPS request from your computer straight to the address you filled in (for example `https://api.deepseek.com`), carrying the same text listed above. Nothing else is sent, no other address is contacted, and nothing goes through anyone else. That service bills your balance and handles the text under its own privacy policy.
+- **Your API key** is kept in Obsidian's secret storage (Obsidian 1.11.4 and newer), not in the plugin's settings file; on older Obsidian it is kept in the plugin's `data.json` in your vault. It is only sent to the address you filled in, in the request's Authorization header.
 
 ### Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -129,14 +131,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 ### 它能做什么
 - **一键变结构**：一行开头写“表格”“待办”“引用”，或者打 `#`、`-`、`1.`、`>`，按 Tab 就给出完整的模板，Tab 在空格子之间跳。
 - **公式也有提示**：`$` 里打 `\fr`、`x^`，或者直接写“阿尔法”“x 平方”，都会变成正确的写法，下面实时显示公式长什么样。
-- **像平时一样写算式**：不打 `$`，直接写 `3平方+4平方`、`根号2`、`sqrt3`，整段一起变成公式。
+- **像平时一样写算式**：不打 `$`，直接写 `3平方+4平方`、`根号2`、`二分之一`、`根号下x加一`、`x的三次方`、`百分之三十`，整段一起变成公式；在 `$` 里面写一样能认。写到一半（`x的平方加`）会提示你接着写。“得分 70/100”这种分数不会被当成公式。
 - **打错也能懂**：`sqrr3`、`pingfnag`、“3平放”这类小错会被认出来，并告诉你正确写法；太长太乱的算式交给 AI，不会只改一半。
 - **猜整条公式**：写“由勾股定理可得”再打 `$`，直接给出 `a^2+b^2=c^2`。来源是常见公式、你笔记里写过的、以前收下过的 AI 答案，以及 AI（看你选的模式）。
 - **公式里更顺手**：Tab 跳出括号，退格一次删掉一对空括号，`^10` 自动变 `^{10}`，`a/b` 变分数，括号分颜色、光标所在的那对会亮起来。每一项都能在设置里关。
 - **打错会帮你改**：写完一个公式，发现全角符号、少了括号这类问题会提示修正。
 - **越用越懂你**：像输入法一样，常用的排前面；不同文件夹记不同的习惯；你改过的写法（比如习惯 `\dfrac`、`\le`）下次直接按你的来；你笔记里写过的公式和常用的话也会拿来补全。会了的说明会慢慢隐藏。设置里的「我的习惯」能看到它都记住了什么，可以删、导出、导入。
-- **可选的 AI**（电脑上）：按 AI 键（见下面的[按键](#按键)），用你电脑上已登录的 Claude Code 或 Codex 把白话变成公式，不需要 API key。这个键可以在设置 → 按键里改。四档模式（纯本地 / 省额度 / 均衡 / 智能优先，默认省额度），本地有把握就不问 AI，收下过的 AI 答案以后直接在本地给；设置里能看到请求次数、真实 Token、接受率和本地解决率。
-- **把编辑器当输入框**：打 `;;` 再写想要的（`;;三阶矩阵`、`;;对上式求导`、`;;项目计划表`），按 Tab。本地会的马上给，不会的才问 AI（要你同意过）。跟上文有关的每次重新算，其他收下过的下次直接给、不花额度。打 `;;以后……` 能教它规则。只写格式，不翻译、不总结。
+- **可选的 AI**（电脑上）：按 AI 键（见下面的[按键](#按键)），让 AI 把白话变成公式：可以用你电脑上已登录的 Claude Code 或 Codex（走你的订阅，不需要 API key），也可以填你自己在 DeepSeek、通义千问、Kimi、智谱等兼容 OpenAI 接口的服务的 API key。这个键可以在设置 → 按键里改。四档模式（纯本地 / 省额度 / 均衡 / 智能优先，默认省额度）。写 `;;` 加上想要的东西，本地答不了时停一下 AI 就自己开始写；均衡档在你用白话描述数学（比如“x 的平方求导”）、本地又给不出时，停久一点也会自动问。本地有把握就不问 AI，收下过的 AI 答案以后直接在本地给；设置里能看到请求次数、真实 Token、接受率和本地解决率。
+- **把编辑器当输入框**：打 `;;` 再写想要的（`;;三阶矩阵`、`;;对上式求导`、`;;项目计划表`），按 Tab。要表格、清单时写了主题，主题会留下来当标题（“电机控制表格” → `## 电机控制` 加表格）。本地会的马上给，包括用白话说的数学（`;;x的平方除以2`、`;;x从0到1的积分`、`;;i从1到n求和`、`;;y对x求导`），在公式里直接写这些白话也行；不会的才问 AI（要你同意过）。跟上文有关的每次重新算，其他收下过的下次直接给、不花额度。打 `;;以后……` 能教它规则。只写格式，不翻译、不总结。
 - **选中文字也能变**：选中几行或几个字，停一下，灰字会建议变成列表、表格、待办、粗体、公式……按 Tab 就好。选中后按 AI 键，AI 只整理格式，不改字、不改意思。
 - **该安静时安静**：代码块里、`行内代码`里、写金额（`$5`）时不打扰你。
 - 中文和英文都支持，跟着 Obsidian 的界面语言自动切换。
@@ -155,10 +157,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 每个键都能在设置 → TeX Lantern → 按键里改。手机和平板上点「✓ 用它」代替 Tab。
 
 ### 隐私
-- **所有东西都留在你的电脑上。** 插件自己不联网，也不收集任何使用数据。
+- **所有东西都留在你的电脑上。** 不收集任何使用数据，不用注册账号，也没有我们自己的服务器。插件自己只在一种情况下联网：你把 AI 选成「兼容 OpenAI 的接口」（见下面），而且只连你填的那个地址。
 - **读你的笔记**：打开「从我的笔记里学」（默认打开）时，插件会列出并读取库里的 Markdown 文件，记住你写过的公式和长单词，之后用来补全。这些只放在内存和插件自己的数据文件里。在设置里关掉，就一篇也不读。
 - **剪贴板**：只有你按「复制」按钮时才会写入剪贴板（导出习惯，或在 AI 准备页复制安装命令）。插件从不读取剪贴板，导入习惯要你自己粘贴。
-- **AI 默认不用，你同意了才用。** 同意后，插件会在你电脑上启动 Claude Code 或 Codex 命令行，每次只交出这次需要的内容：
+- **AI 默认不用，你同意了才用。** 同意后，插件会在你电脑上启动 Claude Code 或 Codex 命令行（用 API key 时，是给你选的服务发一次请求），每次只交出这次需要的内容：
   - 自己帮你写，或你按 AI 键：光标前面的文字（最多 1500 个字）和这一行光标后面的部分；
   - 打 `$` 后猜公式：前面的话（最多 300 个字）；乱写的算式：只有那段算式；
   - 选中文字再按 AI 键：只有选中的那一段（最多 2000 个字）；
@@ -166,6 +168,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
   - 打开「从我的笔记里学」和「按我的写法给提示」（在“我的习惯”里）时，会附上一句你的写法习惯（比如“用 `\dfrac`”），不会附上笔记本身。
 
   之后由这个工具用你自己的账号连到它自己的服务，遵守它自己的隐私条款。把 AI 设成纯本地，或者关掉 AI，就什么都不会发出去。
+- **联网（只在选了「兼容 OpenAI 的接口」时）**：不用 Claude Code / Codex、改用这个时，每次问 AI 就是从你电脑直接发到你填的地址（比如 `https://api.deepseek.com`）的一次 HTTPS 请求，内容和上面列的一样。不发别的，不连别的地址，中间也不经过任何人。那家服务按用量扣你的余额，按它自己的隐私政策处理这些文字。
+- **你的 API key** 存在 Obsidian 的密钥存储里（Obsidian 1.11.4 及以上），不写进插件的设置文件；更老的 Obsidian 存在库里插件的 `data.json` 里。它只会放在请求的 Authorization 头里，发给你填的那个地址。
 
 ### 参与开发
 源码怎么分层见 [ARCHITECTURE.md](ARCHITECTURE.md)，约定和编译方法在 [CONTRIBUTING.md](CONTRIBUTING.md)。

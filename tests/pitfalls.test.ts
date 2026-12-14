@@ -1,7 +1,7 @@
 // Pitfalls other formula tools ran into, turned into checks (one block per kind of problem).
 // The editor-only ones (input method composing, selected lines + Tab, small editors) are guarded in src/editor/guard.ts.
 import { eq, first, none } from "./harness";
-import { mathContext, previewable, suggest } from "../src/core";
+import { mathContext, previewMarkdown, previewable, suggest } from "../src/core";
 import { emptyPairAt, tabOutSkip } from "../src/features/math/edit";
 import { fixTex } from "../src/features/fix/fix";
 import { migrateSettings } from "../src/settings/settings";
@@ -62,3 +62,7 @@ eq("no table-sep on the last row of a table", none("| 转速 | 电压 |\n| --- |
 // _ and * inside a formula are not italic markers
 eq("no italic close after a formula with _", none("动能 $E_{k}=mv^{2}$，单位是焦耳").filter(x => x.startsWith("close-")), []);
 eq("italic close still offered in text", none("这是 _重点").includes("close-italic-u"), true);
+// An empty table in the preview box: each empty cell gets a small dashed box, so the rows and columns show
+eq("preview: empty table cells are shown as boxes", previewMarkdown("| § |  |\n| --- | --- |\n|  | a |").split("\n"),
+  ['| <span class="tl-slot"></span> | <span class="tl-slot"></span> |'.replace('<span class="tl-slot"></span> |', "§ |"), "| --- | --- |", '| <span class="tl-slot"></span> | a |']);
+eq("preview: other lines stay as they are", previewMarkdown("- [ ] x\n普通 | 文字"), "- [ ] x\n普通 | 文字");

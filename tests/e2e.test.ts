@@ -55,7 +55,9 @@ function write(autoPair: boolean) {
   s.type("由勾股定理可得 $"); see("$ after 勾股定理 → whole formula", "formula-guess"); tab("guess", "formula-guess"); s.enter();
   s.type("另外 $"); see("no old formula name guessed again", "open-inline"); tab("open", "open-inline"); s.type("c = 5"); s.end(); s.enter(); s.enter();
   // Messy math: nothing at all without AI (never half of it)
-  quiet("messy math in text", "三十除以12，除以16乘以300=200"); s.enter();
+  // A short clean piece is read ("三十除以12" → 30/12); once the chain goes on it is messy: nothing at all, never half of it
+  s.type("三十除以12"); see("Chinese numbers in plain math", "wrap-math");
+  quiet("messy math in text", "，除以16乘以300=200"); s.enter();
   s.type("$"); s.tab(); s.type("π加上20"); const n = s.log.length;
   s.type("除以百分之16乘以13立方根");
   eq(`e2e${tag}: once it is long and messy, nothing more in the formula`, s.log.slice(n).filter(l => /除以/.test(l.line)).map(l => l.id), []);

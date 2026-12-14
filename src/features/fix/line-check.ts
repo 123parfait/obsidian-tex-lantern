@@ -58,8 +58,11 @@ const EN_WHAT: Record<string, string> = {
   "补上缺的 \\right": "add the missing \\right", "补上缺的 }": "add the missing }",
 };
 
-/** Every problem in a note, in order, skipping code blocks, block formulas and the properties at the top. */
-export function noteProblems(text: string): LineFix[] {
+/**
+ * Every problem in a note, in order, skipping code blocks, block formulas and the properties at the top.
+ * after: only lines ending after this position are checked (the lines before are only read for code blocks etc.).
+ */
+export function noteProblems(text: string, after = -1): LineFix[] {
   const lines = text.split("\n");
   const out: LineFix[] = [];
   let at = 0, inCode = false, inMath = false, inProps = lines[0] === "---";
@@ -68,7 +71,7 @@ export function noteProblems(text: string): LineFix[] {
     if (inProps) { if (i > 0 && l === "---") inProps = false; }
     else if (/^\s*(```|~~~)/.test(l)) inCode = !inCode;
     else if (!inCode && l.trim() === "$$") inMath = !inMath;
-    else if (!inCode && !inMath) {
+    else if (!inCode && !inMath && at + l.length > after) {
       const p = lineProblem(l, at, lines[i + 1] ?? null, lines[i - 1] ?? null);
       if (p) out.push(p);
     }

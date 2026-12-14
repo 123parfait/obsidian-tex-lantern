@@ -2,8 +2,9 @@
 import { AiProvider } from "../provider";
 import { claude } from "./claude";
 import { codex } from "./codex";
+import { openai } from "./openai";
 
-const providers: AiProvider[] = [claude, codex];
+const providers: AiProvider[] = [claude, codex, openai];
 
 export const listProviders = (): readonly AiProvider[] => providers;
 export const getProvider = (id: string): AiProvider | undefined => providers.find(p => p.id === id);

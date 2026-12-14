@@ -16,7 +16,7 @@ const OLD_VIEW = "tex-lantern-levels";
 export interface PracticeHost {
   app: App;
   settings: CoachSettings;
-  saveData(data: unknown): Promise<void>;
+  saveNow(): Promise<void>;
   openAiSetup(done?: () => void): void;
   registerEvent(ref: EventRef): void;
   /** When an AI suggestion was last taken (the AI level checks this). */
@@ -39,6 +39,14 @@ export class PracticeService implements CardHost {
     this.host.registerEvent(this.host.app.workspace.on("editor-change", (editor, info) => {
       if (this.isPracticeFile(info.file)) this.onEdit(editor.getValue());
     }));
+  }
+
+  private nextTimer: number | null = null;
+  /** Plugin off: no check or level change still waiting. */
+  stop() {
+    this.onEdit.cancel();
+    if (this.nextTimer !== null) window.clearTimeout(this.nextTimer);
+    this.nextTimer = null;
   }
 
   isPracticeFile(f: TFile | null | undefined): boolean { return !!f && welcomeNames.includes(f.name); }
@@ -80,9 +88,9 @@ export class PracticeService implements CardHost {
     if (!this.progress.done.includes(level.id)) this.progress.done.push(level.id);
     // A skill shown in a level is learned: its everyday hints fade sooner
     for (const id of level.rules) s.learned[id] = Math.max(s.learned[id] ?? 0, Math.ceil(s.fadeAfter / 2));
-    await this.host.saveData(s);
+    await this.host.saveNow();
     refreshCards();
-    window.setTimeout(() => { this.passing = false; void this.go(lv + 2); }, 1200);
+    this.nextTimer = window.setTimeout(() => { this.nextTimer = null; this.passing = false; void this.go(lv + 2); }, 1200);
   }
 
   /** Go to level n (1..N), or the graduation card (N+1): its heading is added to the note and the cursor goes there. */
@@ -91,7 +99,7 @@ export class PracticeService implements CardHost {
     this.feedback = null;
     this.passing = false;
     this.startedAt = Date.now();
-    await this.host.saveData(this.host.settings);
+    await this.host.saveNow();
     refreshCards();
     this.focus();
   }
@@ -154,7 +162,7 @@ export class PracticeService implements CardHost {
   async open(moveHere = false) {
     const app = this.host.app;
     app.workspace.detachLeavesOfType(OLD_VIEW);
-    if (this.progress.level < 1) { this.progress.level = 1; await this.host.saveData(this.host.settings); }
+    if (this.progress.level < 1) { this.progress.level = 1; await this.host.saveNow(); }
     const file = await this.noteFile(moveHere);
     // Today's headings, only the levels reached so far (an older note listed them all), what was written stays
     const text = await app.vault.read(file);
@@ -172,7 +180,7 @@ export class PracticeService implements CardHost {
   /** Start over: level 1 and a fresh note. */
   async restart() {
     this.host.settings.practice = { level: 1, done: [] };
-    await this.host.saveData(this.host.settings);
+    await this.host.saveNow();
     const file = await this.noteFile(false);
     await this.host.app.vault.modify(file, welcomeText());
     await this.open();
@@ -197,7 +205,7 @@ export class PracticeService implements CardHost {
       if (s.fadeAfter > 3 || s.fadeAfter === 0) s.fadeAfter = 3;
       for (const L of this.levels) if (L.stage === "basic") for (const id of L.rules) s.learned[id] = Math.max(s.learned[id] ?? 0, s.fadeAfter);
     }
-    await this.host.saveData(s);
+    await this.host.saveNow();
     if (c === "closed") return; // closing the window skips everything (all of it is in the settings)
     const next = () => { if (c === "learn") void this.open(); };
     if (aiNext) this.host.openAiSetup(next);

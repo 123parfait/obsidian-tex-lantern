@@ -50,7 +50,14 @@ export const registerFeature = (f: Feature) => put(builtIn, f);
 /** Add-ons from outside (other plugins): asked before the built-in rules. Not used by TeX Lantern itself. */
 export const registerPack = (f: Feature) => put(addOns, f);
 
-const on = (f: Feature) => !f.active || f.active();
+/** Add-ons from outside are forgotten when TeX Lantern turns off (they register again when it is back). */
+export const clearPacks = () => { addOns.length = 0; };
+
+/** One feature that throws (an add-on, or a bug in a built-in one) is skipped; the others keep working. */
+export function safeFeatureCall<T>(f: Feature, what: string, run: () => T, fallback: T): T {
+  try { return run(); } catch (e) { console.error(`TeX Lantern feature ${f.id} (${what})`, e); return fallback; }
+}
+const on = (f: Feature) => !f.active || safeFeatureCall(f, "active", () => f.active!(), false);
 /** Add-ons first, then built-in features. */
 export const activeFeatures = (): Feature[] => [...addOns.filter(on), ...builtIn.filter(on)];
 export const allIntents = (): Intent[] => activeFeatures().flatMap(f => f.intents ?? []);

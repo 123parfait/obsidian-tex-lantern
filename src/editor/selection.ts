@@ -2,15 +2,15 @@
 // Only here is the editor touched: which text is selected, in which zone, and showing the result.
 import { StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
-import type { PluginContext } from "../plugin-context";
-import { mathContext } from "../core";
+import type { SettingsCtx } from "../plugin-context";
+import { contextAt } from "../core";
 import { selectionSuggestions } from "../features/intents";
 import { Ghost, setEffect, suggestOpen } from "./state";
 import { mayTakeSelectionKey } from "./guard";
 
 const PAUSE = 700;
 
-export function makeSelectionWatcher(plugin: PluginContext, field: StateField<Ghost | null>) {
+export function makeSelectionWatcher(plugin: SettingsCtx, field: StateField<Ghost | null>) {
   return ViewPlugin.fromClass(class {
     timer: number | null = null;
     constructor(readonly view: EditorView) {}
@@ -24,7 +24,7 @@ export function makeSelectionWatcher(plugin: PluginContext, field: StateField<Gh
         const st = this.view.state, now = st.selection.main;
         if (now.from !== sel.from || now.to !== sel.to || st.field(field, false) || suggestOpen()) return;
         if (!mayTakeSelectionKey(this.view, now.from, now.to)) return;
-        if (mathContext(st.doc.sliceString(0, now.from)).zone !== "text") return; // not inside formulas or code
+        if (contextAt(st.doc, now.from).zone !== "text") return; // not inside formulas or code
         const line = st.doc.lineAt(now.from), endLine = st.doc.lineAt(now.to);
         const atLineStart = !st.doc.sliceString(line.from, now.from).trim();
         const wholeLine = line.number === endLine.number && atLineStart && !st.doc.sliceString(now.to, endLine.to).trim();

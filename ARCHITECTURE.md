@@ -16,7 +16,7 @@ flowchart TD
   ui["ui/ · settings/<br/>settings page, AI setup window, preview rendering"]
   features["features/&lt;name&gt;/<br/>markdown · math · fix · intents<br/>formula-guess · practice"]
   learning["learning/<br/>habit ranking, learning from notes"]
-  ai["ai/<br/>Claude Code / Codex (desktop only)"]
+  ai["ai/<br/>Claude Code / Codex / OpenAI-compatible API (desktop only)"]
   core["core/<br/>where the cursor is · hint format · suggestion flow · feature registry"]
   i18n["i18n/<br/>Chinese and English, key names"]
   platform["platform/<br/>Windows · Mac · Linux · mobile"]
@@ -46,7 +46,7 @@ An arrow means "may import". Never the other way. `scripts/check-structure.mjs`,
 
 More hard rules (also checked by the script):
 
-- Nothing imports `main.ts`, not even its types. Editor parts, windows, the settings page and commands get the plugin as `PluginContext` (`src/plugin-context.ts`), a small interface that `main.ts` implements.
+- Nothing imports `main.ts`, not even its types. Editor parts, windows, the settings page and commands get the plugin as `PluginContext` (`src/plugin-context.ts`), which `main.ts` implements. It is split by job: `SettingsCtx` (settings + save), `GhostCtx` (gray text), `AiCtx`, `LearningCtx`, `PracticeCtx`, `ShellCtx` (Obsidian calls, status light, keys, language); each part asks only for the jobs it uses (the line checks only get `SettingsCtx`, the AI settings rows `AiCtx`), and only the settings page and the commands take all of `PluginContext`. The settings page is split too: `settings/tab.ts` (general rows, keys), `ai-rows.ts`, `api-rows.ts` (web API), `model-row.ts`, all drawn from the same `Row` list (`row.ts`).
 - Files stay under 300 lines (word lists in a `data/` folder and tests may be longer). A longer file is doing two jobs: split it.
 - `services/suggestion-service.ts` and `services/learning-service.ts` must not import `obsidian`, so tests can run the full pipeline without Obsidian.
 - Only `platform/index.ts` may read `process.platform`.
@@ -68,6 +68,8 @@ More hard rules (also checked by the script):
 | `services/ask.ts` | **`;;request` + Tab**: the request after the trigger, rules you taught (`;;以后…`), what is refused (translate, summarize), which requests lean on the text above (sent with it, never kept), the AI prompt and answer; `askItems` gives local answers first. No Obsidian |
 | `services/selection-rewrite.ts` | **Selected text + the AI key**: the prompt with the five promises (same meaning, only the selection, only the selection sent, unchanged = nothing shown, one undo) and the check that refuses answers adding words. No Obsidian |
 | `services/ai-health.ts` | The quiet start-up check of the chosen AI (version and sign-in commands only, no quota). No Obsidian |
+| `services/ai-errors.ts` | Short error codes from the providers (`BAD_KEY`, `NO_CREDIT`, `TOO_FAST`…) turned into plain notices |
+| `ai/providers/openai.ts` | **The only code that goes online**: one `requestUrl` POST to `{address}/chat/completions` per AI request, only to the address in the settings, the key only in the Authorization header. Ready-made services (DeepSeek, Qwen, Kimi, Zhipu) fill in the address and model. The key lives in Obsidian's secret storage (`settings/api-key.ts`, 1.11.4+), else in data.json |
 
 `tests/fake-app.ts` builds the same pipeline from plain objects instead of Obsidian. `tests/suggestion-service.test.ts` and the writing simulation (`tests/sim.ts`) both go through it, so tests exercise the path the plugin really runs.
 
@@ -89,6 +91,10 @@ More hard rules (also checked by the script):
 ## Words for structures
 
 `features/intents/data/` holds the word lists (`words-zh.ts` and `words-en.ts` with the same keys, a test checks), the filler words and the detail words (callout colors, code languages). `parse.ts` peels filler words, reads sizes, counts, levels, languages and colors, then looks the rest up (also without spaces, plurals, small typos, while still typing). `format.ts` formats the text already on the line ("123加粗"). `tests/intent-corpus.ts` holds requests and ordinary lines; the test prints how many requests are understood and how many ordinary lines stay quiet.
+
+## Math said in plain words
+
+`core/spoken/` reads math said in words, with no AI: `二分之一`, `根号下x加一`, `x的平方除以2`, `x从0到1的积分`, `x squared plus 1`. It sits in the core so a `;;` request, the words inside a formula and the words in running text (no `$` yet) all get the same answer. `text.ts` tidies and reads Chinese numbers, `expr.ts` reads one expression, `forms.ts` the calculus phrases, `index.ts` a whole formula, `tail.ts` the math at the end of a line of text (never starting inside a word, a number, or after an operator word: never half of it). The rule that keeps it safe: all of it reads, or there is no answer (AI may give one).
 
 ## What a feature looks like
 
@@ -129,8 +135,8 @@ Features are asked in the order of `BUILT_IN` in `features/index.ts`. A future a
 
 1. `editor/ghost-field.ts` sees that you typed (it waits while an IME is still composing).
 2. `services/suggestion-service.ts` takes the text around the cursor and calls `suggest()` in `core/engine.ts`.
-3. `core/context.ts` scans once to tell whether the cursor is in text, a formula, a code block, inline code, or a money amount like `$5`.
-4. The engine asks each feature in order; the first one with a hint wins.
+3. `core/context.ts` scans once to tell whether the cursor is in text, a formula, a code block, inline code, or a money amount like `$5`. `contextAt(doc, pos)` shares that scan with every part asking on the same keystroke, and remembers the state at a line start every ~2000 characters; `editor/context-carry.ts` hands the states before an edit to the next version of the note, so a keystroke in a long note scans only from the last remembered line (`tests/perf.test.ts` checks it against a scan from the top on random notes and edits).
+4. The engine asks each feature in order. The first one with a hint gives the list; a later one only adds what it is surer of (`core/confidence.ts`: how sure each kind of suggestion is, 0–100, e.g. a formula named in the words 90, only the `$` sign 20). The list is shown surest first; how often you take a suggestion moves it up to 10 either way (`learning/mastery.ts`), and your habits order the ones that are equally sure.
 5. Right after `$`, `features/formula-guess` guesses the whole formula from the library, your notes and the AI cache.
 6. `learning/habits.ts` re-ranks by your habits; `editor/widget.ts` draws the gray text, the hint and the preview.
 7. On Tab, `editor/keys.ts` first passes `editor/guard.ts` (not composing, one cursor, no selection, a normal note editor), then inserts the text as a single undo step.

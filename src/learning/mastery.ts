@@ -2,6 +2,8 @@
 // help); taking the gray text counts a little. Known well → its explanation goes quiet. A suggestion you keep
 // seeing and almost never take → it goes quiet too ("say something only when it helps"). Pure data, no UI.
 
+import { Suggestion, baseSure } from "../core";
+
 /** Syntax kinds found in a finished line of Markdown (what you wrote, whatever helped). */
 export function kindsIn(line: string): string[] {
   const out: string[] = [];
@@ -44,6 +46,18 @@ export function quietRule(learned: Record<string, number>, id: string): boolean 
   if (/^(ai|sel:ai|check:|ask|remembered)/.test(id)) return false;
   const seen = learned[SEEN + id] ?? 0;
   return seen >= QUIET_SEEN && (learned[id] ?? 0) / seen < QUIET_RATE;
+}
+
+/**
+ * How sure a suggestion is now (0–100): its starting value (core/confidence.ts) moved by up to 10 either way by how
+ * often you take it once it has been on screen 8 times. "You took this before" answers stay where they are.
+ */
+export function sureNow(s: Suggestion, learned: Record<string, number>): number {
+  const base = baseSure(s);
+  const seen = learned[SEEN + s.id] ?? 0;
+  if (seen < 8 || s.id.startsWith("remembered")) return base;
+  const rate = Math.min(1, (learned[s.id] ?? 0) / seen);
+  return Math.max(0, Math.min(100, base + Math.round((rate - 0.5) * 20)));
 }
 
 /** Syntax kind a suggestion teaches (from its id or what it puts in), for hiding explanations you no longer need. */

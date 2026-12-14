@@ -1,7 +1,7 @@
 // "我的习惯": everything TeX Lantern has learned about how you type, with a way to delete any of it,
 // export it, bring it to another device, or start over. All of it lives only on this device.
 import { Modal, Notice, Setting } from "obsidian";
-import type { PluginContext } from "../plugin-context";
+import type { AppCtx, LearningCtx } from "../plugin-context";
 import { T } from "../i18n";
 import { HabitData, emptyHabits } from "../learning/habits";
 import { CHOICES } from "../learning/style";
@@ -30,7 +30,7 @@ export function readHabits(text: string): HabitData | null {
 }
 
 export class HabitsModal extends Modal {
-  constructor(readonly plugin: PluginContext) { super(plugin.app); }
+  constructor(readonly plugin: LearningCtx & AppCtx) { super(plugin.app); }
 
   onOpen() { this.draw(); }
 

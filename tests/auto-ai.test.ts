@@ -2,13 +2,13 @@
 // right before it is sent. These run the real editor watcher (src/editor/watcher.ts) with fake timers.
 // Regressions from user testing (v0.3.0): a pause inside a code block sent the code to AI; turning AI off while a
 // request was waiting (300 ms after "we have $") still sent it.
-import { EditorState, StateField } from "@codemirror/state";
+import { EditorState, StateField, TransactionSpec } from "@codemirror/state";
 import { eq } from "./harness";
-import { autoAiAllowed } from "../src/services/ai-gate";
+import { autoAiAllowed, wantsMath } from "../src/services/ai-gate";
 import { migrateSettings } from "../src/settings/settings";
 import { FormulaCache } from "../src/ai/formula-cache";
 import { makeWatcher } from "../src/editor/watcher";
-import type { Ghost } from "../src/editor/state";
+import { Ghost, clearEffect, setEffect } from "../src/editor/state";
 
 // Fake timers and DOM, just enough for the watcher
 let timers: { at: number; fn: () => void; id: number }[] = [];
@@ -22,6 +22,7 @@ const runTimers = () => { const t = timers; timers = []; for (const x of t) x.fn
 const aiOn = () => { const s = migrateSettings(null); s.aiConsent = true; s.aiReady = true; s.aiBackend = "claude"; s.aiBudget = "smart"; return s; };
 
 let autoToday = 0;
+let warmed = 0;
 let savedWhy: string[] = [];
 function setup() {
   const settings = aiOn();
@@ -35,6 +36,7 @@ function setup() {
     suggestions: { sureLocally: (key: string) => (/勾股定理/.test(key) ? "local" : null) },
     learning: { memory: { find: () => null } },
     aiSuggest: async () => { sent.prose++; },
+    aiWarm: () => { warmed++; },
   };
   const field = StateField.define<Ghost | null>({ create: () => null, update: v => v });
   const watcher = makeWatcher(plugin as never, field)[0] as unknown as { create(v: unknown): { update(u: unknown): void } };
@@ -132,5 +134,51 @@ function setup() {
   runTimers();
   eq("watcher: named formula → AI not asked", t.sent.formula, 0);
   eq("watcher: counted as known locally", savedWhy, ["local"]);
+}
+timers = [];
+
+// Writing keeps AI ready: the watcher asks for a warm-up on typing (the AI service decides whether and how often)
+{
+  const before = warmed;
+  setup().type("今天写", "了");
+  eq("warm-up: typing asks to have AI ready", warmed > before, true);
+}
+
+// Local words don't answer → AI asks by itself (0.4.3, user: "the word list can never be complete")
+{
+  eq("math words: plain-language math asks for AI", [wantsMath("然后对 x 的平方求导"), wantsMath("derivative of sin x squared"), wantsMath("3 阶矩阵的行列式")], [true, true, true]);
+  eq("math words: ordinary text does not", [wantsMath("今天做了实验，结果不错"), wantsMath("we met at noon"), wantsMath("方程")], [false, false, false]);
+}
+{
+  const ghostField = StateField.define<Ghost | null>({ create: () => null, update: (v, tr) => { for (const e of tr.effects) { if (e.is(setEffect)) v = e.value; if (e.is(clearEffect)) v = null; } return v; } });
+  const run = (budget: "save" | "balanced" | "smart", doc: string, text: string, ghostId: string | null) => {
+    const settings = aiOn(); settings.aiBudget = budget;
+    const calls: string[] = [];
+    const plugin = {
+      settings, trackEdit() {}, aiWarm() {}, compute: () => [],
+      formulaCache: new FormulaCache(async () => '{"tex": "", "name": ""}'),
+      ai: { usage: { autoToday: () => 0, saved: () => {} } },
+      suggestions: { sureLocally: () => null }, learning: { memory: { find: () => null } },
+      aiSuggest: async (_v: unknown, _auto: boolean, gate: string) => { calls.push("suggest:" + gate); },
+      aiAsk: async (_v: unknown, _from: number, request: string, auto: boolean) => { calls.push(`ask:${request}:${auto}`); },
+    };
+    const watcher = makeWatcher(plugin as never, ghostField)[0] as unknown as { create(v: unknown): { update(u: unknown): void } };
+    const start = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: ghostField });
+    const tr = start.update({ changes: { from: doc.length, insert: text }, selection: { anchor: doc.length + text.length }, userEvent: "input.type" });
+    const view = { state: tr.state, composing: false, dispatch(spec: TransactionSpec) { view.state = view.state.update(spec).state; } };
+    const w = watcher.create(view);
+    w.update({ docChanged: true, selectionSet: true, changes: tr.changes, transactions: [tr], state: tr.state });
+    const head = tr.state.selection.main.head;
+    if (ghostId) view.dispatch({ effects: setEffect.of({ items: [{ id: ghostId, from: 0, pos: head, insert: "", replace: true, hint: "", math: false }], index: 0 }) });
+    runTimers();
+    return calls;
+  };
+  eq(";; pause: nothing local → AI asked by itself (also in save mode: you typed ;; to ask)", run("save", ";;傅里叶变换和拉普拉斯变换对照", "表", "ask"), ["ask:傅里叶变换和拉普拉斯变换对照表:true"]);
+  eq(";; pause: a local answer is showing → AI not asked", run("smart", ";;三阶矩", "阵", "intent:matrix"), []);
+  eq(";; pause: dismissed (no gray text) → AI not asked", run("smart", ";;三阶矩", "阵", null), []);
+  eq("balanced: plain words asking for math → AI after a longer pause", run("balanced", "接下来对 x 的平方", "求导", null), ["suggest:formula"]);
+  eq("balanced: ordinary prose → no request", run("balanced", "今天做了实", "验", null), []);
+  eq("save: plain words asking for math → still only by the AI key", run("save", "接下来对 x 的平方", "求导", null), []);
+  eq("smart: any pause may ask (unchanged)", run("smart", "今天做了实", "验", null), ["suggest:prose"]);
 }
 timers = [];

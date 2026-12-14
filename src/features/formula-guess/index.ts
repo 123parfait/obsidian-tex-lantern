@@ -3,6 +3,6 @@
 import type { Feature } from "../../core";
 export { formulaGuesses, guessContext, LEADS_TO_FORMULA, messySpan, rewriteSuggestion } from "./guess";
 export type { FormulaSources, MessySpan } from "./guess";
-export { FORMULAS, formulasNamedIn } from "./library";
+export { FORMULAS, formulaByName, formulasNamedIn } from "./library";
 
 export const formulaGuess: Feature = { id: "formula-guess", name: "Guess the whole formula", zones: [] };

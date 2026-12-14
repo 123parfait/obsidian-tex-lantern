@@ -30,6 +30,11 @@ const MAX_KEYS = 600;
 const MAX_SCENES = 60;
 const MAX_SEQ = 400;
 const MAX_EDITS = 200;
+/** Caps for what can only grow (your own words, Esc counts, muted hints, last-used times): oldest / weakest go first. */
+const MAX_WORDS = 300;
+const MAX_SKIPS = 500;
+const MAX_MUTED = 300;
+const MAX_LAST = 1500;
 const DAY = 86_400_000;
 /** A habit not used for this long counts half as much (and keeps halving). */
 const HALF_LIFE = 45 * DAY;
@@ -47,6 +52,14 @@ export function contextKey(lineBefore: string): string {
 function cap<T>(table: Record<string, T>, max: number) {
   const keys = Object.keys(table);
   for (let i = 0; i < keys.length - max; i++) delete table[keys[i]];
+}
+
+/** Keep the max entries with the biggest numbers (counts, or times: the most recent). */
+export function keepTop(table: Record<string, number>, max: number) {
+  const keys = Object.keys(table);
+  if (keys.length <= max) return;
+  keys.sort((a, b) => table[a] - table[b]);
+  for (const k of keys.slice(0, keys.length - max)) delete table[k];
 }
 
 /** Is "after" a small personal change of "before" (not a different formula altogether)? */
@@ -161,5 +174,10 @@ export class Habits {
       delete this.d.seq[id];
     }
     for (const t of [this.d.picks, this.d.scenes, this.d.seq]) for (const [k, m] of Object.entries(t)) if (!Object.keys(m).length) delete t[k];
+    // Nothing grows without end: tags and property names from your notes make new ids, so keep the strongest
+    cap(this.d.words, MAX_WORDS); // oldest words first
+    keepTop(this.d.skips, MAX_SKIPS);
+    keepTop(this.d.last, MAX_LAST); // least recently used first
+    if (this.d.muted.length > MAX_MUTED) this.d.muted.splice(0, this.d.muted.length - MAX_MUTED);
   }
 }

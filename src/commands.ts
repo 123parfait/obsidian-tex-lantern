@@ -48,7 +48,7 @@ export function registerCommands(plugin: PluginContext) {
     name: T("开关输入提示", "Toggle suggestions"),
     callback: async () => {
       plugin.settings.enabled = !plugin.settings.enabled;
-      await plugin.saveData(plugin.settings);
+      await plugin.saveNow();
       new Notice("TeX Lantern: " + (plugin.settings.enabled ? T("已开启", "on") : T("已关闭", "off")));
       plugin.paintLight();
     },
@@ -58,7 +58,7 @@ export function registerCommands(plugin: PluginContext) {
     name: T("开关说明文字", "Toggle explanations"),
     callback: async () => {
       plugin.settings.showHints = !plugin.settings.showHints;
-      await plugin.saveData(plugin.settings);
+      await plugin.saveNow();
       new Notice(T("说明文字：", "Explanations: ") + (plugin.settings.showHints ? T("显示", "shown") : T("隐藏", "hidden")));
     },
   });
