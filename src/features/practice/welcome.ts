@@ -8,4 +8,4 @@ export const welcomeName = () => (LANG === "en" ? "TeX Lantern practice ground.m
 /** Both names, so a note made in the other language is found too (and not created twice). */
 export const welcomeNames = ["TeX Lantern 练习场.md", "TeX Lantern practice ground.md"];
 
-export const welcomeText = () => practiceNote(LANG !== "en", levelsFor(platform.ai));
+export const welcomeText = () => practiceNote(LANG !== "en", levelsFor(platform.cli));

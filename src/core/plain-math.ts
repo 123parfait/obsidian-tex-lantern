@@ -35,9 +35,18 @@ function fixCmdTypos(text: string): { text: string; fixed: [string, string][] } 
   return { text: out, fixed };
 }
 
+/**
+ * Full-width digits, letters and math signs read as their plain twins (３平方＋４平方 = 3平方+4平方), × as * and ÷ as /
+ * (user review, 0.5.0: "3平方＋4平方" was wrapped only from 4平方). One character for one: positions stay the same.
+ * Full-width commas and full stops stay: they end a phrase in Chinese.
+ */
+export function halfWidth(text: string): string {
+  return text.replace(/[０-９Ａ-Ｚａ-ｚ＋－＊／＝＾（）＜＞．×÷]/g, c => c === "×" ? "*" : c === "÷" ? "/" : String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+}
+
 /** Typos fixed before reading plain-text math; the text keeps its length, so positions stay the same. */
 export function fixTypos(text: string): { text: string; fixed: [string, string][] } {
-  const zh = fixZhTypos(text), en = fixCmdTypos(zh.text);
+  const zh = fixZhTypos(halfWidth(text)), en = fixCmdTypos(zh.text);
   return { text: en.text, fixed: [...zh.fixed, ...en.fixed] };
 }
 

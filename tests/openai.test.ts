@@ -33,8 +33,9 @@ eq("403 = wrong key", httpError(403, "").message, "BAD_KEY");
 eq("402 = no credit", httpError(402, "").message, "NO_CREDIT");
 eq("429 with balance text = no credit", httpError(429, '{"error":{"message":"Insufficient Balance"}}').message, "NO_CREDIT");
 eq("429 = too fast", httpError(429, '{"error":{"message":"rate limit"}}').message, "TOO_FAST");
-eq("other errors keep the service's message", httpError(500, '{"error":{"message":"server busy"}}').message, "HTTP 500: server busy");
-eq("error text without JSON", httpError(502, "Bad gateway").message, "HTTP 502: Bad gateway");
+eq("a request the service does not take keeps the service's message", httpError(400, '{"error":{"message":"unknown field"}}').message, "HTTP 400: unknown field");
+eq("error text without JSON", httpError(418, "I am a teapot").message, "HTTP 418: I am a teapot");
+eq("the service's own trouble = busy", [httpError(500, '{"error":{"message":"server busy"}}').message, httpError(502, "Bad gateway").message, httpError(503, "").message], ["SERVER_BUSY", "SERVER_BUSY", "SERVER_BUSY"]);
 setLang("zh");
 eq("notice for a wrong key says where to fix it", aiErrorText("BAD_KEY").includes("设置"), true);
 setLang("en");
@@ -48,7 +49,7 @@ g.window = { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), clear
 await (async () => {
   const sent: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
   setPost(async (url, headers, body) => {
-    sent.push({ url, headers, body: JSON.parse(body) as Record<string, unknown> });
+    sent.push({ url, headers, body: JSON.parse(body ?? "{}") as Record<string, unknown> });
     return { status: 200, text: JSON.stringify({ choices: [{ message: { content: '{"tex":"x^2"}' } }], usage: { prompt_tokens: 30, completion_tokens: 4 } }) };
   });
   const usage: unknown[] = [];
@@ -78,7 +79,7 @@ await (async () => {
   const s = migrateSettings(null);
   s.aiBackend = "openai"; s.aiBaseUrl = "https://api.moonshot.cn/v1"; s.aiModel = "kimi-k3"; s.aiCommand = "/usr/bin/claude";
   const seen: string[] = [];
-  setPost(async (url, headers, body) => { seen.push(url, headers.Authorization, (JSON.parse(body) as { model: string }).model); return { status: 200, text: '{"choices":[{"message":{"content":"ok"}}]}' }; });
+  setPost(async (url, headers, body) => { seen.push(url, headers.Authorization, (JSON.parse(body ?? "{}") as { model: string }).model); return { status: 200, text: '{"choices":[{"message":{"content":"ok"}}]}' }; });
   const client = new AiClient(() => s, () => {}, () => "sk-kimi");
   eq("client: answer", await client.ask("hi", { kind: "manual" }), "ok");
   eq("client: settings address (not the program path), key, model", seen, ["https://api.moonshot.cn/v1/chat/completions", "Bearer sk-kimi", "kimi-k3"]);

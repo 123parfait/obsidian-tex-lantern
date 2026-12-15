@@ -52,5 +52,7 @@ export class Menu { constructor(..._a: unknown[]) {} }
 /** The note an editor shows: tests set it with editorInfoField.init(() => ({ file })). */
 export const editorInfoField = StateField.define<{ file: { name: string } | null } | null>({ create: () => null, update: v => v });
 export class MarkdownView {}
+/** Live Preview or source mode (the stand-in editor is always in Live Preview). */
+export const editorLivePreviewField = StateField.define<boolean>({ create: () => true, update: v => v });
 /** Web requests: tests replace the provider's transport (setPost in ai/providers/openai.ts); a real request is an error. */
 export const requestUrl = () => { throw new Error("no network in tests"); };

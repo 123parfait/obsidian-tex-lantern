@@ -1,91 +1,125 @@
-// Any service that speaks the OpenAI chat API with the user's own API key: DeepSeek, Qwen (通义千问), Kimi, Zhipu (智谱)…
+// Any service that speaks the OpenAI chat API with the user's own API key: DeepSeek, Qwen (通义千问), Kimi, Zhipu (智谱),
+// OpenAI, Gemini, OpenRouter, or an address the user typed; and Claude, through its own API (anthropic-wire.ts).
 // The only place TeX Lantern itself goes online: one HTTPS request per AI request, only to the address the user filled
 // in, with the same short text the Claude Code / Codex requests carry. Nothing is kept open, nothing else is sent.
+// Works on phones and tablets too (no program to start). How each service wants its requests: openai-services.ts;
+// reading answers and errors: openai-read.ts.
 import { requestUrl } from "obsidian";
 import type { AiProvider, AskOptions, ModelChoice } from "../provider";
-import type { TokenUsage } from "../usage";
 import { LANG } from "../../i18n";
+import { PLAIN, apiBase, bodyFor, chatModels, presetOf, streams } from "./openai-services";
+import { httpError, readModels, readReply, refusedForm } from "./openai-read";
+import { anthropicBody, anthropicHeaders, anthropicReply } from "./anthropic-wire";
 
-/** Ready-made services: picking one fills in the address and a fast, cheap model. */
-export interface ApiPreset { id: string; name: { zh: string; en: string }; base: string; models: string[] }
-export const API_PRESETS: ApiPreset[] = [
-  { id: "deepseek", name: { zh: "DeepSeek", en: "DeepSeek" }, base: "https://api.deepseek.com", models: ["deepseek-flash", "deepseek-v4-pro"] },
-  { id: "qwen", name: { zh: "通义千问（阿里云百炼）", en: "Qwen (Alibaba Cloud)" }, base: "https://dashscope.aliyuncs.com/compatible-mode/v1", models: ["qwen-plus", "qwen-flash", "qwen-max"] },
-  { id: "kimi", name: { zh: "Kimi（月之暗面）", en: "Kimi (Moonshot)" }, base: "https://api.moonshot.cn/v1", models: ["kimi-k3.1-pro-highspeed", "kimi-k3.1-pro", "kimi-k3"] },
-  { id: "zhipu", name: { zh: "智谱 GLM", en: "Zhipu GLM" }, base: "https://open.bigmodel.cn/api/paas/v4", models: ["glm-5.3-flash", "glm-5.4"] },
-];
+export { API_PRESETS, apiBase, presetOf, presetsFor } from "./openai-services";
+export type { ApiPreset } from "./openai-services";
+export { httpError, openAiUsage } from "./openai-read";
 
-/** The address as typed, if it is a web address (https, or http for a model running on this computer). */
-export function apiBase(typed: string): string | null {
-  const t = typed.trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
-  if (!/^https:\/\/[^\s/]+\.[^\s/]+/.test(t) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(t)) return null;
-  return t;
-}
-
-/** Which ready-made service an address belongs to (null = one the user filled in). */
-export const presetOf = (base: string): ApiPreset | null => API_PRESETS.find(p => apiBase(base) === p.base) ?? null;
-
-/** Tokens as the service reports them (cached input under either name services use). */
-export function openAiUsage(u: unknown): TokenUsage | null {
-  if (!u || typeof u !== "object") return null;
-  const o = u as Record<string, unknown>;
-  const n = (v: unknown) => (typeof v === "number" ? v : 0);
-  if (typeof o.prompt_tokens !== "number" && typeof o.completion_tokens !== "number") return null;
-  const cached = n(o.prompt_cache_hit_tokens) || n((o.prompt_tokens_details as Record<string, unknown> | undefined)?.cached_tokens);
-  return { input: n(o.prompt_tokens) - cached, output: n(o.completion_tokens), cache: cached };
-}
-
-/** One POST: status and body text. Replaced in tests. */
-export type Post = (url: string, headers: Record<string, string>, body: string) => Promise<{ status: number; text: string }>;
+/** One request: status and body text. body null = a GET. Replaced in tests. */
+export type Post = (url: string, headers: Record<string, string>, body: string | null) => Promise<{ status: number; text: string }>;
 let post: Post = async (url, headers, body) => {
-  const r = await requestUrl({ url, method: "POST", contentType: "application/json", headers, body, throw: false });
+  const r = await requestUrl(body === null ? { url, method: "GET", headers, throw: false } : { url, method: "POST", contentType: "application/json", headers, body, throw: false });
   return { status: r.status, text: r.text };
 };
 export const setPost = (p: Post) => { post = p; };
 
-const SYSTEM = "You help write notes in Obsidian (Markdown + LaTeX). Follow the instructions in the message exactly and reply with only what they ask for.";
+/** Could not be reached at all (no network, a wrong host name): told apart from an answer that says no. */
+const send: Post = (url, headers, body) => post(url, headers, body).catch(() => { throw new Error("NO_NETWORK"); });
 
-/** Why a request failed, as an error the rest of TeX Lantern understands. */
-export function httpError(status: number, text: string): Error {
-  if (status === 401 || status === 403) return new Error("BAD_KEY");
-  if (status === 402 || /insufficient|balance|quota|欠费|余额/i.test(text) && status === 429) return new Error("NO_CREDIT");
-  if (status === 429) return new Error("TOO_FAST");
-  if (status === 404) return new Error("NOT_FOUND");
-  let msg = "";
-  try {
-    const j = JSON.parse(text) as { error?: { message?: unknown } | string; message?: unknown };
-    const m = typeof j.error === "object" ? j.error?.message : j.error ?? j.message;
-    msg = typeof m === "string" ? m : "";
-  } catch { msg = text; }
-  return new Error(`HTTP ${status}${msg ? ": " + msg.slice(0, 120) : ""}`);
-}
+/** How long to wait before the one second try when a service says "too fast" or "busy" (ms). Shorter in tests. */
+export const pause = { ms: 1500 };
 
-async function ask({ command, model, prompt, timeoutMs, onUsage, apiKey }: AskOptions): Promise<string> {
-  const base = apiBase(command);
+// Learned from the answers of this session, so the same detour is not taken twice: addresses that wanted "/v1"
+// added, and address + model pairs that only took the plain form.
+const roots = new Map<string, string>(), plainOnly = new Set<string>();
+export const forgetLearned = () => { roots.clear(); plainOnly.clear(); };
+
+const bare = (base: string) => /^https?:\/\/[^/]+$/.test(base);
+/** How the key is sent: Anthropic's own API wants it in a header of its own. */
+const keyHeaders = (own: boolean, key: string): Record<string, string> => (own ? anthropicHeaders(key) : key ? { Authorization: "Bearer " + key } : {});
+/** A model on this computer or in your own network (only those may use http): it may need no key at all. */
+export const nearby = (base: string) => base.startsWith("http://");
+
+async function ask(o: AskOptions): Promise<string> {
+  const base = apiBase(o.command);
   if (!base) throw new Error("NO_ADDRESS");
-  if (!apiKey) throw new Error("BAD_KEY");
-  const body = JSON.stringify({ model: model || (presetOf(base)?.models[0] ?? ""), temperature: 0.2, max_tokens: 800, stream: false,
-    messages: [{ role: "system", content: SYSTEM }, { role: "user", content: prompt }] });
-  let timer = 0;
-  const late = new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error("timeout")), timeoutMs); });
+  if (!o.apiKey && !nearby(base)) throw new Error("BAD_KEY");
+  const preset = presetOf(base), how = preset?.how ?? PLAIN, own = how.wire === "anthropic", headers = keyHeaders(own, o.apiKey ?? "");
+  const a = { model: o.model || (preset?.models[0] ?? ""), prompt: o.prompt, effort: o.effort, maxTokens: o.maxTokens };
+  const memo = base + "|" + a.model + "|" + (o.effort ?? "low"), until = o.deadline ?? Date.now() + o.timeoutMs;
+  let root = roots.get(base) ?? base, plain = plainOnly.has(memo), waited = false, timer = 0;
+  // You cancelled: the wait ends now (a request already sent cannot be called back; its answer is dropped)
+  const late = new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error("timeout")), o.timeoutMs); o.onStop?.(() => no(new Error("cancelled"))); });
+  late.catch(() => { /* raced below */ });
   try {
-    const r = await Promise.race([post(base + "/chat/completions", { Authorization: "Bearer " + apiKey }, body), late]);
-    if (r.status >= 400) throw httpError(r.status, r.text);
-    const j = JSON.parse(r.text) as { choices?: { message?: { content?: unknown } }[]; usage?: unknown };
-    onUsage?.(openAiUsage(j.usage));
-    const content = j.choices?.[0]?.message?.content;
-    if (typeof content !== "string") throw new Error("empty answer");
-    return content;
+    for (let tries = 0; ; tries++) {
+      const stream = streams(how, a, plain);
+      const sending = own ? send(root + "/messages", headers, JSON.stringify(anthropicBody(a, plain)))
+        : send(root + "/chat/completions", headers, JSON.stringify(bodyFor(how, a, plain)));
+      sending.catch(() => { /* raced below; it may still fail after the wait is over */ });
+      let r: { status: number; text: string };
+      try { r = await Promise.race([sending, late]); } catch (e) {
+        // A stream that could not be read at all (some networks and devices cut them): once more as a plain answer
+        if ((e as Error).message !== "NO_NETWORK" || !stream) throw e;
+        plain = true; o.onRetry?.();
+        continue;
+      }
+      try {
+        if (r.status >= 400) throw httpError(r.status, r.text);
+        const reply = own ? anthropicReply(r.text) : readReply(r.text);
+        if (root !== base) roots.set(base, root);
+        if (plain) plainOnly.add(memo);
+        o.onUsage?.(reply.usage);
+        if (o.check && reply.model) o.onModel?.(reply.model);
+        if (reply.cut) o.onCut?.();
+        return reply.text;
+      } catch (e) {
+        const code = (e as Error).message;
+        // One detour per kind, each a request of its own: the address without "/v1", a form the service refuses
+        // (or thoughts that used up the whole length limit, or a stream that came back unreadable), a service
+        // that says "too fast" or "busy"
+        if (tries < 3 && r.status === 404 && root === base && bare(base)) root = base + "/v1";
+        else if (tries < 3 && !plain && (refusedForm(code) || code === "CUT_EMPTY" || (stream && (code === "BAD_ADDRESS" || code === "EMPTY")))) plain = true;
+        else if (!waited && (code === "TOO_FAST" || code === "SERVER_BUSY") && until - Date.now() > pause.ms + 4000) {
+          waited = true;
+          await Promise.race([new Promise(ok => window.setTimeout(ok, pause.ms)), late]);
+        } else throw code === "CUT_EMPTY" ? new Error("EMPTY") : e;
+        o.onRetry?.();
+      }
+    }
   } finally { window.clearTimeout(timer); }
 }
 
-/** The models offered for an address (a ready-made service's own list; none for one the user filled in). */
-export const modelsFor = (base: string | null): ModelChoice[] =>
-  (presetOf(base ?? "")?.models ?? []).map((id, i) => ({ id, label: { zh: id + (i === 0 ? "（推荐：快、便宜）" : ""), en: id + (i === 0 ? " (recommended: fast, cheap)" : "") } }));
+/**
+ * The models this key may use, as the service itself lists them (GET {address}/models: no AI request, costs
+ * nothing). Throws the same codes as a request; a service without such a list throws NOT_FOUND or BAD_ADDRESS.
+ */
+export async function listModels(command: string, apiKey: string): Promise<string[]> {
+  const base = apiBase(command);
+  if (!base) throw new Error("NO_ADDRESS");
+  if (!apiKey && !nearby(base)) throw new Error("BAD_KEY");
+  const own = presetOf(base)?.how.wire === "anthropic";
+  const get = (root: string) => send(root + "/models" + (own ? "?limit=100" : ""), keyHeaders(own, apiKey), null);
+  let r = await get(roots.get(base) ?? base);
+  if (r.status === 404 && bare(base) && !roots.has(base)) r = await get(base + "/v1");
+  if (r.status >= 400) throw httpError(r.status, r.text);
+  const ids = readModels(r.text);
+  if (!ids.length) throw new Error("BAD_ADDRESS");
+  return chatModels(ids);
+}
+
+/**
+ * The models offered for an address: a ready-made service's own picks first, then what the service listed for this
+ * key at the last Check (listed). None for an address the user filled in and never checked.
+ */
+export function modelsFor(base: string | null, listed: string[] = []): ModelChoice[] {
+  const picks = presetOf(base ?? "")?.models ?? [];
+  return [...new Set([...picks, ...listed])].map((id, i) => ({ id, label: { zh: id + (i === 0 && picks.length ? "（推荐：快、便宜）" : ""), en: id + (i === 0 && picks.length ? " (recommended: fast, cheap)" : "") } }));
+}
 
 export const openai: AiProvider = {
   id: "openai",
-  get name() { return LANG === "en" ? "OpenAI-compatible API (DeepSeek, Qwen, Kimi, Zhipu…)" : "兼容 OpenAI 的接口（DeepSeek、通义千问、Kimi、智谱…）"; },
+  get name() { return LANG === "en" ? "Your own API key (OpenAI, Claude, Gemini, DeepSeek…)" : "用自己的 API key（DeepSeek、通义千问、OpenAI、Claude…）"; },
   http: true,
   defaultModel: "",
   modelHint: { zh: "选快一点的小模型就够用；按次数和字数扣你在那个服务的余额", en: "A small fast model is enough; it is billed per use from your balance with that service" },

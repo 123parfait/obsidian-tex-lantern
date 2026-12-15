@@ -156,7 +156,9 @@ eq("slots in \\frac", slotOrder(detectSlots("\\frac{}{}"), 6), [8]);
     for (const ch of text) s2 = s2.update({ changes: { from: s2.selection.main.head, insert: ch }, selection: { anchor: s2.selection.main.head + 1 }, userEvent: "input.type" }).state;
     return s2;
   };
-  eq("typing: a bare word (表格) waits for a pause", typeIn("", "表格").field(field), null);
+  // A known word typed in full shows at once (user review, 0.5.0: Tab right after "表格" indented instead); a guess waits
+  eq("typing: a known word typed in full (表格) shows at once", typeIn("", "表格").field(field)?.items[0]?.id, "intent:table");
+  eq("typing: a word still being typed (biaog) waits for a pause", typeIn("", "biaog").field(field), null);
   eq("typing: a request with a verb shows at once", typeIn("", "做个表格").field(field)?.items[0]?.id, "intent:table");
   eq("typing: a named formula shows at once", typeIn("由勾股定理可得 ", "$").field(field)?.items[0]?.id, "formula-guess");
   eq("typing: the lone $ tip waits for a pause", typeIn("这里 ", "$").field(field), null);

@@ -165,7 +165,8 @@ export class Learner {
 
   /**
    * Continue a Chinese phrase you often write ("电机" → "控制"): from the last 2 characters, follow the most
-   * common next character while at least half of what you wrote there agrees (and it was seen at least twice).
+   * common next character while at least half of what you wrote there agrees (and it was seen at least twice), and
+   * no other next character was seen as often.
    */
   phrase(lineBefore: string, pos: number): Suggestion[] {
     const m = lineBefore.match(/[\u4e00-\u9fff]{2}$/);
@@ -178,8 +179,9 @@ export class Learner {
     while (out.length < PHRASE_LEN) {
       const next = new Map<string, number>();
       for (const [c, n] of conts) if (c.length > out.length && c.startsWith(out)) bump(next, c[out.length], n);
-      const best = [...next].sort((a, b) => b[1] - a[1])[0];
-      if (!best || best[1] < need) break;
+      const [best, second] = [...next].sort((a, b) => b[1] - a[1]);
+      // Two ways to go on, seen as often: no clear winner, so nothing is guessed (and the order notes were read in never decides)
+      if (!best || best[1] < need || (second && second[1] === best[1])) break;
       out += best[0];
     }
     return out.length >= 1 ? [{ id: "learned-phrase", from: pos, pos, insert: out, replace: false, hint: "", math: false }] : [];

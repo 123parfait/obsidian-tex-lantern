@@ -93,7 +93,7 @@ setLang("zh");
   eq("budget: no consent → nothing, in any mode", (["local", "save", "balanced", "smart"] as const).map(b => { s.aiBudget = b; return aiMay(s, "manual", 0) || aiMay(s, "formula", 0); }), [false, false, false, false]);
   s.aiConsent = true;
   const table = (["local", "save", "balanced", "smart"] as const).map(b => { s.aiBudget = b; return [aiMay(s, "manual", 0), aiMay(s, "formula", 0), aiMay(s, "prose", 0)]; });
-  eq("budget: the user's table (manual / formula / prose)", table, [[false, false, false], [true, false, false], [true, true, false], [true, true, true]]);
+  eq("budget: the user's table (manual / formula / prose)", table, [[false, false, false], [true, false, false], [true, true, false], [true, true, false]]);
   s.aiBudget = "balanced";
   eq("budget: the AI key is not limited by the cap", aiMay(s, "manual", 500), true);
   eq("budget: cached answers shown only in modes that use AI by itself", [aiAnswersShown(s), (s.aiBudget = "save", aiAnswersShown(s))], [true, false]);

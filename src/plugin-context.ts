@@ -13,6 +13,7 @@ import type { Ghost } from "./editor/state";
 import type { Shown, SuggestionService } from "./services/suggestion-service";
 import type { LearningService } from "./services/learning-service";
 import type { AiService } from "./services/ai-service";
+import type { TaskService } from "./services/task-service";
 import type { AiProblem } from "./services/ai-health";
 import type { AutoAi } from "./services/ai-gate";
 
@@ -29,6 +30,12 @@ export interface SettingsCtx {
 export interface GhostCtx extends SettingsCtx {
   ghostField: StateField<Ghost | null> | null;
   acceptNow: (view: EditorView) => boolean;
+  /** What Esc does now (set by the keymap; used by the ✕ button on phones). */
+  dismissNow: (view: EditorView) => boolean;
+  /** What the keys of an AI task's answer do (one piece, piece back, version before / after); buttons on phones. */
+  taskDo: (view: EditorView, what: "piece" | "back" | "prev" | "next") => boolean;
+  /** The gray text of the AI task whose request the cursor is on, or null (services/task-service.ts). */
+  taskGhost?(state: EditorState): Ghost | null;
   readonly suggestions: SuggestionService;
   compute(state: EditorState): Suggestion[];
   shown(s: Suggestion): Shown;
@@ -48,7 +55,10 @@ export interface AiCtx extends SettingsCtx {
   aiWarm(): void;
   aiAcceptedAt: number;
   aiSuggest(view: EditorView, auto?: boolean, gate?: AutoAi): ReturnType<AiService["suggest"]>;
-  aiAsk(view: EditorView, from: number, request: string, auto?: boolean): Promise<void>;
+  /** ";;request" (deep = ";;;request") becomes an AI task at its place; auto = sent by itself after a pause. */
+  aiAsk(view: EditorView, from: number, request: string, auto?: boolean, deep?: boolean): void;
+  /** The AI tasks (";;" / ";;;" requests working in the background). */
+  readonly tasks: TaskService;
   modelList(provider: AiProvider): ModelChoice[];
   refreshModels(provider: AiProvider, exe: string, version: string | null): ReturnType<AiService["refreshModels"]>;
   checkAiNow(): Promise<AiProblem | null>;

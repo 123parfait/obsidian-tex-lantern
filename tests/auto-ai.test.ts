@@ -54,11 +54,12 @@ function setup() {
 // The gate itself
 {
   const s = aiOn();
-  eq("gate: plain text may ask", autoAiAllowed(s, "prose", "今天写", true), true);
-  eq("gate: inside a code block never", autoAiAllowed(s, "prose", "```js\nconst sample = 10", true), false);
-  eq("gate: on the ``` line never", autoAiAllowed(s, "prose", "```js", true), false);
-  eq("gate: inside `inline code` never", autoAiAllowed(s, "prose", "看 `const a", true), false);
-  eq("gate: in the properties block never", autoAiAllowed(s, "prose", "---\ntitle: 实验", true), false);
+  eq("gate: a formula in plain text may ask", autoAiAllowed(s, "formula", "we have $", true), true);
+  eq("gate: a pause in prose never asks, in any mode (0.5.0: you may still be thinking)", autoAiAllowed(s, "prose", "今天写", true), false);
+  eq("gate: inside a code block never", autoAiAllowed(s, "formula", "```js\nconst sample = $", true), false);
+  eq("gate: on the ``` line never", autoAiAllowed(s, "formula", "```js $", true), false);
+  eq("gate: inside `inline code` never", autoAiAllowed(s, "formula", "看 `const $", true), false);
+  eq("gate: in the properties block never", autoAiAllowed(s, "formula", "---\ntitle: $", true), false);
   eq("gate: formula after the properties block ok", autoAiAllowed(s, "formula", "---\ntitle: x\n---\nwe have $", true), true);
   eq("gate: phones never", autoAiAllowed(s, "formula", "we have $", false), false);
   s.aiConsent = false;
@@ -74,7 +75,7 @@ function setup() {
   s.aiBudget = "balanced";
   eq("gate: daily cap reached → stops (49 ok, 50 not)", [autoAiAllowed(s, "formula", "we have $", true, 49), autoAiAllowed(s, "formula", "we have $", true, 50)], [true, false]);
   s.aiBudget = "smart";
-  eq("gate: smart cap is 200", [autoAiAllowed(s, "prose", "今天写", true, 199), autoAiAllowed(s, "prose", "今天写", true, 200)], [true, false]);
+  eq("gate: smart cap is 200", [autoAiAllowed(s, "formula", "we have $", true, 199), autoAiAllowed(s, "formula", "we have $", true, 200)], [true, false]);
 }
 
 // User scenario 1: automatic AI on, typing code in a code block and pausing → no request
@@ -85,7 +86,7 @@ function setup() {
   eq("watcher: pause in a code block sends nothing", t.sent, { formula: 0, prose: 0 });
   t.type("今天做了实验", "，");
   runTimers();
-  eq("watcher: pause in plain text asks once (control)", t.sent, { formula: 0, prose: 1 });
+  eq("watcher: a pause in plain text asks nothing (0.5.0)", t.sent, { formula: 0, prose: 0 });
 }
 
 // User scenario 2: "we have $" schedules a guess; AI is turned off before the timer fires → nothing is sent
@@ -176,13 +177,15 @@ timers = [];
     runTimers();
     return calls;
   };
-  eq(";; pause: nothing local → AI asked by itself (also in save mode: you typed ;; to ask)", run("save", ";;傅里叶变换和拉普拉斯变换对照", "表", "ask"), ["ask:傅里叶变换和拉普拉斯变换对照表:true"]);
+  // (0.5.0, user) a pause may be you still thinking: a ;; request is sent only by Tab, in every mode
+  eq(";; pause: never sent by itself, only by Tab", [run("save", ";;傅里叶变换和拉普拉斯变换对照", "表", "ask"), run("smart", ";;傅里叶变换和拉普拉斯变换对照", "表", "ask")], [[], []]);
+  eq(";;; pause: a deep request is never sent by itself, only by Tab", [run("save", ";;;分析梯度下降算法的收敛条", "件", "ask-deep"), run("smart", ";;;分析梯度下降算法的收敛条", "件", "ask")], [[], []]);
   eq(";; pause: a local answer is showing → AI not asked", run("smart", ";;三阶矩", "阵", "intent:matrix"), []);
   eq(";; pause: dismissed (no gray text) → AI not asked", run("smart", ";;三阶矩", "阵", null), []);
   eq("balanced: plain words asking for math → AI after a longer pause", run("balanced", "接下来对 x 的平方", "求导", null), ["suggest:formula"]);
   eq("balanced: ordinary prose → no request", run("balanced", "今天做了实", "验", null), []);
   eq("save: plain words asking for math → still only by the AI key", run("save", "接下来对 x 的平方", "求导", null), []);
-  eq("smart: any pause may ask (unchanged)", run("smart", "今天做了实", "验", null), ["suggest:prose"]);
+  eq("smart: a pause in prose asks nothing (0.5.0: you may still be thinking)", run("smart", "今天做了实", "验", null), []);
 }
 timers = [];
 

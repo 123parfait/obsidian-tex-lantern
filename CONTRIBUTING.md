@@ -68,7 +68,10 @@ Current differences:
 | Use it | Tab | Tab | Tab | Tap "✓ Use it" (Tab on an external keyboard) |
 | Next / previous guess | Alt+] / Alt+[ | ⌃] / ⌃[ | Alt+] / Alt+[ | External keyboard Alt+] / Alt+[ |
 | Take one word | Ctrl+→ | ⌥→ | Ctrl+→ | External keyboard Ctrl+→ |
-| Ask AI (TeX Lantern's own key, changeable in settings) | Alt+/ | ⌃/ | Alt+/ | No AI |
+| Ask AI (TeX Lantern's own key, changeable in settings) | Alt+/ | ⌃/ | Alt+/ | No key: `;;` and the "✓ Ask AI" button |
+| On an AI answer: one piece / piece back | Ctrl+→ / Ctrl+← | ⌥→ / ⌥← | Ctrl+→ / Ctrl+← | Buttons "↓ One piece" / "↶ Piece back" |
+| On an AI answer: version before / after | Alt+[ / Alt+] | ⌃[ / ⌃] | Alt+[ / Alt+] | Buttons "‹ Older" / "Newer ›" |
+| Which AI can run | Claude Code, Codex, API key | Same | Same | API key only (kept apart from the computer's choice) |
 | Install command | PowerShell `irm … \| iex` | `curl … \| bash` | Same as Mac | — |
 | Install / sign-in window | PowerShell window | Terminal app | Default terminal | — |
 | Where claude / codex is looked for | `~/.local/bin`, `%APPDATA%\npm` + PATH | `~/.local/bin`, Homebrew, npm global + login shell PATH | Same as Mac | — |

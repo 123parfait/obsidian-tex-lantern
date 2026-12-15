@@ -6,7 +6,7 @@ import { WarmPool } from "../cli/warm-pool";
 import { node } from "../../platform/node";
 import { run } from "../../platform/shared";
 import { OFFICIAL, commandFor, findVersion, inspect, signedInQuick } from "../cli/setup";
-import { AiProvider } from "../provider";
+import { AiProvider, Effort } from "../provider";
 
 /**
  * How lean a one-shot start is. 2: without your own Codex settings (--ignore-user-config: no MCP servers of yours,
@@ -23,9 +23,9 @@ function instructionsFile(): string {
   try { if (!node.fs().existsSync(p) || node.fs().readFileSync(p, "utf8") !== CODEX_INSTRUCTIONS) node.fs().writeFileSync(p, CODEX_INSTRUCTIONS); } catch { /* the default then */ }
   return p;
 }
-const lean = (level: Level): string[] => level === 2
-  ? ["--ignore-user-config", "--ephemeral", "-c", "model_reasoning_effort=low", ...OFF_FLAGS, "-c", `model_instructions_file=${JSON.stringify(instructionsFile())}`]
-  : level === 1 ? ["--ephemeral", "-c", "model_reasoning_effort=low"] : [];
+const lean = (level: Level, effort: Effort = "low"): string[] => level === 2
+  ? ["--ignore-user-config", "--ephemeral", "-c", `model_reasoning_effort=${effort}`, ...OFF_FLAGS, "-c", `model_instructions_file=${JSON.stringify(instructionsFile())}`]
+  : level === 1 ? ["--ephemeral", "-c", `model_reasoning_effort=${effort}`] : [];
 const pool = new WarmPool((command, model, level) => new WarmCodex(command, model, level));
 const levels = new Map<string, Level>();
 /** Codex said it does not know a flag or a setting value (an older version): try a plainer start. */
@@ -50,10 +50,11 @@ export const codex: AiProvider = {
   modelsFromProgram: true,
   version: configured => findVersion("codex", configured),
   command: (action, exe) => commandFor("codex", action, exe),
-  async ask({ command: configured, model, prompt, timeoutMs, deadline, onUsage, onRetry, onPartial, queue, onPath, check, onModel }) {
+  async ask({ command: configured, model, prompt, timeoutMs, deadline, onUsage, onRetry, onPartial, queue, onPath, check, onModel, effort, parallel, onStop }) {
     const command = resolveCommand("codex", configured), key = command + "|" + model;
     const end = deadline ?? Date.now() + timeoutMs;
-    const r = await pool.ask({ command, model, prompt, timeoutMs, deadline: end, onUsage, onPartial, queue });
+    // Codex takes how hard to think with each request: quick and deep requests share its processes
+    const r = await pool.ask({ command, model, prompt, timeoutMs, deadline: end, onUsage, onPartial, queue, effort, parallel, onStop });
     if (r) { onPath?.(r.warm); if (r.model) onModel?.(r.model); return r.reply; }
     // This Codex cannot stay open (an older version): one process per request, started as lean as it allows
     if (pool.levelFor(command, model) < 2) onRetry?.();
@@ -61,12 +62,12 @@ export const codex: AiProvider = {
     for (;;) {
       const level = levels.get(key) ?? 2;
       try {
-        return await runOnce({ backend: "codex", command, model, prompt, timeoutMs, deadline: end, onUsage, extra: lean(level), plain: check, onModel });
+        return await runOnce({ backend: "codex", command, model, prompt, timeoutMs, deadline: end, onUsage, extra: lean(level, effort), plain: check, onModel, onStop });
       } catch (e) {
         const msg = (e as Error).message;
         // Its own settings name a model this account can use while the built-in default is not one: start with them
         const ownModel = msg === MODEL_UNAVAILABLE && level === 2 && !model;
-        if (level === 0 || msg === NOT_SIGNED_IN || msg === "timeout" || (msg === MODEL_UNAVAILABLE && !ownModel) || (!ownModel && !refusedFlags(msg))) throw e;
+        if (level === 0 || msg === NOT_SIGNED_IN || msg === "timeout" || msg === "cancelled" || (msg === MODEL_UNAVAILABLE && !ownModel) || (!ownModel && !refusedFlags(msg))) throw e;
         levels.set(key, (level - 1) as Level);
         onRetry?.();
       }

@@ -76,8 +76,8 @@ export class CoachSettingTab extends PluginSettingTab {
   keysRows(): Row[] {
     const p = this.plugin, s = this.ctx.settings;
     const rows: Row[] = [{ name: T("按键", "Keys"), heading: true, desc: T(
-      platform.ai ? "这些键只在出现灰字（或模板空格子）时才归 TeX Lantern 用，平时还是原来的作用。“问 AI”例外：在笔记里随时都能按。" : "这些键只在出现灰字（或模板空格子）时才归 TeX Lantern 用，平时还是原来的作用。",
-      platform.ai ? "These keys belong to TeX Lantern only while gray text (or template boxes) is showing; otherwise they do what they always do. “Ask AI” is the exception: it works any time in a note." : "These keys belong to TeX Lantern only while gray text (or template boxes) is showing; otherwise they do what they always do.") }];
+      platform.cli ? "这些键只在出现灰字（或模板空格子）时才归 TeX Lantern 用，平时还是原来的作用。“问 AI”例外：在笔记里随时都能按。" : "这些键只在出现灰字（或模板空格子）时才归 TeX Lantern 用，平时还是原来的作用。",
+      platform.cli ? "These keys belong to TeX Lantern only while gray text (or template boxes) is showing; otherwise they do what they always do. “Ask AI” is the exception: it works any time in a note." : "These keys belong to TeX Lantern only while gray text (or template boxes) is showing; otherwise they do what they always do.") }];
     const names: Record<KeyAction, [string, string]> = {
       accept: ["用这个提示（也用来跳到下一个空格子）", "Accept (also jumps to the next box)"],
       word: ["只收下一个词", "Accept one word"],
@@ -88,7 +88,7 @@ export class CoachSettingTab extends PluginSettingTab {
     };
     const keys = effectiveKeys(s.keys), defaults = defaultKeys();
     const save = async () => { await p.saveNow(); p.applyKeys(); this.refresh(); };
-    for (const a of KEY_ACTIONS.filter(x => x !== "ai" || platform.ai)) {
+    for (const a of KEY_ACTIONS.filter(x => x !== "ai" || platform.cli)) {
       const used = KNOWN_USES[keys[a]];
       const clash = KEY_ACTIONS.find(b => b !== a && keys[b] === keys[a]);
       const notes: string[] = [];
@@ -124,7 +124,7 @@ export class CoachSettingTab extends PluginSettingTab {
     const p = this.plugin, s = this.ctx.settings;
     const save = () => p.saveNow();
     const saveNow = () => { void save(); };
-    const lv = s.practice, nLevels = levelsFor(platform.ai).length;
+    const lv = s.practice, nLevels = levelsFor(platform.cli).length;
     const total = Object.keys(s.learned).length;
     return [
       { name: T("语言", "Language"), desc: T("提示用中文还是英文", "Language of the hints"), build: st => addPicker(st,

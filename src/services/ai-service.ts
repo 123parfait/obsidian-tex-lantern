@@ -8,17 +8,16 @@ import { Suggestion, contextAt } from "../core";
 import { AiClient, buildPrompt, parseAnswer } from "../ai/client";
 import { FormulaCache } from "../ai/formula-cache";
 import type { AiProvider, ModelChoice } from "../ai/provider";
-import { listProviders } from "../ai/providers";
+import { getProvider, listProviders } from "../ai/providers";
 import { Ghost, clearEffect, setEffect } from "../editor/state";
 import { attachPreview } from "../editor/widget";
 import { T } from "../i18n";
-import { platform } from "../platform";
 import { CoachSettings, aiAnswersShown, aiMay } from "../settings/settings";
 import type { AiKind } from "../ai/usage";
 import type { AiMemory } from "../learning/ai-memory";
 import { AutoAi, autoAiAllowed } from "./ai-gate";
 import { MAX_SELECTION, readSelectionAnswer, selectionPrompt, whereOf } from "./selection-rewrite";
-import { ASK_TIMEOUT, askPrompt, askedOn, needsContext, readAskAnswer } from "./ask";
+import { askedOn } from "./ask";
 import { NEEDS_FIX, aiErrorText, aiHintText } from "./ai-errors";
 
 /** What the AI part needs from the app. */
@@ -34,6 +33,8 @@ export interface AiHost {
   reportTooOld?(): void;
   /** The API key for the web AI service in the settings ("" = none). */
   apiKey?(): string;
+  /** ";;request" at the cursor becomes an AI task (services/task-service.ts). */
+  sendTask?(view: EditorView, from: number, request: string, deep: boolean): void;
 }
 
 /** One editor's AI requests. */
@@ -57,22 +58,25 @@ export class AiService {
     this.formulaCache = new FormulaCache((p, key) => this.client.ask(p, { timeoutMs: 15000, kind: key.startsWith("rewrite:") ? "rewrite" : "formula", auto: true }), () => host.styleNote());
   }
 
-  /** Read the built-in model lists once (desktop only). */
+  /** Read the built-in model lists once. */
   loadModelLists() {
-    if (platform.ai) for (const pr of listProviders()) void pr.models(null).then(l => { this.builtInModels[pr.id] = l; });
+    for (const pr of listProviders()) void pr.models(null).then(l => { this.builtInModels[pr.id] = l; });
   }
+
+  /** The AI chosen in the settings can work on this device (on a phone: only a web service with an API key). */
+  here(): boolean { return !!getProvider(this.host.settings.aiBackend); }
 
   /** Cached AI answers may be shown: the mode lets AI work by itself, the user agreed, AI checked as ready. */
   formulaOn(): boolean {
     const s = this.host.settings;
-    return platform.ai && s.enabled && aiAnswersShown(s);
+    return this.here() && s.enabled && aiAnswersShown(s);
   }
 
   /**
    * The AI key: AI stays off until the user turned it on ("Use this" in the setup, or the switch in the settings),
    * and the local-only mode never asks. Says why in a notice.
    */
-  private manualAllowed(): boolean {
+  manualAllowed(): boolean {
     const s = this.host.settings;
     if (aiMay(s, "manual", 0)) return true;
     new Notice(!s.aiConsent
@@ -119,23 +123,28 @@ export class AiService {
     if (g?.items[0]?.id === "ai-wait") t.view.dispatch({ effects: clearEffect.of(null) });
   }
 
-  /**
-   * A request failed or timed out. What went wrong is said right where you were writing, in place of its own
-   * "AI is writing…" (typing on makes it go), not in a corner notice that is easy to miss; a notice only when that
-   * place is gone. A request sent by itself stays quiet unless waiting cannot fix it, or you asked with ";;" (sayAll).
-   */
-  private failed(t: Ticket, e: unknown, auto: boolean, sayAll = false, again = "") {
-    if (!this.current(t)) return;
-    const msg = (e as Error).message;
+  /** A request failed in a way the settings can fix: show the small ⚠ (and stop asking by itself with a wrong key). */
+  noteFailure(msg: string) {
     if (NEEDS_FIX.includes(msg)) {
       this.host.reportSignedOut?.();
       // A wrong key stays wrong: no more requests by itself until it is changed in the settings
       if (msg !== "NOT_SIGNED_IN") { this.host.settings.aiReady = false; this.host.saveSoon(); }
     }
     if (msg === "MODEL_UNAVAILABLE") this.host.reportTooOld?.(); // waiting longer would not help: the ⚠ offers the update
+  }
+
+  /**
+   * A request failed or timed out. What went wrong is said right where you were writing, in place of its own
+   * "AI is writing…" (typing on makes it go), not in a corner notice that is easy to miss; a notice only when that
+   * place is gone. A request sent by itself stays quiet unless waiting cannot fix it.
+   */
+  private failed(t: Ticket, e: unknown, auto: boolean, sayAll = false) {
+    if (!this.current(t)) return;
+    const msg = (e as Error).message;
+    this.noteFailure(msg);
     const quiet = auto && !sayAll && !NEEDS_FIX.includes(msg) && msg !== "MODEL_UNAVAILABLE";
     if (quiet || (msg === "busy" && auto)) { this.settle(t); return; }
-    this.say(t, aiHintText(msg) + (msg === "timeout" || msg === "busy" ? again : ""), aiErrorText(msg));
+    this.say(t, aiHintText(msg), aiErrorText(msg));
   }
 
   /** End a request with a word at the cursor, in place of its own "AI is writing…"; a notice when that is gone. */
@@ -149,16 +158,16 @@ export class AiService {
   /** One AI suggestion at the cursor as ghost text. gate: which kind of automatic request this is (a pause anywhere = "prose"; words that ask for math = "formula"). */
   async suggest(view: EditorView, auto = false, gate: AutoAi = "prose") {
     const host = this.host, field = host.ghostField;
-    if (!platform.ai || host.settings.aiBackend === "off" || !field) return;
+    if (!this.here() || !field) return;
     if (!auto && !this.manualAllowed()) return;
     const state = view.state, pos = state.selection.main.head;
     if (!state.selection.main.empty) { if (!auto) await this.rewriteSelection(view); return; }
     // The AI key on ";;request" does what Tab would
     const here = state.doc.lineAt(pos);
     const asked = auto ? null : askedOn(state.doc.sliceString(here.from, pos), host.settings.askTrigger);
-    if (asked) { await this.ask(view, here.from + asked.start, asked.request); return; }
+    if (asked) { host.sendTask?.(view, here.from + asked.start, asked.request, !!asked.deep); return; }
     // Asked by itself (on a pause): the same gate as every automatic request, checked right before sending
-    if (auto && !autoAiAllowed(host.settings, gate, state.doc.sliceString(0, pos), platform.ai, this.client.usage.autoToday(), contextAt(state.doc, pos))) return;
+    if (auto && !autoAiAllowed(host.settings, gate, state.doc.sliceString(0, pos), this.here(), this.client.usage.autoToday(), contextAt(state.doc, pos))) return;
     const before = state.doc.sliceString(Math.max(0, pos - 1500), pos);
     const after = here.text.slice(pos - here.from);
     const inMath = contextAt(state.doc, pos).mode !== "none";
@@ -180,46 +189,10 @@ export class AiService {
     }
   }
 
-  /** Tab after ";;request" may ask AI: desktop, AI chosen, the user agreed and the mode allows the AI key. */
+  /** Tab after ";;request" may ask AI: an AI this device can use is chosen, the user agreed and the mode allows the AI key. */
   askOn(): boolean {
     const s = this.host.settings;
-    return platform.ai && s.enabled && s.aiBackend !== "off" && aiMay(s, "manual", 0);
-  }
-
-  /**
-   * ";;request" + Tab: AI writes the Markdown for it, shown as gray text in place of the request. auto = asked by
-   * itself after a pause on a ";;" line nothing local could answer (you wrote ";;" to ask, so no Tab is needed).
-   */
-  async ask(view: EditorView, from: number, request: string, auto = false) {
-    const host = this.host, field = host.ghostField;
-    if (!platform.ai || !field || !(auto ? this.askOn() : this.manualAllowed())) return;
-    const state = view.state, pos = state.selection.main.head;
-    const inMath = contextAt(state.doc, from).mode !== "none";
-    const base = { from, pos, replace: true, math: inMath };
-    const t = this.begin(view, { ...base, id: "ai-wait", insert: "", hint: T("✨ AI 在写…（Esc 取消）", "✨ AI is writing… (Esc to cancel)") });
-    try {
-      // The answer shows while it is being written (gray, Tab waits until it is done)
-      let shownAt = 0;
-      const onPartial = (text: string) => {
-        const now = Date.now();
-        if (now - shownAt < 120 || !this.current(t) || view.state.doc !== state.doc || !this.stillWaiting(t)) return;
-        shownAt = now;
-        const part = readAskAnswer(text);
-        if (part) view.dispatch({ effects: setEffect.of({ items: [{ ...base, id: "ai-wait", insert: part, hint: T("✨ AI 在写…（Esc 取消）", "✨ AI is writing… (Esc to cancel)") }], index: 0 }) });
-      };
-      // auto: sent by itself after a pause, so it never waits behind another request (that one may take a while)
-      const raw = await this.client.ask(askPrompt(request, state.doc.sliceString(0, from), inMath, host.settings.aiRules, host.styleNote()), { kind: "manual", auto, timeoutMs: ASK_TIMEOUT, onPartial });
-      const a = readAskAnswer(raw);
-      if (!this.current(t) || view.state.doc !== state.doc || view.state.selection.main.head !== pos) { this.settle(t); return; }
-      if (!a) { this.say(t, T("⚠ AI 这次没给出答案，可以换个说法再试", "⚠ AI gave no answer this time: try saying it another way")); return; }
-      const keep = needsContext(request) ? undefined : { kind: "ask" as const, intent: request, tex: a, name: "" }; // about the text around it: never kept
-      const items: Suggestion[] = [{ ...base, id: "ai-ask", insert: a, hint: T("✨ AI 写好的", "✨ Written by AI"), learnAs: keep, aiKind: "manual" }];
-      // How it will look, before Tab (the gray source text itself is cut short when there is a preview)
-      if (host.settings.showPreview) attachPreview(view.state, items);
-      this.show(t, items);
-    } catch (e) {
-      this.failed(t, e, auto, true, T("，按 Tab 再试一次", ", Tab to try again"));
-    }
+    return this.here() && s.enabled && aiMay(s, "manual", 0);
   }
 
   /** Selected text + the AI key: AI fixes only its formatting, shown as gray text for the selection (Tab applies). */
@@ -249,7 +222,7 @@ export class AiService {
    * an AI formula you took so similar words get it again without asking AI.
    */
   accepted(s: Suggestion, memory: AiMemory) {
-    const kind: AiKind | null = s.id === "ai" || s.id === "sel:ai" || s.id === "ai-ask" ? s.aiKind ?? "manual" : s.id === "ai-formula" ? "formula" : s.id === "ai-rewrite" ? "rewrite" : null;
+    const kind: AiKind | null = s.id === "ai" || s.id === "sel:ai" || s.id === "task" ? s.aiKind ?? "manual" : s.id === "ai-formula" ? "formula" : s.id === "ai-rewrite" ? "rewrite" : null;
     this.client.usage.accepted(kind);
     const keep = s.learnAs;
     if (!keep) return;
@@ -284,7 +257,7 @@ export class AiService {
    */
   warmUp() {
     const s = this.host.settings;
-    if (this.stopped || !platform.ai || !s.enabled || s.aiBackend === "off" || !s.aiConsent || s.aiReady !== true) return;
+    if (this.stopped || !this.here() || !s.enabled || !s.aiConsent || s.aiReady !== true) return;
     const now = Date.now();
     if (now - this.warmedAt < 30_000) return;
     this.warmedAt = now;

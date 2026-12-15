@@ -3,10 +3,10 @@
 // finally what is shown for each (hint language, keys, faded hints). No Obsidian here, so tests can run the whole
 // path (tests/suggestion-service.test.ts); the editor supplies the text and draws the result.
 import type { EditorState } from "@codemirror/state";
-import { MathCtx, Suggestion, bySure, contextAt, enHint, mathContext, spaceTable, suggest } from "../core";
+import { MathCtx, Suggestion, bySure, byFit, contextAt, enHint, mathContext, spaceTable, suggest } from "../core";
 import { LEADS_TO_FORMULA, formulaByName, formulaGuesses, formulasNamedIn, guessContext, messySpan, rewriteSuggestion } from "../features/formula-guess";
 import { intentRules } from "../features/intents";
-import { askItems, askedOn } from "./ask";
+import { askItems, askedOn, bareItems, bareOn, placeOf } from "./ask";
 import type { Learner } from "../learning/learner";
 import { Habits, contextKey } from "../learning/habits";
 import { ownFor, ownItems } from "../learning/own-words";
@@ -103,10 +103,13 @@ export class SuggestionService {
     // ";;request": the editor as an input box (services/ask.ts) — nothing else on this line
     const asked = !fm && (ctx.zone === "text" || ctx.zone === "math") ? askedOn(lineBefore, this.d.settings().askTrigger) : null;
     if (asked) return { items: askItems(asked, pos - lineBefore.length + asked.start, pos, { words: this.d.settings().habits.words, memory: this.d.memory(), aiOn: this.d.aiAskOn?.() ?? false, ownLine: !lineBefore.slice(0, asked.start).trim() && !lineAfter.trim(), inMath: ctx.zone === "math" }), ctx, fm: false };
+    // ";;" alone (nothing asked yet): one line says what it can do right here
+    const bare = !fm && (ctx.zone === "text" || ctx.zone === "math") ? bareOn(lineBefore, this.d.settings().askTrigger) : null;
+    if (bare) return { items: bareItems(bare.deep, placeOf(textBefore, lineBefore, bare.start, ctx.zone === "math"), pos - lineBefore.length + bare.start, pos, this.d.aiAskOn?.() ?? false), ctx, fm: false };
     // Code blocks, `inline code`, the ``` line: only what suggest() allows there, nothing learned or guessed
     if (!fm && ctx.zone !== "text" && ctx.zone !== "math") return { items: suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, fm: false };
     const s = this.d.settings(), habits = this.d.habits();
-    let raw = fm ?? this.withLearned(suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, textBefore, lineBefore, pos);
+    let raw = fm ?? this.withLearned(suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, textBefore, lineBefore, lineAfter, pos);
     // Your own words: a shortcut you taught ("sxgl"), or your formula right after the words you write it after
     if (!fm) raw = [...ownItems({ lineBefore, lineAfter, pos, zone: ctx.zone === "math" ? "math" : "text", inFormula: ctx.mode !== "none",
       mine: habits.d.mine, short: habits.d.short, byName: n => formulaByName(n)?.tex ?? null }), ...raw];
@@ -134,7 +137,7 @@ export class SuggestionService {
     const leads = guesses.length > 0 && LEADS_TO_FORMULA.test(guessContext(textBefore, ctx.start, ctx.mode));
     const all = [...guesses.map(g => leads && (g.id === "ai-formula" || g.id === "learned-guess") ? { ...g, sure: g.id === "ai-formula" ? 85 : 80 } : g), ...raw];
     const key = contextKey(lineBefore);
-    const items = bySure(this.yourWay(rank(all)), x => sureNow(x, s.learned) + habits.boost(x, key, t.scene)).filter(x => !quietRule(s.learned, x.id));
+    const items = byFit(bySure(this.yourWay(rank(all)), x => sureNow(x, s.learned) + habits.boost(x, key, t.scene))).filter(x => !quietRule(s.learned, x.id));
     return { items, ctx, fm: !!fm };
   }
 
@@ -195,10 +198,13 @@ export class SuggestionService {
     return [];
   }
 
-  private withLearned(items: Suggestion[], ctx: MathCtx, textBefore: string, lineBefore: string, pos: number): Suggestion[] {
+  private withLearned(items: Suggestion[], ctx: MathCtx, textBefore: string, lineBefore: string, lineAfter: string, pos: number): Suggestion[] {
     if (!this.d.settings().learnFromVault) return items;
     const learner = this.d.learner();
     if (ctx.mode !== "none") {
+      // Changing something inside a formula that goes on after the cursor ("\frac{3}{2│}\,p…"): the rest of a formula
+      // written before would be put in the middle of it, a second time. Only at its end (closing brackets and $ may follow)
+      if (/[^\s)\]}$]/.test(lineAfter)) return items;
       return [...items, ...learner.math(textBefore.slice(ctx.start), pos)]; // after the rules, before "close the $" (confidence.ts)
     }
     return items.length ? items : [...learner.phrase(lineBefore, pos), ...learner.word(lineBefore, pos)];

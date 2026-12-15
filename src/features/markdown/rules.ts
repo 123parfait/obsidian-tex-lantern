@@ -1,4 +1,4 @@
-import { Suggestion, ins, inFilePath, messyMath, plainMath, spokenSoFar, spokenTail } from "../../core";
+import { Suggestion, endsInUnitPrice, ins, inFilePath, messyMath, plainMath, spokenSoFar, spokenTail } from "../../core";
 
 /** Every Obsidian-native Markdown syntax (no other plugins). */
 export function markdownRules(pos: number, before: string, after: string, firstLine: boolean, nextLine: string | null, prevLine: string | null = null): Suggestion | Suggestion[] | null {
@@ -121,7 +121,8 @@ export function markdownRules(pos: number, before: string, after: string, firstL
     return { id: "extend-math", from: pos - whole.length, pos, insert: formula + rest + (more[4] ? "$§" : "§$"), replace: true, math: false,
       hint: `${rest.trim()} 也是算式，放进公式里`, preview: { tex: (formula + rest).slice(1) } };
   }
-  const pm = plainMath(before);
+  // "costs $5/month", "3.99/月": a price per unit is no formula, with or without the $ in front
+  const pm = endsInUnitPrice(before) ? null : plainMath(before);
   const wrap = (start: number, tex: string, hint: string, label?: string): Suggestion => {
     const dollar = before[start - 1] === "$" ? 1 : 0; // "$8开根号" read as money: the $ already typed opens it
     // A space between the words and the formula ("所以 $3^{2}$"): a $ stuck to the text before it may not be read as math
@@ -170,8 +171,20 @@ export function markdownRules(pos: number, before: string, after: string, firstL
     if (singles % 2 === 1 && !before.endsWith(ch) && !/\s$/.test(before) && !after.includes(ch))
       return ins("close-" + id, pos, ch, `补上 ${ch} 收尾，中间的字会变斜`);
   }
-  const ticks = before.replace(/```/g, "").split("`").length - 1;
-  if (ticks % 2 === 1 && !before.endsWith("`") && !after.includes("`"))
-    return ins("close-code", pos, "`", "补一个 ` 收尾，中间会显示成代码字体");
+  // Inline code closes with a run of as many ` as opened it ("``a`b" → "``")
+  const open = openTicks(before.replace(/```/g, ""));
+  if (open && !before.endsWith("`") && !after.includes("`")) {
+    const run = "`".repeat(open);
+    return ins("close-code", pos, run, `补 ${run} 收尾，中间会显示成代码字体`);
+  }
   return null;
+}
+
+/** How many ` opened the inline code the text ends inside (0 = not in inline code). */
+function openTicks(text: string): number {
+  let open = 0;
+  for (const m of text.matchAll(/`+/g)) {
+    if (!open) open = m[0].length; else if (m[0].length === open) open = 0;
+  }
+  return open;
 }

@@ -13,12 +13,26 @@ export interface Suggestion {
   preview?: Preview; // what it will look like once accepted
   /** An AI answer worth keeping once taken (kind, what was asked, the formula), or a kept one being reused. */
   learnAs?: { kind: "formula" | "rewrite" | "ask"; intent: string; tex: string; name: string };
-  /** An AI answer: asked with the AI key ("manual") or by TeX Lantern itself on a pause ("auto"), for acceptance per kind. */
-  aiKind?: "auto" | "manual";
+  /** An AI answer: asked with the AI key ("manual"), by TeX Lantern itself on a pause ("auto"), or an AI task (";;" quick, ";;;" deep), for acceptance per kind. */
+  aiKind?: "auto" | "manual" | "quick" | "deep";
+  /** The AI task this gray text belongs to (its state while it works, its answer once ready). */
+  task?: number;
+  /** A kept answer brought back (its place was lost): which one. */
+  kept?: number;
+  /** An answer of an AI task: which version shows ([this one, how many]), how many pieces it has, how many were taken. */
+  taskUi?: { versions?: [number, number]; pieces?: number; took?: number };
+  /** Text taken away first, outside undo, when this is accepted: the request typed for selected text (undo then gives back the text alone). */
+  drop?: { from: number; to: number };
   /** Its hint is the only answer there is (the ";;" input box): never faded, never muted, shown even with hints off. */
   keepHint?: boolean;
   /** How sure this is what you want, 0–100 (core/confidence.ts); left out = by its kind. */
   sure?: number;
+  /**
+   * How well it fits what you typed, where one rule offers several words for it: 2 × the characters it covers, +1
+   * when the word is exactly what you typed (not a longer word that starts with it). Learning never moves a
+   * candidate past one that fits better (core/confidence.ts byFit).
+   */
+  fit?: number;
   /** Which candidate this is, when one rule offers several ("formula-guess:三相功率"): what your habits learn by. */
   cand?: string;
 }
@@ -26,7 +40,8 @@ export interface Suggestion {
 /** The name habits learn a suggestion by: the candidate itself when the rule says, else the rule. */
 export const habitId = (s: Suggestion) => s.cand ?? s.id;
 
-export interface Preview { tex?: string; display?: boolean; md?: string }
+/** rest = an answer in pieces: md is the piece that is taken next (lit), rest what comes after it. */
+export interface Preview { tex?: string; display?: boolean; md?: string; rest?: string }
 
 
 export const ins = (id: string, pos: number, insert: string, hint: string, label?: string): Suggestion =>

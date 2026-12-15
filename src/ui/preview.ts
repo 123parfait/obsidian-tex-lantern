@@ -25,7 +25,11 @@ export function installPreviewRenderer(plugin: Pick<ShellCtx, "app" | "register"
         owner = new Component();
         owner.load();
         el.addClass("markdown-rendered"); // Obsidian's own look for tables, lists and quotes
-        void MarkdownRenderer.render(plugin.app, previewMarkdown(p.md), el, "", owner);
+        if (p.rest) {
+          // An answer in pieces: the piece that is taken next is lit, the rest follows dimmed
+          void MarkdownRenderer.render(plugin.app, previewMarkdown(p.md), el.createDiv({ cls: "tl-piece-now" }), "", owner);
+          void MarkdownRenderer.render(plugin.app, previewMarkdown(p.rest), el.createDiv({ cls: "tl-piece-rest" }), "", owner);
+        } else void MarkdownRenderer.render(plugin.app, previewMarkdown(p.md), el, "", owner);
       }
     } catch { el.remove(); }
   });

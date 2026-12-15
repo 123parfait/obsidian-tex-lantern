@@ -1,6 +1,6 @@
 // Today's AI numbers as plain lines for the settings page. Requests are the main figure; tokens are the programs'
 // own numbers, and anything estimated says so. Nothing here predicts how much of a subscription is left.
-import { AI_KINDS, AiUsage, DayStat, acceptRate, localRate, weeklyLocal } from "../ai/usage";
+import { AI_KINDS, AiUsage, DayStat, ModeUse, acceptRate, localRate, weeklyLocal } from "../ai/usage";
 import { T } from "../i18n";
 
 const pct = (r: number) => Math.round(r * 100) + "%";
@@ -11,15 +11,27 @@ const KIND_NAMES: Record<string, () => string> = {
   rewrite: () => T("长算式改写", "long math rewrites"),
   manual: () => T("按快捷键", "AI key"),
   auto: () => T("停顿续写", "on a pause"),
+  quick: () => T(";; 快速生成", ";; quick"),
+  deep: () => T(";;; 深度分析", ";;; deep"),
 };
+
+/** One line for a kind of AI task: how many were sent, how they ended, what they used. */
+function modeLine(name: string, m: ModeUse): string {
+  const ends = [m.failed ? T(`失败 ${m.failed}`, `${m.failed} failed`) : "", m.cancelled ? T(`你取消 ${m.cancelled}`, `${m.cancelled} cancelled by you`) : ""].filter(Boolean).join(T("，", ", "));
+  const tokens = m.tokens ? T(`，Token ${n(m.tokens)}`, `, ${n(m.tokens)} tokens`) : m.rough ? T(`，约 ${n(m.rough)} Token（估算）`, `, about ${n(m.rough)} tokens (estimated)`) : "";
+  return T(`${name}：${m.requests} 次，写完 ${m.done}`, `${name}: ${m.requests} sent, ${m.done} answered`) + (ends ? T(`，${ends}`, `, ${ends}`) : "") + tokens;
+}
 
 export function usageLines(u: AiUsage, days: DayStat[], cap: number, today = new Date()): string[] {
   const out: string[] = [];
-  const extra = [u.failed ? T(`失败 ${u.failed}`, `${u.failed} failed`) : "", u.retries ? T(`重试 ${u.retries}`, `${u.retries} retried`) : ""].filter(Boolean).join(T("，", ", "));
+  const extra = [u.failed ? T(`失败 ${u.failed}`, `${u.failed} failed`) : "", u.cancelled ? T(`你取消 ${u.cancelled}`, `${u.cancelled} cancelled by you`) : "", u.retries ? T(`重试 ${u.retries}`, `${u.retries} retried`) : ""].filter(Boolean).join(T("，", ", "));
   out.push(T(`请求：${u.requests} 次（自己发的 ${u.auto}${cap ? ` / 每天上限 ${cap}` : ""}）`, `Requests: ${u.requests} (sent by itself: ${u.auto}${cap ? ` / daily cap ${cap}` : ""})`) + (extra ? T(`，${extra}`, `, ${extra}`) : ""));
   if (u.measured) out.push(T(`Token：${n(u.tokens)}（${u.measured} 次请求由 AI 自己报告的真实数字，其中缓存 ${n(u.cacheTokens)}）`,
     `Tokens: ${n(u.tokens)} (reported by the AI for ${u.measured} requests; ${n(u.cacheTokens)} from the cache)`));
   if (u.rough) out.push(T(`另有约 ${n(u.rough)} Token：程序没报告的请求，按字数粗略估算`, `Plus about ${n(u.rough)} tokens: requests the program did not report, roughly estimated from their length`));
+  // AI tasks, the two kinds apart (a deep request costs much more than a quick one)
+  if (u.modes.quick.requests) out.push(modeLine(T("快速生成（;;）", "Quick (;;)"), u.modes.quick));
+  if (u.modes.deep.requests) out.push(modeLine(T("深度分析（;;;）", "Deep (;;;)"), u.modes.deep));
   if (u.times.length) {
     const avg = u.times.reduce((a, b) => a + b, 0) / u.times.length / 1000, fast = Math.min(...u.times) / 1000, slow = Math.max(...u.times) / 1000;
     const started = u.warm + u.cold ? T(`；今天 ${u.warm} 次是已开着的 AI 直接答，${u.cold} 次要先启动`, `; today ${u.warm} answered by AI already running, ${u.cold} had to start it first`) : "";

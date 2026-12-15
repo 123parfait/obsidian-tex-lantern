@@ -7,12 +7,14 @@ import type { AiProvider, ToolState } from "../ai/provider";
 import { listProviders } from "../ai/providers";
 import { KEYS, LANG, T } from "../i18n";
 import { chooseAi, noteCheck } from "../settings/settings";
+import { drawKeyCard, newKeyCard } from "./ai-setup-key";
 
 type State = ToolState | "checking" | Error;
 
 export class AiSetupModal extends Modal {
   private states: Record<string, State> = {};
   private hint = "";
+  private key = newKeyCard();
   private closed = false;
 
   constructor(readonly plugin: AiCtx & AppCtx, private onDone?: () => void) { super(plugin.app); }
@@ -55,13 +57,17 @@ export class AiSetupModal extends Modal {
   private draw() {
     const el = this.contentEl;
     el.empty();
+    const how = KEYS.ai ? `${KEYS.ai} ${T("或", "or")} ;;` : ";;";
     el.createEl("p", { cls: "tl-setup-why", text: T(
-      `TeX Lantern 平时的提示不需要 AI。AI 是加分项：按 ${KEYS.ai} 可以续写一句，或者把“x 的平方除以 2”这样的白话变成公式。它可以用你电脑上的 Claude Code 或 Codex，走你自己的订阅，不需要 API key。装好、登录以后点「用这个」才会开启；跳过的话 AI 保持关闭，不会发送任何内容。`,
-      `TeX Lantern's hints work without AI. AI is a bonus: press ${KEYS.ai} to continue a sentence or turn plain words like “x squared over 2” into a formula. It can use Claude Code or Codex on your computer with your own subscription, no API key. Once one is installed and signed in, click “Use this” to turn it on; if you skip, AI stays off and nothing is sent.`) });
-    for (const pr of listProviders().filter(x => !x.http)) this.row(el, pr);
-    el.createEl("p", { cls: "tl-setup-hint", text: T(
-      "没有 Claude Code 或 Codex？也可以用 DeepSeek、通义千问、Kimi、智谱这些服务的 API key：在 设置 → TeX Lantern → AI 补全 的「用哪个」里选「兼容 OpenAI 的接口」，再填 key。按用量从你在那家的余额里扣。",
-      "No Claude Code or Codex? You can also use an API key from DeepSeek, Qwen, Kimi, Zhipu and similar services: under Settings → TeX Lantern → AI completion, pick “OpenAI-compatible API” in “Use”, then paste the key. It is billed from your balance with that service.") });
+      `平时的提示不用 AI。AI 用来续写、改写，或把白话变成公式（${how}）。选一种方式开启；跳过的话什么都不会发出去。`,
+      `Hints work without AI. AI continues, rewrites, or turns plain words into formulas (${how}). Pick one way to turn it on; if you skip, nothing is ever sent.`) });
+    const tools = listProviders().filter(x => !x.http);
+    if (tools.length) {
+      el.createDiv({ cls: "tl-setup-group", text: T("用电脑上的程序（走你的订阅）", "Use a program on this computer (your subscription)") });
+      for (const pr of tools) this.row(el, pr);
+    }
+    el.createDiv({ cls: "tl-setup-group", text: T("用 API key（电脑和手机都能用）", "Use an API key (computer and phone)") });
+    drawKeyCard(el, this.plugin, this.key, () => { if (!this.closed) this.draw(); });
     if (this.hint) el.createEl("p", { cls: "tl-setup-hint", text: this.hint });
     const foot = el.createDiv({ cls: "tl-setup-actions" });
     const checking = Object.values(this.states).some(x => x === "checking");

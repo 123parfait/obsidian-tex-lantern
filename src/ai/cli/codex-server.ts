@@ -6,6 +6,7 @@
 // plainer, or falls back to one `codex exec` per request, when a Codex version refuses any of this.
 import { ChildProcess, node } from "../../platform/node";
 import { platform } from "../../platform";
+import type { Effort } from "../provider";
 import type { TokenUsage } from "../usage";
 import { MODEL_UNAVAILABLE, NOT_SIGNED_IN, WarmLevel, authProblem, modelProblem } from "./process";
 import type { WarmProc } from "./warm-pool";
@@ -169,7 +170,10 @@ export class WarmCodex implements WarmProc {
   whenIdle(): Promise<void> { return this.pending ? new Promise(r => this.idleWaiters.push(r)) : Promise.resolve(); }
   private wakeIdle() { const w = this.idleWaiters; this.idleWaiters = []; w.forEach(f => f()); }
 
-  send(text: string, partial: (t: string) => void, timeoutMs = 90000, usage?: (u: TokenUsage | null) => void): Promise<string> {
+  /** You cancelled the request on its way: its turn is stopped, the process stays for the next one. */
+  cancel() { this.interrupt(); this.finish(new Error("cancelled")); }
+
+  send(text: string, partial: (t: string) => void, timeoutMs = 90000, usage?: (u: TokenUsage | null) => void, effort: Effort = "low"): Promise<string> {
     if (!this.child) this.start();
     if (this.dead) return Promise.reject(new Error(this.stderr || "codex stopped"));
     if (this.pending) return Promise.reject(new Error("busy"));
@@ -180,17 +184,18 @@ export class WarmCodex implements WarmProc {
       const timer = window.setTimeout(() => { this.interrupt(); this.finish(new Error("timeout")); }, timeoutMs);
       const cur: Pending = { resolve: t => { window.clearTimeout(timer); resolve(t); }, reject: e => { window.clearTimeout(timer); reject(e); }, partial, usage, acc: "", text: "", used: null };
       this.pending = cur;
-      void this.run(cur, text).catch((e: Error) => { if (this.pending === cur) this.finish(e); });
+      void this.run(cur, text, effort).catch((e: Error) => { if (this.pending === cur) this.finish(e); });
     });
   }
 
-  private async run(cur: Pending, text: string) {
+  private async run(cur: Pending, text: string, effort: Effort) {
     await this.ready;
     const th = await this.call("thread/start", threadParams(this.level, this.wanted, node.os().tmpdir(), this.level >= 2 ? this.mcp() : [])) as { thread?: { id?: string }; model?: string };
     if (this.pending !== cur) return;
     cur.thread = th.thread?.id;
     if (th.model) this.usedModel = th.model;
-    const t = await this.call("turn/start", { threadId: cur.thread, input: [{ type: "text", text, text_elements: [] }], ...(this.level >= 1 ? { effort: "low" } : {}) }) as { turn?: { id?: string } };
+    const t = await this.call("turn/start", { threadId: cur.thread, input: [{ type: "text", text, text_elements: [] }], ...(this.level >= 1 ? { effort } : {}) }) as { turn?: { id?: string } };
+    if (this.pending !== cur) return;
     cur.turn = t.turn?.id;
   }
 

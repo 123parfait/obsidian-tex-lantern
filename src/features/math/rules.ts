@@ -88,21 +88,21 @@ export function mathRules(pos: number, content: string, mode: Mode, before: stri
     }
     const out: Suggestion[] = [];
     const seen = new Set<string>();
-    const add = (z: [string, string, string], len: number) => {
+    const add = (z: [string, string, string], len: number, exact: boolean) => {
       if (seen.has(z[0])) return;
       seen.add(z[0]);
       const space = /^[\^_]/.test(z[1]) && len === zh[0].length && before[before.length - len - 1] === " " ? 1 : 0; // "x 平方"
-      out.push({ id: "zh:" + z[0], from: pos - len - space, pos, insert: z[1], replace: true, hint: typo ? typo + z[2] : `${z[0]} → ${z[2]}`, math: true, label: z[0] });
+      out.push({ id: "zh:" + z[0], from: pos - len - space, pos, insert: z[1], replace: true, hint: typo ? typo + z[2] : `${z[0]} → ${z[2]}`, math: true, label: z[0], fit: 2 * len + (exact ? 1 : 0) });
     };
     for (let len = w.length; len > 0; len--) {
       const tail = w.slice(w.length - len);
-      ZH.filter(z => z[0] === tail).forEach(z => add(z, len));
+      ZH.filter(z => z[0] === tail).forEach(z => add(z, len, true));
     }
     // Words that start with what was typed: only for 2+ characters or the whole run ("加上" must not suggest 上标)
     for (let len = w.length; len > 0; len--) {
       const tail = w.slice(w.length - len);
       if (len < 2 && len < w.length) continue;
-      ZH.filter(z => z[0].startsWith(tail) && z[0] !== tail).forEach(z => add(z, len));
+      ZH.filter(z => z[0].startsWith(tail) && z[0] !== tail).forEach(z => add(z, len, false));
     }
     return out;
   }
@@ -139,7 +139,7 @@ export function mathRules(pos: number, content: string, mode: Mode, before: stri
         if (startAt > 0 && /[a-z\\]/i.test(low[startAt - 1])) continue; // must start at a word boundary
         // "x squared": the space before goes too, or it would read "x ^{2}"
         const space = /^[\^_]/.test(tex) && low[startAt - 1] === " " ? 1 : 0;
-        const item: Suggestion = { id: "en:" + phrase, from: pos - k - space, pos, insert: tex, replace: true, hint: `${phrase} → ${shown}`, math: true, label: phrase };
+        const item: Suggestion = { id: "en:" + phrase, from: pos - k - space, pos, insert: tex, replace: true, hint: `${phrase} → ${shown}`, math: true, label: phrase, fit: 2 * k + (k === phrase.length ? 1 : 0) };
         (k === phrase.length ? exact : partial).push(item);
         break;
       }
@@ -176,10 +176,10 @@ export function mathRules(pos: number, content: string, mode: Mode, before: stri
     const typed = m[1];
     const out: Suggestion[] = [];
     const exact = COMMANDS.find(c => c.name === typed);
-    if (exact) out.push(ins("cmd:" + exact.name, pos, exact.tpl && !after.startsWith("{") ? exact.tpl : "", exact.hint, BS + exact.name));
+    if (exact) out.push({ ...ins("cmd:" + exact.name, pos, exact.tpl && !after.startsWith("{") ? exact.tpl : "", exact.hint, BS + exact.name), fit: 2 * typed.length + 1 });
     for (const c of COMMANDS)
       if (c.name.startsWith(typed) && c.name !== typed)
-        out.push(ins("cmd:" + c.name, pos, c.name.slice(typed.length) + (c.tpl ?? ""), c.hint, BS + c.name));
+        out.push({ ...ins("cmd:" + c.name, pos, c.name.slice(typed.length) + (c.tpl ?? ""), c.hint, BS + c.name), fit: 2 * typed.length });
     if (!out.length && !/^[a-zA-Z]/.test(after)) { const t = typoCommand(typed, pos - typed.length - 1, pos, true); if (t) return t; }
     return out;
   }
@@ -197,7 +197,7 @@ export function mathRules(pos: number, content: string, mode: Mode, before: stri
     if (!hits.length && !/^[a-zA-Z]/.test(after)) { const t = typoCommand(word, pos - word.length, pos, false); if (t) return t; }
     if (hits.length) return hits.map(c => ({
       id: "cmd:" + c.name, from: pos - word.length, pos, insert: BS + c.name + (c.tpl ?? ""), replace: true,
-      hint: c.hint + "（前面要加 \\）", math: true, label: BS + c.name,
+      hint: c.hint + "（前面要加 \\）", math: true, label: BS + c.name, fit: 2 * word.length + (c.name === word ? 1 : 0),
     }));
   }
 

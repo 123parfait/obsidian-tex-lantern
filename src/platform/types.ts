@@ -6,8 +6,13 @@ export interface Hotkey { modifiers: ("Mod" | "Ctrl" | "Meta" | "Shift" | "Alt")
 
 export interface OsPlatform {
   id: "windows" | "mac" | "linux" | "mobile";
-  /** Can run the local AI programs (Claude Code / Codex). False on phones and tablets. */
-  ai: boolean;
+  /**
+   * Can run the AI programs installed on a computer (Claude Code / Codex). False on phones and tablets: there AI
+   * works only through a web service with your own API key (ai/providers lists just those).
+   */
+  cli: boolean;
+  /** Said once next to the API key box when keeping a key safe needs something on this system (zh, en). */
+  keyNote?: [string, string];
   /** Mostly used with a finger: show a tap button to accept a suggestion (soft keyboards have no Tab). */
   touch: boolean;
 
@@ -18,7 +23,7 @@ export interface OsPlatform {
   /** Show a CodeMirror key name the way this OS writes it ("Ctrl-ArrowRight" → "Ctrl+→" or "⌃→"). */
   formatKey(cmKey: string): string;
 
-  // ---- Desktop only (never called when ai is false) ----
+  // ---- Desktop only (never called when cli is false) ----
   /** File names a CLI can have here, e.g. claude.exe / claude.cmd on Windows. */
   exeNames(name: string): string[];
   /** Places the official installers / package managers put CLIs. */

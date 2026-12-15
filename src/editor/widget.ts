@@ -60,15 +60,27 @@ function sizable(h: HTMLElement) {
   h.addEventListener("dblclick", e => { e.stopPropagation(); b.set(null); apply(null); });
 }
 
-/** The box starts at the cursor; near the right edge of a narrow note (a phone) it moves left to stay inside. */
+/** Room kept free under the box (Obsidian's status bar sits over the bottom of the note), and its smallest height. */
+const BOTTOM_ROOM = 40, MIN_BOX_H = 120;
+
+/** The box starts at the cursor; near the right edge of a narrow note (a phone) it moves left to stay inside,
+ *  and it is never taller or wider than the part of the note you can see below and right of it. */
 function keepInside(view: EditorView, h: HTMLElement) {
   view.requestMeasure({
-    read: () => ({ box: h.getBoundingClientRect(), area: view.scrollDOM.getBoundingClientRect() }),
-    write: ({ box, area }) => {
+    // On phones the on-screen keyboard covers the bottom of the window: what you can see ends above it
+    read: () => {
+      const vv = h.win?.visualViewport;
+      return { box: h.getBoundingClientRect(), area: view.scrollDOM.getBoundingClientRect(), winH: vv ? vv.offsetTop + vv.height : h.win?.innerHeight ?? Infinity };
+    },
+    write: ({ box, area, winH }) => {
       if (!h.isConnected || !box.width) return;
       const over = box.right - (area.right - 8);
       const shift = over > 0 ? -Math.min(over, Math.max(0, box.left - area.left - 4)) : 0;
-      h.setCssProps({ "--tl-shift": shift ? `${Math.round(shift)}px` : "" });
+      // A long answer: the box ends above the bottom of what you see (and the status bar), so its drag corner
+      // stays reachable; what does not fit scrolls inside the box
+      const bottom = Math.min(area.bottom, winH) - BOTTOM_ROOM;
+      const maxH = Math.max(MIN_BOX_H, Math.round(bottom - box.top));
+      h.setCssProps({ "--tl-shift": shift ? `${Math.round(shift)}px` : "", "--tl-max-h": `${maxH}px`, "--tl-max-w": `${Math.max(160, Math.round(area.right - 8 - box.left - shift))}px` });
     },
   });
 }
@@ -84,12 +96,29 @@ export function ghostLabel(text: string, replace: boolean, hasPreview: boolean):
   return hasPreview && chars.length > 36 ? chars.slice(0, 28).join("").trimEnd() + " …" : full;
 }
 
+/**
+ * For the gray text of an AI task: which state it shows, and what the keys do there, as buttons on phones (Esc;
+ * one piece and the piece back for an answer in pieces; the version before and after when there are several).
+ */
+export interface TaskBox {
+  dismiss: (view: EditorView) => void;
+  run?: (view: EditorView, what: "piece" | "back" | "prev" | "next") => void;
+  state: string;
+  /** [the one shown, how many]. */
+  versions?: [number, number];
+  pieces?: number;
+  took?: number;
+}
+const boxKey = (t?: TaskBox) => (t ? `${t.state}|${t.versions?.join("/") ?? ""}|${t.pieces ?? 1}|${t.took ?? 0}` : "");
+
 export class GhostWidget extends WidgetType {
   constructor(readonly text: string, readonly replace: boolean, readonly hint: string, readonly more: string, readonly preview?: Preview,
-    readonly onAccept?: (view: EditorView) => void, readonly busy = false) { super(); }
+    readonly onAccept?: (view: EditorView) => void, readonly busy = false, readonly task?: TaskBox,
+    /** Where it stands. A box with words only is placed again when the cursor moved on (a long hint near the right edge must not run out of the note while you type). */
+    readonly at = 0) { super(); }
   eq(o: GhostWidget) {
-    return o.text === this.text && o.hint === this.hint && o.replace === this.replace && o.more === this.more
-      && o.preview?.tex === this.preview?.tex && o.preview?.md === this.preview?.md && o.busy === this.busy;
+    return (o.at === this.at || !!this.preview) && o.text === this.text && o.hint === this.hint && o.replace === this.replace && o.more === this.more
+      && o.preview?.tex === this.preview?.tex && o.preview?.md === this.preview?.md && o.preview?.rest === this.preview?.rest && o.busy === this.busy && boxKey(o.task) === boxKey(this.task);
   }
   toDOM(view: EditorView) {
     const wrap = createSpan({ cls: "tl-ghost-wrap" });
@@ -97,13 +126,32 @@ export class GhostWidget extends WidgetType {
       const g = wrap.createSpan({ cls: "tl-ghost" });
       g.textContent = ghostLabel(this.text, this.replace, !!this.preview);
     }
-    // Phones and tablets: a button to tap instead of Tab (keeps the keyboard open)
-    const tap = platform.touch && this.text && this.onAccept;
-    if (this.hint || this.more || this.preview || tap) {
+    // Phones and tablets: buttons to tap instead of Tab and Esc (they keep the keyboard open)
+    const retry = this.task?.state === "task-error";
+    const tap = platform.touch && !!this.onAccept && ((!!this.text && !this.busy) || retry);
+    const task = this.task, tapOff = platform.touch && !!task;
+    if (this.hint || this.more || this.preview || tap || tapOff) {
       const h = wrap.createDiv({ cls: "tl-hint" });
-      if (tap) {
-        const b = h.createEl("button", { cls: "tl-accept", text: T("✓ 用它", "✓ Use it") });
-        b.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); this.onAccept!(view); });
+      if (tap || tapOff) {
+        const row = h.createDiv({ cls: "tl-taps" });
+        const button = (cls: string, text: string, run: (v: EditorView) => void) => {
+          const b = row.createEl("button", { cls, text });
+          b.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); run(view); });
+        };
+        const send = !!task && ["ask", "ask-deep", "ask-go", "task-change-go"].includes(task.state);
+        if (tap) button("tl-accept", retry ? T("↻ 再试一次", "↻ Try again") : (task?.pieces ?? 1) > 1 ? T("✓ 全收", "✓ Use all") : T("✓ 用它", "✓ Use it"), v => { this.onAccept!(v); });
+        else if (send && this.onAccept) button("tl-accept", T("✓ 发给 AI", "✓ Ask AI"), v => { this.onAccept!(v); });
+        const run = task?.run;
+        if (task && run && task.state === "task") {
+          // An answer in pieces: take just the lit one, or put the last one back; several versions: step through them
+          if ((task.pieces ?? 1) > 1) button("tl-tap", T("↓ 收一段", "↓ One piece"), v => run(v, "piece"));
+          if (task.took) button("tl-tap", T("↶ 撤一段", "↶ Piece back"), v => run(v, "back"));
+          if (task.versions) {
+            button("tl-tap" + (task.versions[0] > 1 ? "" : " is-off"), T("‹ 上一版", "‹ Older"), v => run(v, "prev"));
+            button("tl-tap" + (task.versions[0] < task.versions[1] ? "" : " is-off"), T("下一版 ›", "Newer ›"), v => run(v, "next"));
+          }
+        }
+        if (task && tapOff) button("tl-dismiss", task.state === "task" ? T("✕ 先收起", "✕ Close") : task.state.startsWith("task-change") ? T("✕ 不改了", "✕ Leave it") : T("✕ 取消", "✕ Cancel"), task.dismiss);
       }
       if (this.hint || this.more) {
         const line = h.createDiv();
@@ -114,7 +162,7 @@ export class GhostWidget extends WidgetType {
       if (this.preview && renderPreview) {
         const pv = h.createDiv({ cls: "tl-preview" });
         renderPreview(pv, this.preview);
-        if (pv.isConnected) sizable(h);
+        if (pv.parentElement === h) { h.addClass("tl-has-preview"); sizable(h); } // the renderer removes it when there is nothing to show
       }
       keepInside(view, h);
     }

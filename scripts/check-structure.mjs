@@ -22,6 +22,7 @@ const ALLOWED = {
   core: ["core"],
   feature: own => [own, "core", "i18n", "platform", "packages"],
   learning: ["learning", "core", "i18n"],
+  tasks: ["tasks", "core", "i18n"],
 };
 // services/ may use every part except the app shell (main.ts, commands.ts). These never touch Obsidian,
 // so the whole path from text to gray text and the learning can run in plain tests.
@@ -53,7 +54,7 @@ for (const f of files) {
     } else target = "packages";
     if (a === "services" && NO_SHELL.includes(target)) { problems.push(`${r}: services may not import ${target}`); continue; }
     const allowed = a.startsWith("features/") ? ALLOWED.feature(a) : ALLOWED[a];
-    if (allowed && !allowed.includes(target) && !(target === "packages" && a !== "core" && a !== "platform" && a !== "i18n" && a !== "learning"))
+    if (allowed && !allowed.includes(target) && !(target === "packages" && a !== "core" && a !== "platform" && a !== "i18n" && a !== "learning" && a !== "tasks"))
       problems.push(`${r}: ${a} may not import ${target} ("${spec}")`);
   }
 }

@@ -4,7 +4,7 @@ import { envPath, plusFormat, run, unique } from "./shared";
 
 export const windows: OsPlatform = {
   id: "windows",
-  ai: true,
+  cli: true,
   touch: false,
   keyLabels: { next: "Alt+]", prev: "Alt+[", ai: "Alt+/", word: "Ctrl+→", palette: "Ctrl+P" },
   keyBindings: { next: "Alt-]", prev: "Alt-[", word: "Ctrl-ArrowRight", ai: "Alt-/" },

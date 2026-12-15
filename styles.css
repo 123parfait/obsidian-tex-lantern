@@ -123,14 +123,32 @@ body.tl-popup-open .tl-ghost-wrap {
   background: var(--background-modifier-hover);
   border-radius: 2px;
 }
-/* Phones and tablets: tap to accept (soft keyboards have no Tab) */
-.tl-hint .tl-accept {
-  pointer-events: auto;
-  display: block;
+/* Phones and tablets: buttons to tap in place of Tab and Esc (soft keyboards have neither). Big enough for a
+   finger, and next to each other at the top of the box, where the on-screen keyboard does not cover them */
+.tl-hint .tl-taps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 2px 0 4px;
-  padding: 4px 12px;
+}
+.tl-hint .tl-accept,
+.tl-hint .tl-tap,
+.tl-hint .tl-dismiss {
+  pointer-events: auto;
+  min-height: 36px;
+  min-width: 44px;
+  padding: 4px 14px;
   font-size: 1.1em;
 }
+.tl-hint .tl-tap,
+.tl-hint .tl-dismiss {
+  color: var(--text-muted);
+  background: transparent;
+  box-shadow: none;
+  border: 1px solid var(--background-modifier-border);
+}
+/* The first or the last version: nothing further that way */
+.tl-hint .tl-tap.is-off { opacity: 0.4; }
 /* Phones: the words wrap, but the box keeps the width they need (up to most of the screen). Its place is a
    zero-width spot at the cursor, so without a width of its own it would shrink to one letter per line. */
 .is-mobile .tl-hint {
@@ -194,6 +212,14 @@ body.tl-popup-open .tl-ghost-wrap {
   .tl-spin { animation-duration: 2.4s; }
 }
 
+/* A box with a preview (phones too): a long one scrolls inside, with the wheel or a finger, and never ends below
+   what you can see (editor/widget.ts keepInside sets --tl-max-h); scrolling it does not scroll the note behind */
+.tl-hint.tl-has-preview {
+  pointer-events: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: min(70vh, var(--tl-max-h, 70vh));
+}
 /* A box with a preview: drag its bottom-right corner to make it bigger or smaller (kept for the next ones);
    double click for the size that fits. What is inside wraps to the new width. */
 .tl-hint.tl-sizable {
@@ -202,8 +228,8 @@ body.tl-popup-open .tl-ghost-wrap {
   overflow: auto;
   min-width: 160px;
   min-height: 48px;
-  max-width: 90vw;
-  max-height: 70vh;
+  max-width: min(90vw, var(--tl-max-w, 90vw));
+  max-height: min(70vh, var(--tl-max-h, 70vh));
 }
 .tl-hint.tl-sized {
   width: var(--tl-box-w);
@@ -224,3 +250,66 @@ body.tl-popup-open .tl-ghost-wrap {
 .tl-hint.tl-sizable .tl-preview img {
   max-width: 100%;
 }
+
+/* AI tasks (";;" / ";;;" requests working in the background): the request itself is lightly underlined, and a small
+   mark at the end of its line says how far it is. Clicking the mark goes there */
+.tl-task-req {
+  border-bottom: 1px dotted var(--text-faint);
+}
+.tl-task {
+  display: inline-block;
+  margin-left: 0.8em;
+  padding: 0 8px;
+  font-size: 0.75em;
+  line-height: 1.6;
+  vertical-align: 0.1em;
+  border-radius: 10px;
+  white-space: nowrap;
+  color: var(--text-muted);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+  user-select: none;
+}
+.tl-task.is-ready {
+  color: var(--text-success);
+  border-color: rgba(var(--color-green-rgb), 0.4);
+  background: rgba(var(--color-green-rgb), 0.08);
+}
+.tl-task.is-failed {
+  color: var(--text-warning);
+  border-color: rgba(var(--color-orange-rgb), 0.4);
+}
+.tl-task.is-queued { opacity: 0.8; }
+/* Phones: a bigger target for a finger */
+.is-mobile .tl-task {
+  padding: 3px 12px;
+  font-size: 0.85em;
+}
+body.tl-popup-open .tl-task { display: none; }
+
+/* Selected text that a ";;" request is about: it stays marked like a selection while the request is written and
+   while AI works on it (the real selection is gone once the cursor stands in the request) */
+.tl-sel-target {
+  background: var(--text-selection);
+  border-radius: 2px;
+}
+/* A long answer taken piece by piece: the piece that goes in next is lit, what comes after it waits dimmed */
+.tl-preview .tl-piece-now {
+  border-left: 3px solid var(--interactive-accent);
+  padding-left: 8px;
+  background: var(--background-modifier-hover);
+  border-radius: 2px;
+}
+.tl-preview .tl-piece-rest {
+  opacity: 0.55;
+  padding-left: 11px;
+}
+.tl-setup-form { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.tl-setup-form input { flex: 1; min-width: 160px; }
+.tl-setup-lines { white-space: pre-line; }
+.tl-setup-group { margin: 16px 0 4px; font-size: var(--font-ui-small); font-weight: 600; color: var(--text-muted); }
+.tl-setup-head { display: flex; align-items: baseline; gap: 8px; }
+.tl-setup-key .tl-setup-form select { flex: 0 0 auto; max-width: 46%; }
+.tl-setup-key .tl-setup-model { flex: 0 1 30%; min-width: 120px; }
+.tl-setup-key a { color: var(--text-accent); }

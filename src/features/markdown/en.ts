@@ -50,10 +50,12 @@ const EN: Record<string, string> = {
   "close-strike": "Add ~~ to close; the text in between is crossed out",
   "close-italic": "Add * to close; the text in between turns italic",
   "close-italic-u": "Add _ to close; the text in between turns italic",
-  "close-code": "Add ` to close; the text in between shows as code",
+  "close-code": "Close it with as many ` as opened it; the text in between shows as code",
 };
 
 export function markdownEn(s: Suggestion): string | null {
+  // AI answers share the "task" id with checkboxes and already have a localized hint.
+  if (s.id === "task" && s.task !== undefined) return null;
   if (s.id === "heading") return `Add a space for a level-${s.label ?? 1} heading (more # = smaller text)`;
   if (s.id === "extend-math") return "This is math too — put it inside the formula";
   if (s.id === "wrap-math" && s.label) // a typo was read past: show the right spelling

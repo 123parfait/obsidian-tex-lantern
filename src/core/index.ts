@@ -1,10 +1,10 @@
 // The core: where the cursor is, what a suggestion looks like, the pipeline, the feature registry.
 // Depends on nothing else in src/ (see ARCHITECTURE.md).
 export * from "./types";
-export { isQuiet, isMoney, mathContext, contextAt, carryContext } from "./context";
+export { isQuiet, isMoney, endsInUnitPrice, mathContext, contextAt, carryContext } from "./context";
 export type { MathCtx, Mode, Zone, DocLike } from "./context";
 export { suggest, enHint } from "./engine";
-export { baseSure, bySure, DEFAULT_SURE } from "./confidence";
+export { baseSure, byFit, bySure, DEFAULT_SURE } from "./confidence";
 export { previewable, previewMarkdown, spaceTable } from "./preview";
 export { plainMath, leadingMath, messyMath, wholeMath, fixTypos, inFilePath } from "./plain-math";
 export { editDistance, nearestWord, fixZhTypos } from "./fuzzy";

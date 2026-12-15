@@ -4,6 +4,8 @@ import { Decoration, DecorationSet, EditorView } from "@codemirror/view";
 import type { GhostCtx } from "../plugin-context";
 import { contextKey } from "../learning/habits";
 import { Ghost, clearEffect, cycleEffect, setEffect } from "./state";
+import { markTask, openTask, taskChanged, unmarkTask } from "./task-marks";
+import { targetEffect } from "./sel-guard";
 import { GhostWidget } from "./widget";
 import { moreNote } from "./more-note";
 import { normalEditor } from "./guard";
@@ -11,6 +13,11 @@ import { askedOn } from "../services/ask";
 import { platform } from "../platform";
 import { Suggestion, baseSure } from "../core";
 import type { Transaction } from "@codemirror/state";
+
+/** Gray text that sends a request when taken (on phones it gets a button for that, there is no Tab). */
+const SENDS = ["ask", "ask-deep", "ask-go"];
+/** Gray text of a request being started that Esc leaves (on phones it gets the ✕ button for that). */
+const LEAVES = ["ask-here", "sel-hold"];
 
 /** Below this, a suggestion waits for a short pause in typing before it shows (editor/watcher.ts shows it then):
  *  a bare word like "表格" at the start of a sentence, the lone "$" tip. Sure ones show at once. */
@@ -46,6 +53,12 @@ export function makeGhostField(plugin: GhostCtx) {
       if (tr.effects.some(e => e.is(clearEffect))) return null;
       if (!plugin.settings.enabled || !normalEditor(tr.state)) return null;
       for (const e of tr.effects) if (e.is(setEffect)) return e.value;
+      // The cursor is on the request of an AI task: its state, or its answer, is what shows there
+      if (plugin.taskGhost && (tr.docChanged || tr.selection || tr.effects.some(e => e.is(taskChanged) || e.is(markTask) || e.is(unmarkTask) || e.is(openTask) || e.is(targetEffect)))) {
+        const task = plugin.taskGhost(tr.state);
+        if (task) return task;
+        if (value?.items[0]?.task !== undefined) value = null; // that task is gone, or the cursor left it
+      }
       // While an input method is still composing (pinyin), stay out of the way; watcher.ts computes on compositionend
       if (tr.isUserEvent("input.type.compose")) return null;
       // Typing, or Backspace (changed your mind: "$123$" back to "$" gets the same hint as typing "$"), or any delete
@@ -73,9 +86,14 @@ export function makeGhostField(plugin: GhostCtx) {
       const shown = plugin.shown(s);
       if (!shown.insert && !shown.hint && !(plugin.settings.showPreview && s.preview && shown.insert)) return Decoration.none;
       // Text after the cursor that Tab will replace (e.g. "sqrt3" after a new $) is struck through
-      const replaced = s.to && s.to > s.pos ? [Decoration.mark({ class: "tl-will-replace" }).range(s.pos, s.to)] : [];
+      const replaced = s.to && s.to > s.pos && (shown.insert || s.task === undefined) ? [Decoration.mark({ class: "tl-will-replace" }).range(s.pos, s.to)] : [];
+      // An AI task: on phones its box also gets buttons for what the keys do there (close or cancel, try again,
+      // one piece, the piece back, other versions)
+      const ui = s.taskUi;
+      const forTask = s.task === undefined && !SENDS.includes(s.id) && !LEAVES.includes(s.id) ? undefined : { dismiss: (v: EditorView) => { plugin.dismissNow(v); }, run: (v: EditorView, what: "piece" | "back" | "prev" | "next") => { plugin.taskDo(v, what); },
+        state: s.id, versions: ui?.versions, pieces: ui?.pieces ?? 1, took: ui?.took ?? 0 };
       return Decoration.set([...replaced, Decoration.widget({ widget: new GhostWidget(shown.insert, s.replace, shown.hint, moreNote(g, plugin.settings.learned),
-        plugin.settings.showPreview ? s.preview : undefined, v => plugin.acceptNow(v), s.id === "ai-wait"), side: 1 }).range(s.pos)], true);
+        plugin.settings.showPreview ? s.preview : undefined, v => plugin.acceptNow(v), s.id === "ai-wait" || s.id === "task-run", forTask, s.pos), side: 1 }).range(s.pos)], true);
     }),
   });
 }

@@ -13,6 +13,7 @@ import { effectiveKeys } from "./settings/keys";
 import type { AiProvider, ModelChoice } from "./ai/provider";
 import { AiSetupModal } from "./ui/ai-setup";
 import { CoachSettings, DEFAULTS, migrateSettings } from "./settings/settings";
+import { forDevice, forFile } from "./settings/device";
 import { CoachSettingTab } from "./settings/tab";
 import { Ghost, slotField } from "./editor/state";
 import { attachPreview } from "./editor/widget";
@@ -34,6 +35,9 @@ import { LearningService } from "./services/learning-service";
 import type { AutoAi } from "./services/ai-gate";
 import { AiService } from "./services/ai-service";
 import { PracticeService } from "./services/practice-service";
+import { TaskService } from "./services/task-service";
+import { TaskViewHost, makeTaskView } from "./editor/task-view";
+import { makeSelGuard } from "./editor/sel-guard";
 import { AiProblem, checkAi } from "./services/ai-health";
 import { getApiKey, setApiKey } from "./settings/api-key";
 import { contextCarry } from "./editor/context-carry";
@@ -52,6 +56,8 @@ export default class TexLantern extends Plugin implements PluginContext {
   ghostField: StateField<Ghost | null> | null = null;
   /** Accept the suggestion now (set by the keymap; used by the tap button on phones). */
   acceptNow: (view: EditorView) => boolean = () => false;
+  dismissNow: (view: EditorView) => boolean = () => false;
+  taskDo: PluginContext["taskDo"] = () => false;
 
   readonly learning = new LearningService({
     list: () => this.app.vault.getMarkdownFiles().map(f => f.path),
@@ -70,6 +76,18 @@ export default class TexLantern extends Plugin implements PluginContext {
   });
   private learnedPath(k: number) { return `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/learned/${k}.json`; }
   readonly aiService = new AiService(this);
+  /** AI tasks: ";;" and ";;;" requests that work in the background and wait at their place. */
+  readonly tasks = new TaskService({
+    settings: () => this.settings,
+    saveSoon: () => this.saveSoon(),
+    ask: (prompt, how) => this.aiService.client.ask(prompt, how),
+    mayAsk: auto => (auto ? this.aiService.askOn() : this.aiService.manualAllowed()),
+    aiOn: () => this.aiService.askOn(),
+    failure: code => this.aiService.noteFailure(code),
+    styleNote: () => this.styleNote(),
+    noteOf: state => this.noteOf(state),
+    preview: (state, items) => attachPreview(state, items),
+  });
   readonly practice = new PracticeService(this);
   readonly suggestions = new SuggestionService({
     settings: () => this.settings,
@@ -96,7 +114,6 @@ export default class TexLantern extends Plugin implements PluginContext {
    * chosen AI is still there first (no AI program runs at start-up at all).
    */
   aiWarm() {
-    if (!platform.ai) return;
     if (this.aiChecked) { this.aiService.warmUp(); return; }
     this.aiChecked = true;
     void this.checkAiNow().then(p => { if (!p) this.aiService.warmUp(); });
@@ -109,7 +126,17 @@ export default class TexLantern extends Plugin implements PluginContext {
   shown(s: Suggestion): Shown { return this.suggestions.shown(s); }
   aiFormulaOn(): boolean { return this.aiService.formulaOn(); }
   aiSuggest(view: EditorView, auto = false, gate: AutoAi = "prose") { return this.aiService.suggest(view, auto, gate); }
-  aiAsk(view: EditorView, from: number, request: string, auto = false) { return this.aiService.ask(view, from, request, auto); }
+  aiAsk(view: EditorView, from: number, request: string, auto = false, deep = false) { this.tasks.send(view, from, request, deep, auto); }
+  /** ";;request" at the cursor, sent with the AI key. */
+  sendTask(view: EditorView, from: number, request: string, deep: boolean) { this.tasks.send(view, from, request, deep); }
+  taskGhost(state: EditorState) { return this.tasks.ghost(state); }
+  private noteOf(state: EditorState): string { return state.field(editorInfoField, false)?.file?.path ?? ""; }
+  /** What the marks of AI tasks in an editor need of the task service. */
+  private taskView(): TaskViewHost {
+    const t = this.tasks;
+    return { get: id => t.board.get(id), attach: v => t.attach(v), detach: v => t.detach(v), seen: (m, d) => t.seen(m, d), lost: (ids, v) => t.lost(ids, v), restore: v => t.restore(v),
+      noteOf: st => this.noteOf(st), gaveBack: (id, piece) => t.gaveBack(id, piece), retook: (v, id, from, to) => t.retook(v, id, from, to) };
+  }
   modelList(provider: AiProvider): ModelChoice[] { return this.aiService.modelList(provider); }
   refreshModels(provider: AiProvider, exe: string, version: string | null) { return this.aiService.refreshModels(provider, exe, version); }
   /** A suggestion was taken with Tab (counts it; keeps AI formulas you took). */
@@ -126,7 +153,6 @@ export default class TexLantern extends Plugin implements PluginContext {
   isPracticeFile(f: TFile | null | undefined): boolean { return this.practice.isPracticeFile(f); }
   /** Check the chosen AI quietly (no request, no quota) and show or clear the ⚠. */
   async checkAiNow(): Promise<AiProblem | null> {
-    if (!platform.ai) return null;
     const before = this.settings.aiReady;
     try {
       this.aiProblem = await checkAi(this.settings, { provider: getProvider(this.settings.aiBackend), modelList: p => this.modelList(p), refreshModels: (p, e, v) => this.refreshModels(p, e, v), apiKey: () => this.apiKey() });
@@ -173,7 +199,7 @@ export default class TexLantern extends Plugin implements PluginContext {
   /** Use the keys from the settings: rebuild the editor key bindings and the key names shown in hints. */
   applyKeys(refresh = true) {
     setKeyLabels(effectiveKeys(this.settings.keys));
-    if (platform.touch) KEYS.accept = "✓"; // texts say "按 ✓ 用它": tap the ✓ in the hint box
+    if (platform.touch) { KEYS.accept = "✓"; KEYS.dismiss = "✕"; } // texts say "按 ✓ 用它", "✕ 取消": tap the buttons in the hint box
     if (!refresh || !this.ghostField) return;
     this.keymapSlot.splice(0, this.keymapSlot.length, makeKeymap(this, this.ghostField));
     this.app.workspace.updateOptions();
@@ -198,7 +224,7 @@ export default class TexLantern extends Plugin implements PluginContext {
   saveNow(): Promise<void> {
     if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
     if (this.unloaded) return Promise.resolve();
-    return this.saveData(this.settings);
+    return this.saveData(forFile(this.settings, !platform.cli));
   }
   private unloaded = false;
 
@@ -212,9 +238,9 @@ export default class TexLantern extends Plugin implements PluginContext {
   }
 
   async onload() {
-    if (Platform.isMobile) usePlatform(mobile); // phones/tablets: no AI, tap to accept
+    if (Platform.isMobile) usePlatform(mobile); // phones/tablets: tap to accept, AI only with an API key
     registerBuiltIns();
-    this.settings = migrateSettings(await this.loadData());
+    this.settings = forDevice(migrateSettings(await this.loadData()), !platform.cli, id => !!getProvider(id));
     this.learning.load(this.settings.habits);
     this.applyLanguage();
 
@@ -223,7 +249,8 @@ export default class TexLantern extends Plugin implements PluginContext {
     const field = makeGhostField(this);
     this.ghostField = field;
     this.keymapSlot.push(makeKeymap(this, field));
-    this.registerEditorExtension([contextCarry, field, slotField, makeWatcher(this, field), this.keymapSlot, pairDeleteKeymap(this), makeMathView(this, field), makeSelectionWatcher(this, field), makeLineCheck(this, field), makeLineLeave(this), makePracticeCards(this.practice, field, () => this.settings.enabled)]);
+    this.registerEditorExtension([contextCarry, field, slotField, makeWatcher(this, field), makeTaskView(this.taskView(), field),
+      makeSelGuard({ on: () => this.settings.enabled && this.aiService.askOn(), trigger: () => this.settings.askTrigger, warm: () => this.aiWarm() }), this.keymapSlot, pairDeleteKeymap(this), makeMathView(this, field), makeSelectionWatcher(this, field), makeLineCheck(this, field), makeLineLeave(this), makePracticeCards(this.practice, field, () => this.settings.enabled)]);
     this.applyKeys(false);
     registerCommands(this);
     this.addSettingTab(new CoachSettingTab(this.app, this));
@@ -241,11 +268,12 @@ export default class TexLantern extends Plugin implements PluginContext {
     });
     this.registerEvent(this.app.workspace.on("file-open", f => this.relearn(f, 1500)));
     this.registerEvent(this.app.vault.on("modify", f => this.relearn(f)));
-    this.registerEvent(this.app.vault.on("delete", f => this.learning.remove(f.path)));
-    this.registerEvent(this.app.vault.on("rename", (f, old) => this.learning.rename(old, f.path)));
+    this.registerEvent(this.app.vault.on("delete", f => { this.learning.remove(f.path); this.tasks.deleted(f.path); }));
+    this.registerEvent(this.app.vault.on("rename", (f, old) => { this.learning.rename(old, f.path); this.tasks.renamed(old, f.path); }));
   }
 
   onunload() {
+    this.tasks.stop(); // before the AI programs: every request on its way is cancelled, not failed
     this.aiService.unload();
     this.learning.stop();
     this.practice.stop();

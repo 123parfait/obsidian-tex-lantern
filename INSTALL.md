@@ -1,0 +1,154 @@
+# TeX Lantern v0.5.0 install guide
+
+Learn Markdown and formulas while you type: a gray prediction appears after the cursor, and Tab takes it. Works on computers (Windows / Mac / Linux) and on phones and tablets. Needs Obsidian 1.8.7 or newer (Settings → About shows your version).
+
+[README](README.md) · [简体中文](INSTALL.zh-CN.md) · [Privacy](docs/privacy.md)
+
+## First install
+1. Open the folder of your Obsidian vault and go into `.obsidian/plugins/`. If you can't see `.obsidian`, turn on "show hidden items" in your file manager (on a Mac press ⌘⇧.).
+2. Create `tex-lantern` here and put `main.js`, `manifest.json` and `styles.css` from the [same release](https://github.com/123parfait/obsidian-tex-lantern/releases) inside it. If you have a packaged plugin zip, extract its `tex-lantern` folder here instead. Avoid nesting two folders of that name.
+3. Open Obsidian → Settings → Community plugins → turn off "Restricted mode" → click refresh → turn on "TeX Lantern".
+
+## Upgrading (from 0.4.x or older)
+1. Turn TeX Lantern off in Obsidian first.
+2. Replace the old files in `.obsidian/plugins/tex-lantern/` with the three new ones. Don't delete `data.json` in the same folder: it holds your settings and progress.
+3. Back in Obsidian, turn TeX Lantern on again (or restart Obsidian).
+4. If an older `.obsidian/plugins/keyboard-coach` folder is still there, delete it, or the gray text shows up twice.
+5. The old "TeX Lantern beginner practice" note is no longer used (the levels now live in "TeX Lantern practice ground"). Delete it if you like.
+6. After upgrading, AI does not start by itself: open "AI setup" and click "Use this", or turn on "Let TeX Lantern use AI" in the settings. Until then AI sends nothing.
+7. If you already have "TeX Lantern practice ground", it is tidied up the next time you open the levels (levels you haven't reached are folded away until you get there). Everything you wrote stays. The old level side panel closes by itself. Settings, learned habits and hidden hints are all kept.
+
+## First start
+1. It asks "Do you know Markdown?". "Not yet, show me" starts the levels; "Yes, let me write" skips practice, with fewer hints that fade faster. Closing the window skips everything; you can change it all later in the settings.
+2. Then "Set up AI first", in two groups:
+   - "Use a program on this computer (your subscription)": Claude Code and Codex are found automatically. Click "Install" if one is missing, "Sign in" if you're not signed in, then "Use this".
+   - "Use an API key (computer and phone)": pick a service, click "Get a key ↗", paste the key into the box and click "Check and use". "Other (OpenAI-compatible)" lets you type the address and model yourself.
+   Click "Not now, turn it on later in settings" to keep AI off; you can do this later from "AI setup" in the settings.
+3. Levels: the level cards are in the note "TeX Lantern practice ground". The empty line under a card shows in gray what to type; type it or press Tab. When it's right the card turns green and the next level starts; a passed level becomes one green line "✓ Level N done". When something is wrong the card says what (for example no space after #, or the input method is still in Chinese). Cards have "Back", "Skip" and "Later".
+   - Basic levels: headings, numbered lists, to-dos, bold, formulas, fractions, tables, a table from "rows and columns", note links.
+   - More levels: no symbols needed, write math the way you say it, guess a whole formula, Tab out of brackets, see brackets clearly, say what you want with ;; (for example ;;3x3 matrix, answered locally), and two you can skip: complete your common phrases and let AI help (not on phones).
+4. To practise again: open the command palette (Ctrl+P on Windows, ⌘P on a Mac) and search "levels", or click "Start / continue" in the settings.
+
+[View a practice level](docs/gifs/practice-en.png)
+
+## Everyday use
+| What | Windows / Linux | Mac |
+| --- | --- | --- |
+| Take the prediction | Tab | Tab |
+| Dismiss it | Esc | Esc |
+| Take only the next word | Ctrl+→ | ⌥→ |
+| Another prediction | Alt+] / Alt+[ | ⌃] / ⌃[ |
+| Ask AI | Alt+/ | ⌃/ |
+
+- Every key can be changed: Settings → TeX Lantern → Keys (for example make → take the hint). Hints then show the key you picked. "Ask AI" is changed there too; it works anywhere in a note.
+- In a template, Tab jumps to the next dotted box.
+- No symbols to remember: start a line with words like "table", "todo" or "quote" and the matching structure is offered.
+- A tip you have seen a few times hides by itself. Press Esc on the same hint 3 times in a row and it stops showing; the settings can bring it back.
+- Click the small ✦ TeX light in the bottom right corner to pause.
+- Code blocks, inline code and prices like `$5` or `$5/month` stay quiet.
+- Turning off "Learn from my notes" in the settings works at once and clears what was learned.
+- It learns how you write: what you pick often moves up, and formulas and phrases from your own notes are used for completion, all on your device, with no AI quota. Each folder keeps its own habits, and when you change something you accepted, next time it offers your version. No amount of learning puts a looser match ahead of an exact one.
+- "My habits": Settings → TeX Lantern → My habits (or search "my habits" in the command palette) shows what it remembers. Delete items one by one or all at once, or export and import them to another computer.
+
+## Writing formulas
+- No `$` needed: write `3^2+4^2`, `sqrt3`, `6 divided by 3`, pause, press Tab, and the whole thing becomes a formula. Adding a `$` before math you already wrote wraps it too.
+- Typos are fine: one or two wrong letters (`sqrr`, `frca`) are still recognised, and the hint shows the right spelling.
+- Long, messy math goes to AI: if AI is ready, a pause brings the whole formula; without AI there is no hint, never a half-fixed one.
+- Guess a whole formula: write "by the Pythagorean theorem" and type `$`; the gray text offers the whole formula, first from common formulas and your notes, then from AI if it is ready (the same text is asked only once; can be turned off).
+- In a formula, when `}` `)` `]` comes right after the cursor, Tab jumps over it.
+- With nothing between `$|$` or `{|}`, one Backspace deletes both sides.
+- `^10` becomes `^{10}`, `a/b` can become a fraction, and `(` `)` around something tall like a fraction can become brackets that grow with it.
+- While the cursor is in a formula, a preview shows below; brackets are colored, and the pair around the cursor lights up.
+- All of these are under Settings → TeX Lantern → While writing formulas, each with its own switch.
+
+## Platforms
+
+| Feature | Windows, macOS and Linux | Phones and tablets |
+| --- | --- | --- |
+| Local completion, previews and practice | Yes | Yes |
+| Accept or dismiss | Tab or Esc | ✓ or ✕ in the hint |
+| API services | Yes | Yes |
+| Claude Code and Codex CLI | Yes | No |
+
+## Phones and tablets
+- Install the same way: put the `tex-lantern` folder into the vault's `.obsidian/plugins/` (you can do it on a computer and sync), then turn it on in Obsidian.
+- There is no Tab key: a "✓ Use it" button sits next to the gray text; tap it to take it.
+- AI works on phones too, but only with an API key (Claude Code and Codex can't run there): on the phone open Settings → TeX Lantern → AI completion, choose "Your own API key", pick a service, enter the key once more (each device keeps its own key) and turn on "Let TeX Lantern use AI".
+- Phone and computer each keep their own AI choice: picking a service on the phone doesn't change the Claude Code / Codex the computer uses.
+- `;;` on a phone: type `;;` and what you want, then tap "✓ Ask AI" in the hint box. When the answer is ready, the box has "✓ Use all", "↓ One piece", "↶ Piece back", "‹ Older", "Newer ›" and "✕".
+- Everything else (hints, levels, formula guesses, habits) works the same.
+
+## AI (optional)
+There are two ways to use AI; pick one:
+- Claude Code or Codex already signed in on your computer: your own subscription, no API key (steps 1–5 below).
+- Your own API key: OpenAI, Claude, Gemini, OpenRouter, DeepSeek, Qwen, Kimi, Zhipu, or any other OpenAI-compatible service (see "With an API key" below). A model running on your own computer (like Ollama or LM Studio) needs no key.
+
+1. Settings → TeX Lantern → AI completion → "Use": pick Claude Code or Codex.
+2. Click "Check". Click "Install" if it's missing, "Sign in" if you're not signed in. A terminal window runs the official command; follow its prompts.
+3. Pick the "Model" from the list (for Claude Code, haiku is the fastest and cheapest). The list refreshes after "Check" or an AI update.
+4. Click "Speed test" to see how fast it is.
+5. Write a plain sentence, like "x squared over 2", and press Alt+/ (⌃/ on a Mac). AI turns it into a formula, or continues your sentence.
+
+**With an API key** (no Claude Code / Codex):
+1. Sign up on the service's developer platform, add a little credit, and create an API key.
+2. Settings → TeX Lantern → AI completion → "Use": choose "Your own API key".
+3. Under "Service" pick one (OpenAI, Claude, Gemini, OpenRouter, DeepSeek, Qwen, Kimi, Zhipu); the address and a recommended model are filled in. For another service choose "Other (type the address)" and paste the base URL from its docs (starting with https; a model on your own computer or network may use http).
+4. Paste the key into "API key", turn on "Let TeX Lantern use AI" and click "Check": it tells you whether the address and key work and which models the key may use, then asks AI for one quick and one deep answer to show how long each takes. This uses a tiny bit of credit.
+- The plugin then goes online: each AI request is sent straight from your device to the address you filled in, through nobody else, and billed to your balance there.
+- On Linux, keys are stored encrypted only when GNOME Keyring or KWallet is running.
+- Use `;;` for quick answers and `;;;` for deeper analysis. Reasoning behavior, latency and cost vary by provider and model.
+- The key is kept in Obsidian's secret storage (Obsidian 1.11.4 and newer), not in the plugin's settings file; on older Obsidian it is kept in the plugin's data.json.
+- When something fails, a plain-words note next to the cursor says why: wrong key, no credit left, no such model, too many requests, no network, or a wrong address (often a missing /v1).
+
+**How much AI** (Settings → TeX Lantern → How much AI):
+
+| Mode | Ask AI with the key | Formula guess at $, rewriting long math | Requests it may send by itself per day |
+| --- | --- | --- | --- |
+| Local only | ✗ | ✗ | 0 |
+| Save quota (default) | ✓ | ✗ | 0 |
+| Balanced | ✓ | ✓ | 50 |
+| Smart first | ✓ | ✓ | 200 |
+
+From 0.5.0 on, no mode continues your text just because you stop: you may be thinking.
+
+- Local rules and your habits work in every mode. A mode never turns AI on for you; without "Let TeX Lantern use AI" nothing is sent in any mode.
+- At the daily limit it quietly uses local completion only, with no pop-up.
+- When the local answer is sure, AI is not asked: "by the Pythagorean theorem $" is in the common formula list, so no request is sent.
+- AI answers you accepted are kept on your device. Once you took the answer for "three-phase AC voltage", writing "three-phase voltage" later gives the same formula at no cost. You can see, delete and export them in "My habits".
+- "AI use today" shows requests (including failures and retries), real tokens as reported by the AI, requests saved, acceptance rate, local solve rate and the weekly trend. Requests whose program reported no tokens are marked as rough estimates. These count only TeX Lantern's own requests and say nothing about how much of your subscription is left.
+
+In code blocks, `inline code` and the properties at the top of a note, AI never sends anything by itself; after turning AI off or pausing the plugin, waiting requests are not sent either.
+
+<a name="ai-tasks"></a>
+
+## Let AI write: `;;` and `;;;`
+Two semicolons: AI helps you write. Three: AI helps you think.
+
+- **`;;` plus a sentence**, like `;;3x3 matrix` or `;;translate the paragraph above into Chinese`, then Tab. What can be answered locally is answered at once; only the rest goes to AI.
+- **Just `;;`**: one gray line tells you what you can do there. On an empty line, write what you want; after text, Tab continues it; in a formula, say what formula you want.
+- **No waiting**: after Tab sends it, keep writing elsewhere. A small mark at the end of that line shows: writing, queued, ✓ ready, ⚠ failed. Requests can run in parallel. Extra requests queue automatically. Editing or deleting a pending request cancels its task. If the note was changed while closed and the place can't be found, the answer is not dropped somewhere random: get it back with the command "Bring back the latest AI answer". The answer shows in gray only when the cursor returns to the request text; Tab takes it, and one undo puts things back.
+- **Recover an answer** with “Bring back the latest AI answer” if a sync edit makes the original position uncertain. Up to five answers stay in memory for 30 minutes or until the plugin stops. Cancelled tasks are excluded.
+- **Select text, then type `;;`**: the text is not replaced. Write how to change it (like `;;shorter`) and press Tab. The changed text waits in gray; another Tab puts it in, and one undo brings the original back. Esc leaves at any time, text and selection untouched.
+- **Not happy? Keep changing it**: on the answer, type `;;use per-unit values` and press Tab for the next version. Up to 10 versions are kept.
+- **Long answers piece by piece**: the answer is split into pieces; the lit one is the next.
+- **`;;;` is deep analysis**: AI reads the note around the request and thinks longer. It is slower and uses more quota, so it is only sent when you press Tab.
+- **Answers stay short**: a `;;` answer is asked to be short. If it still gets too long, only its whole pieces are kept and you're told the rest is missing.
+
+| Key (Windows / Linux) | Mac | On an AI task |
+| --- | --- | --- |
+| Tab | Tab | Take the whole answer (or send the request, retry a failed one) |
+| Ctrl+→ | ⌥→ | Take only the lit piece |
+| Ctrl+← | ⌥← | Take back the last piece (a piece you edited stays) |
+| Alt+[ / Alt+] | ⌃[ / ⌃] | Previous / next version |
+| Esc | Esc | Close the answer, or cancel a task still being written |
+
+These keys act like this only on an AI task; elsewhere they do what they always do. On phones use the buttons in the hint box.
+
+## FAQ
+
+**Why did Tab indent my line?** Some suggestions appear after a short pause. Wait for the gray text before pressing Tab. If an Obsidian link or tag menu is open, dismiss it first.
+
+**Can I format existing text without AI?** Yes. Select a few lines and pause. If a table or list is suggested, press Tab to apply it. Free-form rewrites of selected text with `;;` require AI.
+
+## Language
+It follows Obsidian's interface language: Chinese for a Chinese interface, English for all others. You can change it in the settings.

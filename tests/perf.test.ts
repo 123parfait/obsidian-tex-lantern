@@ -163,3 +163,21 @@ await (async () => {
   eq("typing all the time: the note is still learned, only in the gaps", [idx2.learner.has("b.md"), gaps > 5], [true, true]);
   eq("typing all the time: slices stay small (< 4 ms)", Math.max(...busySlices.slice(1)) < 4, true);
 })();
+
+// The same rule for odd notes (user review, 0.5.0: a slice took 21 ms): one 300,000-character line, a huge properties block
+await (async () => {
+  const pause = () => new Promise<void>(r => setImmediate(r));
+  const odd: Record<string, string> = {
+    "one long line": "电机控制系统的参数需要测量，然后设计控制器".repeat(15000),
+    "no signs at all": "电机控制系统参数测量设计控制器".repeat(20000),
+    "huge properties": "---\ntags:\n" + "  - 标签\n".repeat(50000) + "---\n正文",
+  };
+  for (const [name, note] of Object.entries(odd)) {
+    const slices: number[] = [];
+    const idx = new VaultIndex({ list: () => ["o.md"], read: async () => note, enabled: () => true }, undefined, { budgetMs: SLICE_MS, pause, onSlice: ms => slices.push(ms) });
+    await idx.update("o.md");
+    const worst = Math.max(...slices);
+    console.log(`  (${name}: longest slice ${worst.toFixed(1)} ms)`);
+    eq(`background learning, ${name}: no slice over 8 ms, still learned`, [worst < 8, idx.learner.has("o.md")], [true, true]);
+  }
+})();
