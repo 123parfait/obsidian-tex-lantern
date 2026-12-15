@@ -254,8 +254,7 @@ body.tl-popup-open .tl-ghost-wrap {
 /* AI tasks (";;" / ";;;" requests working in the background): the request itself is lightly underlined, and a small
    mark at the end of its line says how far it is. Clicking the mark goes there */
 .tl-task-req {
-  text-decoration: underline dotted var(--text-faint);
-  text-underline-offset: 3px;
+  border-bottom: 1px dotted var(--text-faint);
 }
 .tl-task {
   display: inline-block;
