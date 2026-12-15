@@ -40,7 +40,7 @@
 
 选中一句话，输入 `;;写短一点`，按 <kbd>Tab</kbd> 发出请求。原文会留在笔记里。预览答案时，再输入 `;;改成主动语态` 并按 <kbd>Tab</kbd>，就能得到下一版。
 
-![选中实验记录，先精简，再改成主动语态，切换两版比较后才替换原文。](docs/gifs/revisions.gif)
+![选中实验记录，先精简，再改成主动语态，切换两版比较后才替换原文。](docs/gifs/revisions-en.gif)
 
 按 <kbd>Alt</kbd> 加 `[` 或 `]` 切换版本，Mac 上用 Control。选好后按 <kbd>Tab</kbd> 接受，撤销一次就能恢复原文。长答案还可以[逐段接收或撤回](INSTALL.zh-CN.md#ai-tasks)。
 
