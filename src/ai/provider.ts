@@ -14,6 +14,9 @@ export interface ModelChoice {
   label: { zh: string; en: string };
 }
 
+/** How hard the AI should think: "low" for quick writing (";;"), "high" for deep requests (";;;"). */
+export type Effort = "low" | "high";
+
 export interface AskOptions {
   command: string;           // program path from settings ("" = find it); for a web API (http) its address
   /** The user's API key (web APIs only). */
@@ -36,6 +39,16 @@ export interface AskOptions {
   queue?: boolean;
   /** How it went: warm = an already running process answered (no start-up wait). */
   onPath?: (warm: boolean) => void;
+  /** How hard to think (default low). */
+  effort?: Effort;
+  /** An AI task: may run next to another request instead of waiting for it. */
+  parallel?: boolean;
+  /** The longest answer to ask for, in tokens (web APIs). */
+  maxTokens?: number;
+  /** Called when the answer stopped at that limit: it is not whole. */
+  onCut?: () => void;
+  /** Gets a function that stops this request at once (you cancelled the task): it then ends with Error("cancelled"). */
+  onStop?: (stop: () => void) => void;
 }
 
 export interface AiProvider {

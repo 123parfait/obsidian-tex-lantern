@@ -4,6 +4,7 @@ import type { PracticeProgress } from "../features/practice/progress";
 import type { ModelChoice } from "../ai/provider";
 import { HabitData, emptyHabits, keepTop } from "../learning/habits";
 import type { Lang } from "../i18n";
+import { DeviceAi, readDeviceAi } from "./device";
 
 export interface CoachSettings {
   version: number;                // data format; see migrateSettings()
@@ -37,9 +38,11 @@ export interface CoachSettings {
                                   // finding a signed-in AI never turns it on, and nothing is sent by itself without this
   aiBackend: string;              // an AI provider id (ai/providers), or "off"
   aiCommand: string;              // path to the CLI; empty = find it
-  aiBaseUrl: string;              // address of a web AI service (provider "openai": DeepSeek, Qwen, Kimi, Zhipu…)
+  aiBaseUrl: string;              // address of a web AI service (provider "openai": DeepSeek, Qwen, OpenAI, Claude, Gemini…)
   aiKeys: Record<string, string>; // API keys on Obsidian older than 1.11.4 (newer ones keep them in Obsidian's secret storage)
   aiModel: string;
+  aiModelDeep: string | null;     // the model for deep requests (";;;"); null = the same as aiModel
+  aiPhone: DeviceAi | null;       // the AI choices of phones and tablets (the fields above are the computer's; see settings/device.ts). null = never chosen there
   aiModels: Record<string, { version: string | null; list: ModelChoice[]; actual?: string }>; // last model list per provider (refreshed on Check / new version); actual = the model "default" really used at the last Check
   aiBudget: AiBudget;             // how much AI may do: see BUDGETS (default "save": only when you press the AI key)
   aiUsage: AiUsage;               // today's AI numbers (requests, reported tokens, saved requests, acceptance)
@@ -50,7 +53,7 @@ export interface CoachSettings {
 /** Fresh default settings (new objects each time, so nothing is shared between two loads). */
 export const defaults = (): CoachSettings => ({
   version: 5, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, learnHabits: true, showPreview: true, previewSize: null, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
-  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, learned: {},
+  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, learned: {},
 });
 export const DEFAULTS: CoachSettings = defaults();
 
@@ -79,10 +82,12 @@ export function migrateSettings(raw: unknown): CoachSettings {
   s.practice = Object.assign({ level: 0, done: [] }, s.practice);
   s.keys = Object.assign({}, s.keys);
   s.aiRules = Array.isArray(s.aiRules) ? s.aiRules.filter(r => typeof r === "string") : [];
-  if (typeof s.askTrigger !== "string" || !s.askTrigger.trim()) s.askTrigger = ";;";
+  if (typeof s.askTrigger !== "string" || triggerProblem(s.askTrigger)) s.askTrigger = ";;";
   s.aiModels = Object.assign({}, s.aiModels);
   s.aiKeys = Object.fromEntries(Object.entries(Object.assign({}, s.aiKeys)).filter(([, v]) => typeof v === "string"));
   if (typeof s.aiBaseUrl !== "string") s.aiBaseUrl = "";
+  if (typeof s.aiModelDeep !== "string") s.aiModelDeep = null;
+  s.aiPhone = readDeviceAi(s.aiPhone);
   s.aiUsage = readUsage(s.aiUsage);
   s.aiDays = Array.isArray(s.aiDays) ? s.aiDays.filter(x => x && typeof x.day === "string") : [];
   if (!(s.aiBudget in BUDGETS)) s.aiBudget = "save";
@@ -101,14 +106,28 @@ export const aiMayRunByItself = (s: CoachSettings) => s.aiConsent && s.aiBackend
 
 // ── AI budget: four modes, from no AI at all to AI wherever it helps. Modes never give consent by themselves. ──
 
+/**
+ * Signs that ordinary writing uses in runs ("……", "...", "!!!", "---", "https://"): a trigger made only of them would
+ * take your own punctuation for a request, and taking the answer would delete it (user review, 0.5.0). ";" is not one
+ * of them: ";;" is the default.
+ */
+const PROSE_SIGNS = /^[。，、！？：…—\-.,!?:~·/'"“”‘’()（）[\]]+$/;
+
+/** Why a trigger cannot be used (zh, en), or null when it is fine: at least 2 signs, no spaces, not only punctuation. */
+export function triggerProblem(t: string): [string, string] | null {
+  if (t.length < 2 || /\s/.test(t)) return ["至少两个字符，中间不能有空格", "At least 2 characters, no spaces"];
+  if (PROSE_SIGNS.test(t)) return ["正文里常用的标点（比如 。。 .. !! -- //）会把你自己的标点当成请求，换一个吧，比如 ;; 或 @@", "Punctuation used in ordinary writing (like .. !! -- //) would take your own punctuation for a request: pick another, like ;; or @@"];
+  return null;
+}
+
 export type AiBudget = "local" | "save" | "balanced" | "smart";
 export interface Budget { manual: boolean; formula: boolean; prose: boolean; cap: number }
-/** manual = the AI key; formula = guess whole formulas / rewrite messy math by itself; prose = continue text on a pause. */
+/** manual = the AI key; formula = guess whole formulas / rewrite messy math by itself; prose = continue text on a pause (off in every mode since 0.5.0: a pause may be you still thinking). */
 export const BUDGETS: Record<AiBudget, Budget> = {
   local:    { manual: false, formula: false, prose: false, cap: 0 },
   save:     { manual: true,  formula: false, prose: false, cap: 0 },
   balanced: { manual: true,  formula: true,  prose: false, cap: 50 },
-  smart:    { manual: true,  formula: true,  prose: true,  cap: 200 },
+  smart:    { manual: true,  formula: true,  prose: false, cap: 200 },
 };
 export const BUDGET_ORDER: AiBudget[] = ["local", "save", "balanced", "smart"];
 
@@ -134,6 +153,7 @@ export function noteCheck(s: CoachSettings, readyIds: string[]) {
 export function chooseAi(s: CoachSettings, id: string, model: string, ready: boolean | null) {
   s.aiBackend = id;
   s.aiModel = model;
+  s.aiModelDeep = null; // another AI: its deep requests start with the same model again
   s.aiConsent = id !== "off";
   s.aiReady = id === "off" ? null : ready;
 }

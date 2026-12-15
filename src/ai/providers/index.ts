@@ -3,11 +3,13 @@ import { AiProvider } from "../provider";
 import { claude } from "./claude";
 import { codex } from "./codex";
 import { openai } from "./openai";
+import { platform } from "../../platform";
 
 const providers: AiProvider[] = [claude, codex, openai];
 
-export const listProviders = (): readonly AiProvider[] => providers;
-export const getProvider = (id: string): AiProvider | undefined => providers.find(p => p.id === id);
+/** The backends this device can use: on phones and tablets only web services (no program can be started there). */
+export const listProviders = (): readonly AiProvider[] => platform.cli ? providers : providers.filter(p => p.http);
+export const getProvider = (id: string): AiProvider | undefined => listProviders().find(p => p.id === id);
 
 /** For add-on packs or future plugins: add a backend at runtime. */
 export function registerProvider(p: AiProvider) {

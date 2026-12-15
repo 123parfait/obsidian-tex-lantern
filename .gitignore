@@ -4,8 +4,3 @@ tests/.run.mjs
 *.zip
 .DS_Store
 å®‰è£…åŒ…*/
-
-node_modules/
-main.js
-°²×°°ü*/
-*.zip

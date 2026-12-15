@@ -27,3 +27,18 @@ export function baseSure(s: Suggestion): number {
 export function bySure(items: Suggestion[], sure: (s: Suggestion) => number = baseSure): Suggestion[] {
   return items.map((s, i) => ({ s, i, v: sure(s) })).sort((a, b) => b.v - a.v || a.i - b.i).map(x => x.s);
 }
+
+/**
+ * Candidates that fit what you typed better stay ahead of ones that fit it less, whatever your habits say: "不属于"
+ * before "属于", "立方" before "立方根", \subset before \subseteq (user review, 0.5.0: learning must never put a
+ * looser match first, it can change the meaning). Only the places of candidates with a fit are reordered among
+ * themselves; equal fits keep the order learning gave them.
+ */
+export function byFit(items: Suggestion[]): Suggestion[] {
+  const at = items.map((s, i) => (s.fit === undefined ? -1 : i)).filter(i => i >= 0);
+  if (at.length < 2) return items;
+  const fitted = at.map(i => items[i]).map((s, k) => ({ s, k })).sort((a, b) => (b.s.fit ?? 0) - (a.s.fit ?? 0) || a.k - b.k).map(x => x.s);
+  const out = items.slice();
+  at.forEach((i, k) => { out[i] = fitted[k]; });
+  return out;
+}

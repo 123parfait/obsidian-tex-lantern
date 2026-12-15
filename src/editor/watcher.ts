@@ -28,14 +28,11 @@ export function asksHere(state: EditorState, trigger: string): boolean {
   return zone === "text" || zone === "math";
 }
 
-/** Pause on a ";;" line before AI is asked by itself (Tab asks at once). */
-export const ASK_PAUSE = 2000;
-
 export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learning" | "trackEdit"> & Pick<PracticeCtx, "isPracticeFile">, field: StateField<Ghost | null>) {
   /** The single check for automatic AI at the cursor of this state (see services/ai-gate.ts). */
   const mayAsk = (view: EditorView, kind: AutoAi) => {
     const st = view.state, head = st.selection.main.head;
-    return st.selection.main.empty && autoAiAllowed(plugin.settings, kind, st.doc.sliceString(0, head), platform.ai, plugin.ai.usage.autoToday(), contextAt(st.doc, head));
+    return st.selection.main.empty && autoAiAllowed(plugin.settings, kind, st.doc.sliceString(0, head), plugin.settings.aiBackend !== "off", plugin.ai.usage.autoToday(), contextAt(st.doc, head));
   };
   // Ask AI by itself after a pause, only when the rules have nothing to say
   return [ViewPlugin.fromClass(class {
@@ -91,7 +88,8 @@ export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learni
         return;
       }
       if (!u.docChanged || !st.selection.main.empty) return;
-      if (this.askAfterPause(head)) return;
+      // A ";;" request is sent only by Tab (user, 0.5.0): a pause may be you still thinking, never a send
+      if (askedOn(st.doc.sliceString(st.doc.lineAt(head).from, head), plugin.settings.askTrigger)) return;
       if (!u.transactions.some(t => t.isUserEvent("input.type"))) return;
       // Nothing local to say: in "smart" any pause may ask; in "balanced" only words that ask for math, after a longer one
       const lineBefore = st.doc.sliceString(st.doc.lineAt(head).from, head);
@@ -116,26 +114,6 @@ export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learni
         const line = now.doc.lineAt(head);
         if (items.length) this.view.dispatch({ effects: setEffect.of({ items, index: 0, key: contextKey(line.text.slice(0, head - line.from)) }) });
       }, LATE_MS);
-    }
-    /** The last ";;" request sent by itself (the same words are not sent again on every pause). */
-    lastAsked = "";
-    /**
-     * A ";;" line that nothing local can answer (its gray text says "Tab lets AI write it"): after a pause, ask AI
-     * without waiting for Tab — you wrote ";;" to ask. Once per request text. True when this took the timer.
-     */
-    askAfterPause(head: number): boolean {
-      const st = this.view.state, line = st.doc.lineAt(head);
-      const asked = askedOn(line.text.slice(0, head - line.from), plugin.settings.askTrigger);
-      if (!asked || asked.request.length < 2) return false;
-      this.timer = window.setTimeout(() => {
-        this.timer = null;
-        const now = this.view.state;
-        if (this.dead || now.doc !== st.doc || now.selection.main.head !== head || this.view.composing) return;
-        if (now.field(field, false)?.items[0]?.id !== "ask" || this.lastAsked === asked.request) return; // answered locally, dismissed, or sent
-        this.lastAsked = asked.request;
-        void plugin.aiAsk(this.view, line.from + asked.start, asked.request, true);
-      }, ASK_PAUSE);
-      return true;
     }
     /**
      * AI guess of the whole formula. Right after $ / $$: ask (unless already cached) and show the answer if

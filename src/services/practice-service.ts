@@ -30,7 +30,7 @@ export class PracticeService implements CardHost {
   constructor(private host: PracticeHost) {}
 
   /** The levels on this device (no AI level on phones and tablets). */
-  get levels() { return levelsFor(platform.ai); }
+  get levels() { return levelsFor(platform.cli); }
   private get progress() { return this.host.settings.practice; }
   private get zh() { return LANG === "zh"; }
 
@@ -192,7 +192,7 @@ export class PracticeService implements CardHost {
     this.host.app.workspace.detachLeavesOfType(OLD_VIEW);
     // levelsShown is new in 0.2.0: people who saw the old practice note still get the levels once
     if (s.levelsShown) return;
-    const aiNext = !s.aiSetupDone && platform.ai;
+    const aiNext = !s.aiSetupDone && platform.cli;
     new WelcomeModal(this.host.app, aiNext, c => void this.chose(c, aiNext)).open();
   }
 

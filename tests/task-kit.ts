@@ -1,0 +1,116 @@
+// A stand-in editor for the AI task tests: the real task service, gray-text field, key handlers, selection guard and
+// editor watch, on a real CodeMirror state with undo history. The AI is answered by hand (sent[i].ok / .no).
+import { EditorState, Transaction, TransactionSpec } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
+import { history, undo } from "@codemirror/commands";
+import { fakeApp } from "./fake-app";
+import { makeGhostField } from "../src/editor/ghost-field";
+import { makeKeymap } from "../src/editor/keys";
+import { attachPreview } from "../src/editor/widget";
+import { closedTask, taskMarks, taskRev } from "../src/editor/task-marks";
+import { TaskWatch, taskDecorations } from "../src/editor/task-view";
+import { makeSelGuard, selHold, selTarget } from "../src/editor/sel-guard";
+import { EditorView as RealView, keymap } from "@codemirror/view";
+import { EditorSelection } from "@codemirror/state";
+import { redo } from "@codemirror/commands";
+import { TaskService } from "../src/services/task-service";
+import type { AskHow } from "../src/ai/client";
+import type { Suggestion } from "../src/core";
+
+const gl = globalThis as unknown as Record<string, unknown>;
+gl.activeDocument ??= { querySelector: () => null };
+export const tick = () => new Promise<void>(r => setTimeout(r, 0));
+
+export interface Sent { prompt: string; how: AskHow; ok(t: string): void; no(e: Error): void; stopped: number }
+
+export function setup() {
+  const app = fakeApp();
+  const s = app.settings;
+  s.aiConsent = true; s.aiReady = true; s.aiBackend = "claude"; s.aiBudget = "save";
+  (app.service as unknown as { d: { aiAskOn: () => boolean } }).d.aiAskOn = () => true;
+  const sent: Sent[] = [];
+  const failures: string[] = [];
+  const paths = new Map<object, string>();
+  const tasks = new TaskService({
+    settings: () => s, saveSoon() {}, styleNote: () => "", mayAsk: () => true, aiOn: () => true, failure: c => { failures.push(c); },
+    ask: (prompt, how) => new Promise<string>((ok, no) => { const x: Sent = { prompt, how, ok, no, stopped: 0 }; how.onStop?.(() => { x.stopped++; no(new Error("cancelled")); }); sent.push(x); }),
+    noteOf: state => paths.get(state.facet(noteKey)) ?? "",
+    preview: (state, items) => attachPreview(state, items),
+  });
+  const taken: Suggestion[] = [];
+  const plugin = {
+    settings: s, tasks,
+    shown: (x: Suggestion) => app.service.shown(x),
+    compute: (st: EditorState) => {
+      const head = st.selection.main.head, line = st.doc.lineAt(head);
+      return app.service.candidates({ textBefore: st.doc.sliceString(0, head), lineBefore: line.text.slice(0, head - line.from), lineAfter: line.text.slice(head - line.from), nextLine: null, pos: head, scene: "" });
+    },
+    taskGhost: (st: EditorState) => tasks.ghost(st),
+    aiAsk: (v: EditorView, from: number, request: string, auto = false, deep = false) => { tasks.send(v, from, request, deep, auto); },
+    acceptNow: (_v: EditorView) => false, dismissNow: (_v: EditorView) => false, taskDo: (_v: EditorView, _what: "piece" | "back" | "prev" | "next") => false,
+    habits: { pick() {}, skip: () => false, d: { short: {} } }, sceneOf: () => "", noteAccepted: (x: Suggestion) => { taken.push(x); }, watchEdit() {}, saveNow: async () => {},
+    cancelAi() {}, aiSuggest: async () => {}, aiAcceptedAt: 0,
+  };
+  const field = makeGhostField(plugin as never);
+  const keys = makeKeymap(plugin as never, field); // sets acceptNow (Tab) and dismissNow (Esc)
+  const host = { get: (id: number) => tasks.board.get(id), attach: (v: EditorView) => tasks.attach(v), detach: (v: EditorView) => tasks.detach(v), seen: (m: Parameters<TaskService["seen"]>[0], d: Parameters<TaskService["seen"]>[1]) => tasks.seen(m, d),
+    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "",
+    gaveBack: (id: number, piece: string) => tasks.gaveBack(id, piece), retook: (v: EditorView, id: number, from: number, to: number) => tasks.retook(v, id, from, to) };
+  const guard = makeSelGuard({ on: () => guardOn.value, trigger: () => s.askTrigger });
+  const guardOn = { value: true };
+
+  /** A stand-in editor: state, dispatch, and the watch the real editor runs on every update. */
+  function editor(doc: string, cursor = doc.length, note = "a.md") {
+    const key = {};
+    paths.set(key, note);
+    const v = {
+      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, guard, keys] }),
+      composing: false, dom: { isConnected: true, closest: () => null }, dispatches: 0, key,
+      dispatch(...specs: (TransactionSpec | Transaction)[]) {
+        v.dispatches++;
+        const start = v.state;
+        const tr = specs.length === 1 && specs[0] instanceof Transaction ? specs[0] : v.state.update(...(specs as TransactionSpec[]));
+        v.state = tr.state;
+        watch.update({ startState: start, state: v.state, docChanged: tr.docChanged, changes: tr.changes, transactions: [tr] });
+      },
+      focus() {},
+    };
+    const view = v as unknown as EditorView;
+    const watch = new TaskWatch(host, view);
+    const e = {
+      v, view, watch,
+      get ghost() { const g = v.state.field(field); return g ? g.items[g.index] : null; },
+      get doc() { return v.state.doc.toString(); },
+      get marks() { return v.state.field(taskMarks); },
+      moveTo(pos: number) { v.dispatch({ selection: { anchor: pos } }); },
+      type(text: string) { const h = v.state.selection.main.head; v.dispatch({ changes: { from: h, insert: text }, selection: { anchor: h + text.length }, userEvent: "input.type" }); },
+      tab: () => plugin.acceptNow(view), esc: () => plugin.dismissNow(view),
+      undo: () => undo({ state: v.state, dispatch: tr => v.dispatch(tr) }),
+      redo: () => redo({ state: v.state, dispatch: tr => v.dispatch(tr) }),
+      /** Ctrl+→, Ctrl+←, Alt+[ and Alt+] on an answer (the same handlers the keys and the phone buttons run). */
+      key: (what: "piece" | "back" | "prev" | "next") => plugin.taskDo(view, what),
+      select(from: number, to: number) { v.dispatch({ selection: EditorSelection.range(from, to) }); },
+      /** A key typed in the real editor: the input handlers get it first (the selection guard), else it goes in. */
+      press(text: string) {
+        const sel = v.state.selection.main;
+        for (const h of v.state.facet(RealView.inputHandler)) if (h(view, sel.from, sel.to, text, () => v.state.update({ changes: { from: sel.from, to: sel.to, insert: text } }))) return true;
+        v.dispatch({ changes: { from: sel.from, to: sel.to, insert: text }, selection: { anchor: sel.from + text.length }, userEvent: "input.type" });
+        return false;
+      },
+      /** A key as the editor's key bindings see it ("Escape", "Backspace", "Alt-]"): the first binding that takes it. */
+      keydown(name: string): boolean {
+        for (const list of v.state.facet(keymap)) for (const b of list) if ((b.key === name || b.mac === name) && b.run?.(view)) return true;
+        return false;
+      },
+      get sel() { const m = v.state.selection.main; return [m.from, m.to]; },
+      get hold() { return v.state.field(selHold); },
+      get target() { return v.state.field(selTarget); },
+      decos() { const g = v.state.field(field); const out: string[] = []; const set = taskDecorations(v.state.field(taskMarks), g?.items[g.index]?.task, id => tasks.board.get(id)); const it = set.iter(); while (it.value) { const w = (it.value.spec as { widget?: { label: string } }).widget; if (w) out.push(w.label); it.next(); } return out; },
+    };
+    return e;
+  }
+  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn };
+}
+import { Facet } from "@codemirror/state";
+export const noteKey = Facet.define<object, object>({ combine: v => v[0] ?? {} });
+

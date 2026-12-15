@@ -7,8 +7,14 @@
 export interface TokenUsage { input: number; output: number; cache: number }
 
 /** Kinds of AI request, to see which ones are worth it (acceptance per kind). */
-export type AiKind = "formula" | "rewrite" | "manual" | "auto" | "test";
-export const AI_KINDS: AiKind[] = ["formula", "rewrite", "manual", "auto"];
+export type AiKind = "formula" | "rewrite" | "manual" | "auto" | "quick" | "deep" | "test";
+export const AI_KINDS: AiKind[] = ["formula", "rewrite", "manual", "auto", "quick", "deep"];
+
+/** The two kinds of AI task: ";;" quick writing and ";;;" deep requests. Their use is also counted apart. */
+export type TaskKind = "quick" | "deep";
+export interface ModeUse { requests: number; done: number; failed: number; cancelled: number; tokens: number; rough: number }
+const emptyMode = (): ModeUse => ({ requests: 0, done: 0, failed: 0, cancelled: 0, tokens: 0, rough: 0 });
+const isTask = (k: AiKind | undefined): k is TaskKind => k === "quick" || k === "deep";
 
 /** Where an answer came from without asking AI. */
 export type Saved = "cache" | "local" | "memory";
@@ -18,6 +24,8 @@ export interface AiUsage {
   requests: number;     // every request sent today, including failed ones and retries
   auto: number;         // sent by TeX Lantern itself (these count toward the daily cap)
   failed: number;       // failed or timed out
+  cancelled: number;    // stopped by you before the answer came (not failures)
+  modes: Record<TaskKind, ModeUse>; // AI tasks, quick and deep apart: sent, answered, failed, cancelled, tokens
   retries: number;      // sent again after the first try failed (included in requests)
   measured: number;     // requests whose tokens the program reported
   tokens: number;       // reported tokens: input + output + cache
@@ -38,7 +46,7 @@ export interface DayStat { day: string; accepted: number; acceptedAi: number; re
 const KEEP_DAYS = 200;
 
 export const emptyUsage = (day = ""): AiUsage => ({
-  day, requests: 0, auto: 0, failed: 0, retries: 0, measured: 0, tokens: 0, cacheTokens: 0, rough: 0,
+  day, requests: 0, auto: 0, failed: 0, cancelled: 0, modes: { quick: emptyMode(), deep: emptyMode() }, retries: 0, measured: 0, tokens: 0, cacheTokens: 0, rough: 0,
   saved: { cache: 0, local: 0, memory: 0 }, kinds: {}, accepted: 0, acceptedAi: 0, times: [], warm: 0, cold: 0,
 });
 const KEEP_TIMES = 20;
@@ -54,6 +62,8 @@ export function readUsage(raw: unknown): AiUsage {
   const u: AiUsage = Object.assign(emptyUsage(), raw && typeof raw === "object" ? raw : {});
   u.saved = Object.assign({ cache: 0, local: 0, memory: 0 }, u.saved);
   u.kinds = Object.assign({}, u.kinds);
+  u.modes = { quick: Object.assign(emptyMode(), u.modes?.quick), deep: Object.assign(emptyMode(), u.modes?.deep) };
+  if (typeof u.cancelled !== "number") u.cancelled = 0;
   u.times = Array.isArray(u.times) ? u.times.filter(t => typeof t === "number").slice(-KEEP_TIMES) : [];
   // before real numbers existed, "tokens" was the rough estimate
   if (raw && typeof raw === "object" && !("measured" in raw)) { u.rough = u.tokens; u.tokens = 0; }
@@ -137,6 +147,7 @@ export class UsageBook {
     if (auto) u.auto++;
     if (retry) u.retries++;
     if (kind !== "test" && !retry) (u.kinds[kind] ??= { asked: 0, accepted: 0 }).asked++;
+    if (isTask(kind)) u.modes[kind].requests++;
     this.changed();
   }
 
@@ -147,16 +158,30 @@ export class UsageBook {
     if (auto) u.auto = Math.max(0, u.auto - 1);
     const k = u.kinds[kind];
     if (k && kind !== "test") k.asked = Math.max(0, k.asked - 1);
+    if (isTask(kind)) u.modes[kind].requests = Math.max(0, u.modes[kind].requests - 1);
     this.changed();
   }
 
-  /** It came back: the program's own numbers, or a rough estimate when it reported none. */
-  answered(usage: TokenUsage | null, prompt: string, reply: string) {
+  /**
+   * Tokens of a request: the program's own numbers, or a rough estimate when it reported none. Also for a request
+   * that failed or was cancelled after the program had used some. kind = which AI task it was, if one.
+   */
+  answered(usage: TokenUsage | null, prompt: string, reply: string, kind?: AiKind) {
     const u = this.today();
-    if (usage) { u.measured++; u.tokens += usage.input + usage.output + usage.cache; u.cacheTokens += usage.cache; }
-    else u.rough += roughTokens(prompt) + roughTokens(reply);
+    if (usage) {
+      const all = usage.input + usage.output + usage.cache;
+      u.measured++; u.tokens += all; u.cacheTokens += usage.cache;
+      if (isTask(kind)) u.modes[kind].tokens += all;
+    } else {
+      const rough = roughTokens(prompt) + roughTokens(reply);
+      u.rough += rough;
+      if (isTask(kind)) u.modes[kind].rough += rough;
+    }
     this.changed();
   }
+
+  /** An AI task's request came back with an answer. */
+  done(kind: AiKind) { if (isTask(kind)) { this.today().modes[kind].done++; this.changed(); } }
 
   /** How long an answer took, and whether a process was already running for it (no start-up wait). */
   took(ms: number, warm: boolean | null) {
@@ -168,7 +193,20 @@ export class UsageBook {
   }
 
   /** It failed (error, timeout, not signed in). */
-  failed() { this.today().failed++; this.changed(); }
+  failed(kind?: AiKind) {
+    const u = this.today();
+    u.failed++;
+    if (isTask(kind)) u.modes[kind].failed++;
+    this.changed();
+  }
+
+  /** You stopped it before the answer came: counted apart, it is not a failure. */
+  cancelled(kind?: AiKind) {
+    const u = this.today();
+    u.cancelled++;
+    if (isTask(kind)) u.modes[kind].cancelled++;
+    this.changed();
+  }
 
   /** A request that was not needed. */
   saved(why: Saved) { this.today().saved[why]++; this.changed(); }

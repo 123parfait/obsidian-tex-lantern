@@ -11,7 +11,14 @@ export function aiErrorText(code: string): string {
     case "NO_ADDRESS": return T("TeX Lantern：还没填 AI 服务的地址，去设置 → AI 补全里选一个服务", "TeX Lantern: no AI service address yet — pick a service under Settings → AI completion");
     case "NO_CREDIT": return T("TeX Lantern：这个 AI 服务的余额不够了，充值后再用", "TeX Lantern: your balance with this AI service has run out");
     case "TOO_FAST": return T("TeX Lantern：请求太快，服务让等一下，过几秒再试", "TeX Lantern: too many requests for the service right now — try again in a few seconds");
-    case "NOT_FOUND": return T("TeX Lantern：服务说找不到，地址或模型名可能写错了", "TeX Lantern: the service found nothing there — the address or model name may be wrong");
+    case "NOT_FOUND": return T("TeX Lantern：服务说找不到，地址可能写错了（常见的是少了 /v1）", "TeX Lantern: the service found nothing there — the address may be wrong (often a missing /v1)");
+    case "NO_MODEL": return T("TeX Lantern：这家服务说没有这个模型，或你的 key 用不了它。去设置 → AI 补全里换一个模型", "TeX Lantern: the service says this model does not exist, or your key may not use it — pick another model under Settings → AI completion");
+    case "BAD_ADDRESS": return T("TeX Lantern：这个地址回的不是 AI 服务的内容，地址可能写错了（常见的是少了 /v1）", "TeX Lantern: that address did not answer like an AI service — it may be wrong (often a missing /v1)");
+    case "NO_NETWORK": return T("TeX Lantern：连不上 AI 服务，看看网络，或地址是不是写错了", "TeX Lantern: could not reach the AI service — check the network, or the address");
+    case "SERVER_BUSY": return T("TeX Lantern：AI 服务那边现在太忙或出了问题，过一会儿再试", "TeX Lantern: the AI service is busy or having trouble right now — try again in a moment");
+    case "FILTERED": return T("TeX Lantern：这家服务的内容审核把这次请求拦下了，换个说法再试", "TeX Lantern: the service's content check stopped this request — try other words");
+    case "TOO_LONG": return T("TeX Lantern：回答太长，没写完。把要求写小一点，或分几次要", "TeX Lantern: the answer got too long to finish — ask for less, or in parts");
+    case "EMPTY": return T("TeX Lantern：AI 这次什么都没写出来，再试一次", "TeX Lantern: AI wrote nothing this time — try again");
     case "MODEL_UNAVAILABLE": return T("TeX Lantern：AI 程序说你的账号用不了它的模型，多半是程序太旧了。点右下角的 ⚠ AI 更新它，或在设置 → AI 补全里换一个模型", "TeX Lantern: the AI program says your account cannot use its model — it is most likely out of date. Click ⚠ AI at the bottom right to update it, or pick another model under Settings → AI completion");
     case "timeout": return T("TeX Lantern：AI 40 秒都没写完，先停下了。可以在设置 → AI 补全里点「检测」看它回答一句要多久", "TeX Lantern: AI did not finish within 40 seconds, so it was stopped. Click Check under Settings → AI completion to see how long one answer takes");
     default: return T("TeX Lantern AI 出错：", "TeX Lantern AI error: ") + code.slice(0, 150);
@@ -26,6 +33,7 @@ export function aiHintText(code: string): string {
     case "NOT_SIGNED_IN": return T("⚠ AI 还没登录：点右下角 ⚠ AI 登录", "⚠ AI is not signed in: click ⚠ AI at the bottom right");
     case "busy": return T("⚠ AI 还在回答上一个", "⚠ AI is still answering the last one");
     case "BAD_KEY": case "NO_ADDRESS": case "NO_CREDIT": case "TOO_FAST": case "NOT_FOUND":
+    case "NO_MODEL": case "BAD_ADDRESS": case "NO_NETWORK": case "SERVER_BUSY": case "FILTERED": case "EMPTY": case "TOO_LONG":
       return "⚠ " + aiErrorText(code).replace(/^TeX Lantern[^：:]*[：:]\s*/, "");
     default: return T("⚠ AI 出错了：", "⚠ AI error: ") + code.replace(/\s+/g, " ").slice(0, 80);
   }

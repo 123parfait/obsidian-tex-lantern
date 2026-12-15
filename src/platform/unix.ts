@@ -10,7 +10,7 @@ const binDirs = () => {
     "/opt/homebrew/bin", "/usr/local/bin", node.path().join(home, ".npm-global", "bin")];
 };
 
-export const unixBase: Omit<OsPlatform, "id" | "ai" | "touch" | "keyLabels" | "keyBindings" | "openTerminal" | "formatKey"> = {
+export const unixBase: Omit<OsPlatform, "id" | "cli" | "touch" | "keyLabels" | "keyBindings" | "openTerminal" | "formatKey"> = {
   exeNames: name => [name],
   binDirs,
   // An app started from the Dock / a launcher gets a minimal PATH: add the usual places and the login shell's PATH

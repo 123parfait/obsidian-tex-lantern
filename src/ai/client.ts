@@ -2,6 +2,7 @@
 import { getProvider, listProviders } from "./providers";
 import { LANG } from "../i18n";
 import { AiKind, AiUsage, DayStat, UsageBook } from "./usage";
+import type { Effort } from "./provider";
 
 export interface AiSettings { aiBackend: string; aiCommand: string; aiModel: string; aiBaseUrl: string }
 
@@ -68,6 +69,18 @@ export interface AskHow {
   /** The Check button: also learn which model the program really uses, where it can tell. */
   check?: boolean;
   onModel?: (model: string) => void;
+  /** Deep requests think harder (default low). */
+  effort?: Effort;
+  /** Another model than the one in the settings for this request (deep requests may have their own). */
+  model?: string;
+  /** An AI task: may run next to another request. */
+  parallel?: boolean;
+  /** The longest answer to ask for, in tokens (web APIs). */
+  maxTokens?: number;
+  /** Called when the answer stopped at that limit: it is not whole. */
+  onCut?: () => void;
+  /** Gets a function that stops this request at once; it then ends with Error("cancelled") and counts as cancelled. */
+  onStop?: (stop: () => void) => void;
 }
 
 /** Sends prompts to whichever backend the settings name; knows nothing about any backend itself. */
@@ -104,19 +117,23 @@ export class AiClient {
     const late = new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error("timeout")), timeoutMs + 300); });
     try {
       const reply = await Promise.race([late, provider.ask({
-        command: provider.http ? s.aiBaseUrl : s.aiCommand, apiKey: provider.http ? this.key() : undefined, model: s.aiModel, prompt, timeoutMs, deadline,
-        onUsage: u => { if (u) { reported = true; book.answered(u, prompt, ""); } },
+        command: provider.http ? s.aiBaseUrl : s.aiCommand, apiKey: provider.http ? this.key() : undefined, model: h.model ?? s.aiModel, prompt, timeoutMs, deadline,
+        onUsage: u => { if (u) { reported = true; book.answered(u, prompt, "", kind); } },
         onRetry: () => book.sent(kind, !!h.auto, true),
         onPartial: h.onPartial,
-        queue: !h.auto, // what you asked for waits for a request on its way instead of being refused
+        queue: !h.auto || !!h.parallel, // what you asked for (and every AI task) waits for a request on its way instead of being refused
         onPath: w => { warm = w; },
         check: h.check, onModel: h.onModel,
+        effort: h.effort, parallel: h.parallel, maxTokens: h.maxTokens, onCut: h.onCut, onStop: h.onStop,
       })]);
-      if (!reported) book.answered(null, prompt, reply);
+      if (!reported) book.answered(null, prompt, reply, kind);
       book.took(Date.now() - t0, warm);
+      book.done(kind);
       return reply;
     } catch (e) {
-      if ((e as Error).message === "busy") book.notSent(kind, !!h.auto); else book.failed();
+      const msg = (e as Error).message;
+      // Three ways to end without an answer, counted apart: never sent, stopped by you, really failed
+      if (msg === "busy") book.notSent(kind, !!h.auto); else if (msg === "cancelled") book.cancelled(kind); else book.failed(kind);
       throw e;
     } finally {
       window.clearTimeout(timer);
@@ -129,8 +146,9 @@ export class AiClient {
   /** Start the chosen program ahead of the first request, if it keeps one open (sends nothing, no quota). */
   warmUp() {
     const s = this.settings();
-    if (s.aiBackend === "off") return;
-    getProvider(s.aiBackend)?.warmUp?.(s.aiCommand, s.aiModel);
+    const p = s.aiBackend === "off" ? undefined : getProvider(s.aiBackend);
+    if (!p?.warmUp) return; // nothing is kept open for it (a web service): nothing to start, nothing to watch
+    p.warmUp(s.aiCommand, s.aiModel);
     this.watchIdle();
   }
 

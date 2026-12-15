@@ -9,16 +9,26 @@ import { HabitsModal } from "./ui/habits-modal";
 import { checkNext } from "./editor/line-check";
 
 export function registerCommands(plugin: PluginContext) {
-  // AI runs local programs: desktop only
-  if (platform.ai) {
-    plugin.addCommand({
-      id: "ai-suggest",
-      name: T("AI 补全 / 把白话变成公式", "AI complete / plain words to formula"),
-      editorCallback: (editor: Editor) => {
-        const view = (editor as unknown as { cm?: EditorView }).cm;
-        if (view) void plugin.aiSuggest(view);
-      },
-    });
+  // On every device (on a phone it can go on the toolbar above the keyboard): it only works once an AI is chosen
+  plugin.addCommand({
+    id: "ai-suggest",
+    name: T("AI 补全 / 把白话变成公式", "AI complete / plain words to formula"),
+    editorCallback: (editor: Editor) => {
+      const view = (editor as unknown as { cm?: EditorView }).cm;
+      if (view) void plugin.aiSuggest(view);
+    },
+  });
+  // An AI answer whose place was lost (the note changed while it was closed): at the cursor, Tab puts it in
+  plugin.addCommand({
+    id: "bring-back-ai-answer",
+    name: T("找回最近的 AI 答案", "Bring back the latest AI answer"),
+    editorCallback: (editor: Editor) => {
+      const view = (editor as unknown as { cm?: EditorView }).cm;
+      if (view) plugin.tasks.bringBack(view);
+    },
+  });
+  // Finding, installing and signing in to the AI programs: computers only
+  if (platform.cli) {
     plugin.addCommand({
       id: "ai-setup",
       name: T("AI 引导（检测、安装、登录）", "AI setup (check, install, sign in)"),

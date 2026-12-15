@@ -13,6 +13,9 @@ eq("plain math outside $", first("数学公式：1+1"), "$1+1$§");
 eq("properties on first line", first("---"), "\ntags: §\naliases: \n---");
 eq("callout type", first("> [!wa"), "rning] §");
 setLang("en");
+const checkbox = { id: "task", from: 0, pos: 0, insert: "- [ ] ", replace: true, math: false, hint: "" };
+eq("English checkbox keeps its Markdown hint", enHint(checkbox), "A to-do list with boxes you can tick");
+eq("English AI answer keeps its version hint", enHint({ ...checkbox, task: 1, hint: "version 2 of 2" }), null);
 eq("English hint", enHint(suggest("1.", "1.", "")[0]), "A numbered 1, 2, 3 list — Enter keeps numbering");
 setLang("zh");
 

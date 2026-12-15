@@ -68,6 +68,23 @@ eq("learned tag", L.tag("mo", 0)[0]?.insert, "tor");
   P.removeNote("a.md"); P.removeNote("b.md");
   eq("phrase gone with its notes", P.phrase("电机", 0).length, 0);
 }
+// A tie never decides by the order the notes were read in (0.5.0, from a user review)
+{
+  const notes: [string, string][] = [["a.md", "电机控制"], ["b.md", "电机控制"], ["c.md", "电机参数"], ["d.md", "电机参数"]];
+  for (const order of [notes, [...notes].reverse(), [notes[0], notes[2], notes[1], notes[3]]]) {
+    const L = new Learner();
+    for (const [p, text] of order) L.setNote(p, text);
+    eq("phrase tie: quiet after 接下来设计电机 (" + order[0][0] + " first)", L.phrase("接下来设计电机", 0).length, 0);
+    eq("phrase tie: quiet after 请测量电机 (" + order[0][0] + " first)", L.phrase("请测量电机", 0).length, 0);
+  }
+  const L = new Learner();
+  for (const [p, text] of notes) L.setNote(p, text);
+  L.setNote("e.md", "电机参数");
+  eq("phrase: a clear winner shows again", L.phrase("请测量电机", 0)[0]?.insert, "参数");
+  const S = new Learner();
+  S.setNote("a.md", "电机控制器"); S.setNote("b.md", "电机控制系");
+  eq("phrase: stops where the two ways split, keeps the sure part", S.phrase("电机", 0)[0]?.insert, "控制");
+}
 {
   const L2 = new Learner();
   L2.addNote("由电磁转矩公式可得 $T_e = \\frac{3}{2} p \\psi_f i_q$");

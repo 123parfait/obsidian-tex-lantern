@@ -286,6 +286,9 @@ export function requestWords(request: string): string {
 }
 
 /** What a whole line asks for, best first ([] = nothing, keep quiet). */
+/** Structures whose words are the whole line ("表格", "biaoge", "todo list"): sure the moment they are typed. */
+export const wholeWords = (line: string, atTop = false) => new Set(exact(norm(line), atTop).map(m => m.id));
+
 export function understand(line: string, atTop = false): Match[] {
   const forms = peel(norm(line));
   for (const f of forms) { const m = exact(f, atTop); if (m.length) return m; }

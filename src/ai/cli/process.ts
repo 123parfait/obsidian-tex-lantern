@@ -51,8 +51,10 @@ export interface RunOpts {
   timeoutMs?: number;
   /** When the whole request must be over (epoch ms): a retry inside gets only what is left. */
   deadline?: number;
-  /** More start flags (Codex: leaner starts, see providers/codex.ts). */
+  /** More start flags (Codex: leaner starts, see providers/codex.ts; Claude: --effort). */
   extra?: string[];
+  /** Gets a function that stops this request (it ends with Error("cancelled")). */
+  onStop?: (stop: () => void) => void;
   /** Codex: plain text output instead of --json, so its header says which model it really used (the Check button). */
   plain?: boolean;
   /** The model the program says it used (Codex header), when it says. */
@@ -79,7 +81,7 @@ function runOnceWith(o: RunOpts, json: boolean): Promise<string> {
   const tmpOut = node.path().join(node.os().tmpdir(), `texlantern-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
   const model = o.model ? (o.backend === "claude" ? ["--model", q(o.model)] : ["-m", q(o.model)]) : [];
   const args = o.backend === "claude"
-    ? ["-p", "--output-format", json ? "json" : "text", ...model, ...(o.readTools ? ["--allowedTools", q("Read,Glob,Grep")] : [])]
+    ? ["-p", "--output-format", json ? "json" : "text", ...model, ...(o.extra ?? []), ...(o.readTools ? ["--allowedTools", q("Read,Glob,Grep")] : [])]
     : ["exec", "--skip-git-repo-check", "-s", "read-only", ...(o.extra ?? []), ...(json ? ["--json"] : []), "-o", q(tmpOut), ...model, "-"];
   const timeoutMs = timeLeft(o.timeoutMs ?? 180000, o.deadline);
   if (timeoutMs < 500) return Promise.reject(new Error("timeout"));
@@ -88,6 +90,7 @@ function runOnceWith(o: RunOpts, json: boolean): Promise<string> {
     let out = "", err = "", done = false;
     const finish = (e: Error) => { if (done) return; done = true; window.clearTimeout(timer); killTree(child); reject(e); };
     const timer = window.setTimeout(() => finish(new Error("timeout")), timeoutMs);
+    o.onStop?.(() => finish(new Error("cancelled")));
     // Codex prints its errors while it keeps retrying: a model this account cannot use will not start working, stop now
     const watch = () => { if (!done && modelProblem((out + err).slice(-4000))) finish(new Error(MODEL_UNAVAILABLE)); };
     child.stdout?.on("data", (d: Buffer) => { out += d.toString(); watch(); });
@@ -128,8 +131,10 @@ function runOnceWith(o: RunOpts, json: boolean): Promise<string> {
  * extra in every request). 1: the same without --safe-mode (older Claude Code). 0: plain (oldest versions).
  */
 export type WarmLevel = 0 | 1 | 2;
-const SLIM = ["--system-prompt", q("You are an inline autocomplete engine for Markdown and LaTeX notes. Reply only with the exact JSON the user asks for. Never use tools."),
-  "--tools", q(""), "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"];
+const SLIM_REST = ["--tools", q(""), "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"];
+const SLIM = ["--system-prompt", q("You are an inline autocomplete engine for Markdown and LaTeX notes. Reply only with the exact JSON the user asks for. Never use tools."), ...SLIM_REST];
+/** The process for deep requests (";;;"): its own short instructions, and it thinks harder (--effort, newest versions). */
+const SLIM_DEEP = ["--system-prompt", q("You write careful, correct Markdown and LaTeX for a note in Obsidian. Think the problem through before you answer. Reply only with the text that goes into the note. Never use tools."), ...SLIM_REST];
 
 /**
  * A Claude Code process kept open for the whole meeting (stream-json in and out):
@@ -158,14 +163,17 @@ export class WarmClaude {
   usedAt = Date.now();
   private idleWaiters: (() => void)[] = [];
 
-  constructor(private command: string, private model: string, readonly level: WarmLevel = 2) {}
+  /** variant "high" = the process for deep requests. Each of those starts fresh: a long note is not sent twice. */
+  constructor(private command: string, private model: string, readonly level: WarmLevel = 2, private variant = "") {}
+  get maxTurns(): number | undefined { return this.variant === "high" ? 1 : undefined; }
 
   get started() { return this.child !== null; }
 
   start() {
     this.usedAt = Date.now();
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-      ...(this.model ? ["--model", q(this.model)] : []), ...(this.level >= 1 ? SLIM : []), ...(this.level >= 2 ? ["--safe-mode"] : [])];
+      ...(this.model ? ["--model", q(this.model)] : []), ...(this.level >= 1 ? (this.variant === "high" ? SLIM_DEEP : SLIM) : []),
+      ...(this.level >= 2 ? ["--safe-mode", ...(this.variant === "high" ? ["--effort", "high"] : [])] : [])];
     const child = node.cp().spawn(q(this.command), args, { shell: true, cwd: node.os().tmpdir(), windowsHide: true, env: childEnv() });
     this.child = child;
     child.stdout?.on("data", (d: Buffer) => this.onData(d.toString()));
@@ -242,6 +250,10 @@ export class WarmClaude {
 
   stop() {
     this.dead = true;
+    // A request still on its way ends now (it does not wait for the process to report that it closed)
+    const p = this.pending;
+    this.pending = null;
+    p?.reject(new Error("stopped"));
     this.wakeIdle();
     try { this.child?.stdin?.end(); } catch { /* gone */ }
     killTree(this.child);

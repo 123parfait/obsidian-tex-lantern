@@ -6,7 +6,7 @@ import { splitKey } from "./shared";
 export const mac: OsPlatform = {
   ...unixBase,
   id: "mac",
-  ai: true,
+  cli: true,
   touch: false,
   // Option+] would type a character on a Mac, and Cmd+→ jumps to the line end, so use these instead
   keyLabels: { next: "⌃]", prev: "⌃[", ai: "⌃/", word: "⌥→", palette: "⌘P" },

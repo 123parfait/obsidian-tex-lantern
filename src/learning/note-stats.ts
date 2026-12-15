@@ -31,11 +31,25 @@ export function readNote(text: string): NoteStats {
  * Reads one note into st: formulas (+ each right-hand side), long English words, property names, tags,
  * \\commands. Yields every few formulas / lines so a big note can be read in slices (slices.ts).
  */
+/** The longest part read in one step. */
+const PART_MAX = 4000;
+/** Where to cut a long line near `at`: right after the next space or sign (a word or a run of characters stays whole), or at `at` + 200. */
+function cutAt(text: string, at: number): number {
+  if (at >= text.length) return text.length;
+  for (let i = at; i < Math.min(text.length, at + 200); i++) if (/[\s，。、；：！？,.;:!?()（）]/.test(text[i])) return i + 1;
+  const hard = Math.min(text.length, at + 200);
+  return /[\udc00-\udfff]/.test(text[hard] ?? "") ? hard + 1 : hard; // never between the two halves of one character
+}
+
 export function* readSteps(text: string, st: NoteStats): Generator<void> {
-  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (fm) {
-    let inTags = false;
-    for (const line of fm[1].split(/\r?\n/)) {
+  // The properties block, a line at a time (a very long one is read a part at a time too)
+  const head = /^---\r?\n/.test(text) ? text.indexOf("\n") + 1 : -1, close = head > 0 ? text.indexOf("\n---", head - 1) : -1;
+  if (close >= head && head > 0) {
+    let inTags = false, n = 0;
+    for (let at = head; at <= close;) {
+      const nl = text.indexOf("\n", at), line = text.slice(at, nl).replace(/\r$/, "");
+      at = nl + 1;
+      if (++n % 200 === 0) yield;
       const kv = line.match(/^([\w-]+):\s*(.*)$/);
       if (kv) {
         bump(st.keys, kv[1]);
@@ -72,7 +86,8 @@ export function* readSteps(text: string, st: NoteStats): Generator<void> {
   yield;
   for (let at = 0; at < prose.length;) {
     const nl = prose.indexOf("\n", at + 2000);
-    const end = nl < 0 ? prose.length : nl + 1, part = prose.slice(at, end);
+    // A very long line is cut too (else one step could take tens of ms): after a space or a sign, not inside a word
+    const end = nl >= 0 && nl - at <= PART_MAX ? nl + 1 : cutAt(prose, at + 1000), part = prose.slice(at, end);
     at = end;
     for (const t of part.match(/(?:^|\s)#[\p{L}\p{N}_/-]*[\p{L}_][\p{L}\p{N}_/-]*/gu) ?? []) bump(st.tags, t.trim().slice(1));
     for (const w of part.match(/[A-Za-z][A-Za-z-]{5,}/g) ?? []) bump(st.words, w);

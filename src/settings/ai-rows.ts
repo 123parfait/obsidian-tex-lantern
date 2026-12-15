@@ -7,9 +7,9 @@ import { getProvider, listProviders } from "../ai/providers";
 import { addPicker } from "./picker";
 import { platform } from "../platform";
 import { AiSetupModal } from "../ui/ai-setup";
-import { AiBudget, BUDGETS, BUDGET_ORDER, chooseAi } from "./settings";
+import { AiBudget, BUDGETS, BUDGET_ORDER, chooseAi, triggerProblem } from "./settings";
 import { usageLines } from "./usage-text";
-import { KEYS, LANG, T } from "../i18n";
+import { KEYS, LANG, T, withKeys } from "../i18n";
 import type { Row } from "./row";
 import { aiErrorText, aiHintText } from "../services/ai-errors";
 import { webReady, webRows } from "./api-rows";
@@ -23,8 +23,9 @@ export interface RowsHost { readonly ctx: AiCtx & AppCtx; refresh(): void }
 export function aiRows(tab: RowsHost): Row[] {
   const p = tab.ctx, s = p.settings;
   const save = () => { void p.saveNow(); };
-  if (!platform.ai) return [{ name: T("AI 补全", "AI completion"), heading: true, desc: T("AI 要用电脑上的 Claude Code 或 Codex，手机和平板上没有。其他提示都能照常用。", "AI uses Claude Code or Codex on a computer, so it is not available on phones and tablets. Everything else works as usual.") }];
-  const rows: Row[] = [{ name: T("AI 补全", "AI completion"), heading: true, desc: T(`按 ${KEYS.ai}（可在上面的“按键”里改），AI 会续写一句，或者把光标前的白话（如“x 的平方除以 2”）变成公式。可以用你电脑上已登录的 Claude Code 或 Codex（走你的订阅），也可以用 DeepSeek、通义千问、Kimi、智谱等服务的 API key。`, `Press ${KEYS.ai} (change it under Keys above): AI continues your sentence, or turns plain words before the cursor (like “x squared over 2”) into a formula. Use the Claude Code or Codex signed in on this computer (your subscription), or an API key from DeepSeek, Qwen, Kimi, Zhipu and similar services.`) }];
+  // Phones and tablets: no program can be started there, so only a web service with your own API key; the choice
+  // made here is this kind of device's own (the computer keeps its own, see settings/device.ts)
+  const rows: Row[] = [!platform.cli ? { name: T("AI 补全", "AI completion"), heading: true, desc: T(`手机和平板上用不了 Claude Code / Codex，但可以用 DeepSeek、通义千问、OpenAI、Claude、Gemini 等服务的 API key：打 ${s.askTrigger} 写下想要的，再点「✓ 发给 AI」。这里选的只管手机和平板，电脑上的选择不受影响；API key 要在这台设备上再填一次。`, `Claude Code / Codex cannot run on phones and tablets, but an API key from OpenAI, Claude, Gemini, DeepSeek, Qwen and similar services works: type ${s.askTrigger} and what you want, then tap “✓ Ask AI”. What you choose here is for phones and tablets only, the computer keeps its own choice; the API key has to be entered on this device once more.`) } : { name: T("AI 补全", "AI completion"), heading: true, desc: T(`按 ${KEYS.ai}（可在上面的“按键”里改），AI 会续写一句，或者把光标前的白话（如“x 的平方除以 2”）变成公式。可以用你电脑上已登录的 Claude Code 或 Codex（走你的订阅），也可以用 DeepSeek、通义千问、OpenAI、Claude、Gemini 等服务的 API key。`, `Press ${KEYS.ai} (change it under Keys above): AI continues your sentence, or turns plain words before the cursor (like “x squared over 2”) into a formula. Use the Claude Code or Codex signed in on this computer (your subscription), or an API key from OpenAI, Claude, Gemini, DeepSeek, Qwen and similar services.`) }];
   rows.push({ name: T("用哪个", "Use"), build: use => {
     addPicker(use, [...listProviders().map(pr => ({ value: pr.id, label: pr.name })), { value: "off", label: T("关闭 AI", "AI off") }],
       s.aiBackend, v => {
@@ -36,7 +37,7 @@ export function aiRows(tab: RowsHost): Row[] {
         } else chooseAi(s, v, pr?.defaultModel ?? "", v === s.aiBackend ? s.aiReady : null);
         void save(); tab.refresh();
       });
-    use.addButton(b => b.setButtonText(T("AI 引导", "AI setup")).onClick(() => new AiSetupModal(p, () => tab.refresh()).open()));
+    if (platform.cli) use.addButton(b => b.setButtonText(T("AI 引导", "AI setup")).onClick(() => new AiSetupModal(p, () => tab.refresh()).open()));
   } });
   const provider = getProvider(s.aiBackend);
   if (!provider) return rows;
@@ -63,9 +64,16 @@ export function aiRows(tab: RowsHost): Row[] {
       b.setDisabled(false);
     }));
   } });
-  rows.push({ name: T("让 AI 写的开头", "Start of a request to AI"), desc: T(`打 ${s.askTrigger} 再写想要的东西（比如 ${s.askTrigger}三阶矩阵、${s.askTrigger}对上式求导），按 Tab。本地会的直接给，不会的才问 AI`, `Type ${s.askTrigger} then what you want (like ${s.askTrigger}3x3 matrix or ${s.askTrigger}derivative of the formula above) and press Tab. What TeX Lantern knows comes right away; only the rest goes to AI`),
-    build: st => void st.addText(t => t.setValue(s.askTrigger).onChange(v => { if (v.trim()) { s.askTrigger = v.trim(); save(); } })) });
-  rows.push({ name: T("你教的规则", "Rules you taught"), desc: s.aiRules.length ? s.aiRules.map(r => "· " + r).join("\n") : T(`还没有。打 ${s.askTrigger}以后电角度用 θ 再按 Tab，就能教它一条`, `None yet. Type ${s.askTrigger}from now on write vectors in bold and press Tab to teach one`), cls: "tl-usage",
+  rows.push({ name: T("让 AI 写的开头", "Start of a request to AI"), desc: withKeys(T(`打 ${s.askTrigger} 再写想要的东西（比如 ${s.askTrigger}三阶矩阵、${s.askTrigger}对上式求导），按 Tab。本地会的直接给，不会的才问 AI。多打一个（${s.askTrigger}${s.askTrigger.slice(-1)}）是深度分析：AI 多想一会儿，只在按 Tab 时发出。选中文字再打它，就是改这段文字`, `Type ${s.askTrigger} then what you want (like ${s.askTrigger}3x3 matrix or ${s.askTrigger}derivative of the formula above) and press Tab. What TeX Lantern knows comes right away; only the rest goes to AI. One more sign (${s.askTrigger}${s.askTrigger.slice(-1)}) is a deep request: AI thinks longer, sent only by Tab. Typed on selected text, it changes that text`)),
+    build: st => {
+      const desc = st.descEl.textContent ?? "";
+      st.addText(t => t.setValue(s.askTrigger).onChange(v => {
+        const bad = triggerProblem(v.trim());
+        st.setDesc(bad ? "✗ " + T(bad[0], bad[1]) : desc);
+        if (!bad) { s.askTrigger = v.trim(); save(); }
+      }));
+    } });
+  rows.push({ name: T("你教的规则", "Rules you taught"), desc: s.aiRules.length ? s.aiRules.map(r => "· " + r).join("\n") : withKeys(T(`还没有。打 ${s.askTrigger}以后电角度用 θ 再按 Tab，就能教它一条`, `None yet. Type ${s.askTrigger}from now on write vectors in bold and press Tab to teach one`)), cls: "tl-usage",
     build: st => { if (s.aiRules.length) st.addButton(b => b.setButtonText(T("全部忘掉", "Forget all")).onClick(() => { s.aiRules = []; save(); tab.refresh(); })); } });
   return [...rows, ...budgetRows(tab)];
 }
@@ -78,7 +86,7 @@ function budgetRows(tab: RowsHost): Row[] {
     local: T("纯本地：不用 AI", "Local only: no AI"),
     save: T("省额度（推荐）：你按 AI 键或写 ;; 时才问", "Save quota (recommended): only when you press the AI key or write ;;"),
     balanced: T("均衡：再加上打 $ 猜公式、长算式改写、白话写数学时停久一点自动问", "Balanced: also guess formulas at $, rewrite long math, and ask after a longer pause when you describe math in words"),
-    smart: T("智能优先：再加上停顿时自动续写", "AI first: also continue your text when you pause"),
+    smart: T("智能优先：和均衡一样，但每天自己发的请求最多 200 次（停顿时不会自己续写）", "AI first: like Balanced, with up to 200 requests a day sent by itself (it never continues your text just because you pause)"),
   };
   const b = BUDGETS[s.aiBudget];
   const rows: Row[] = [{ name: T("AI 用多少", "How much AI"), heading: true }];
@@ -133,6 +141,7 @@ function cliRows(tab: RowsHost, provider: AiProvider): Row[] {
       if (v.path && v.version !== (s.aiModels[provider.id]?.version ?? null)) { await p.refreshModels(provider, v.path, v.version); draw(); }
     }).catch(() => { /* not installed */ });
   }));
+  rows.push(modelRow(p, provider, () => p.modelList(provider), () => { /* drawn again with the page */ }, true));
   rows.push({ name: T("程序路径", "Program path"), desc: T(`一般留空，会自动找到 ${provider.name}（「检测」会显示找到的是哪一个）`, `Usually empty: ${provider.name} is found automatically (Check shows which one)`),
     build: st => void st.addText(t => t.setPlaceholder(T("自动", "auto")).setValue(s.aiCommand).onChange(v => { s.aiCommand = v.trim(); save(); p.ai.stop(); })) });
   return rows;

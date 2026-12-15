@@ -1,7 +1,7 @@
 // Node / Electron modules, loaded the first time they are used, through the desktop app's window.require.
 // Obsidian on phones and tablets has none of them, so no file may import "child_process", "fs", "os" or "path" at the
 // top (scripts/check-structure.mjs checks this); call node.cp() / node.fs() / node.os() / node.path() inside a
-// function instead. Desktop only: on a phone these throw (and nothing calls them there, because platform.ai is false).
+// function instead. Desktop only: on a phone these throw (and nothing calls them there, because platform.cli is false).
 declare global { interface Window { require?: (id: string) => unknown } }
 
 const desktopOnly = (): never => { throw new Error("Only available in the desktop app"); };

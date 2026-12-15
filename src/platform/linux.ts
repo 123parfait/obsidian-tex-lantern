@@ -6,8 +6,10 @@ import { plusFormat } from "./shared";
 export const linux: OsPlatform = {
   ...unixBase,
   id: "linux",
-  ai: true,
+  cli: true,
   touch: false,
+  // Obsidian keeps keys in the system keyring; a Linux desktop may have none running
+  keyNote: ["Linux 上要有 GNOME Keyring 或 KWallet 在运行，key 才会加密保存。", "On Linux, keys are stored encrypted only when GNOME Keyring or KWallet is running."],
   keyLabels: { next: "Alt+]", prev: "Alt+[", ai: "Alt+/", word: "Ctrl+→", palette: "Ctrl+P" },
   keyBindings: { next: "Alt-]", prev: "Alt-[", word: "Ctrl-ArrowRight", ai: "Alt-/" },
   formatKey: plusFormat,

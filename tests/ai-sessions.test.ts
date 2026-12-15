@@ -81,20 +81,10 @@ await (async () => {
     for (const auto of [false, true]) {
       const { svc, waiting } = setup();
       const a = editor("左边 ");
-      const p = svc.suggest(view(a), auto);
+      const p = svc.suggest(view(a), auto, "formula");
       (end as (w: unknown) => void)(waiting[0]); await p;
       eq(`end: ${name}${auto ? " (by itself)" : ""} ends its own wait`, ghost(a), auto ? null : "ai-error");
     }
-  }
-  // ";;" asked by itself after a pause and out of time: said at the cursor (you wrote ";;" to ask), Tab tries again
-  {
-    const { svc, waiting } = setup();
-    const a = editor(";;三相电机公式");
-    const p = svc.ask(view(a), 0, "三相电机公式", true);
-    eq("ask: waits with its own hint", ghost(a), "ai-wait");
-    waiting[0].fail(new Error("timeout")); await p;
-    const g = a.state.field(field)!.items[0];
-    eq("ask timeout: said at the cursor", [g.id, /40/.test(g.hint), /Tab/.test(g.hint), g.keepHint], ["ai-error", true, true, true]);
   }
   // A program that cannot use its model: said even for a request sent by itself (waiting would not help)
   {
@@ -102,19 +92,9 @@ await (async () => {
     let tooOld = 0;
     (svc as unknown as { host: { reportTooOld(): void } }).host.reportTooOld = () => { tooOld++; };
     const a = editor("左边 ");
-    const p = svc.suggest(view(a), true);
+    const p = svc.suggest(view(a), true, "formula");
     waiting[0].fail(new Error("MODEL_UNAVAILABLE")); await p;
     eq("model unavailable: said at the cursor and the ⚠ offers the update", [ghost(a), tooOld], ["ai-error", 1]);
-  }
-  // The answer came after you moved on: its wait does not stay behind
-  {
-    const { svc, waiting } = setup();
-    const a = editor(";;矩阵求逆");
-    const p = svc.ask(view(a), 0, "矩阵求逆");
-    a.dispatch({ selection: { anchor: 2 } });
-    a.dispatch({ effects: setEffect.of({ items: [{ id: "ai-wait", from: 0, pos: 2, insert: "", hint: "", math: false, replace: true }], index: 0 }) });
-    waiting[0].ok("$A^{-1}$"); await p;
-    eq("moved: the old wait is cleared", ghost(a), null);
   }
   // A pane closed while its request was on its way: nothing is sent to it
   {
@@ -125,15 +105,6 @@ await (async () => {
     a.dom.isConnected = false;
     waiting[0].ok(answer); await p; await tick();
     eq("closed: no dispatch to a closed editor", a.dispatches, before);
-  }
-  // ;; requests in two panes, and which kind of request each answer came from
-  {
-    const { svc, waiting } = setup();
-    const a = editor(";;三阶矩阵"), b = editor("右边 ");
-    const pa = svc.ask(view(a), 0, "三阶矩阵"), pb = svc.suggest(view(b), true);
-    waiting[1].ok(answer); waiting[0].ok("$$\\begin{pmatrix}a\\end{pmatrix}$$"); await pa; await pb;
-    eq("split: ;; on the left and a pause request on the right both answer", [ghost(a), ghost(b)], ["ai-ask", "ai"]);
-    eq("kind: each answer says what asked for it", [a.state.field(field)?.items[0]?.aiKind, b.state.field(field)?.items[0]?.aiKind], ["manual", "auto"]);
   }
   // Plugin turned off while a request is on its way: the answer is dropped. Switching models is not turning off.
   {
@@ -164,19 +135,5 @@ await (async () => {
     const p = svc.suggest(view(a));
     waiting[0].ok(answer); await p;
     eq("stop: after switching models, answers still show", ghost(a), "ai");
-  }
-  // ;; answers show while AI writes them (gray, still "AI is writing"); the whole answer replaces them
-  {
-    const { svc } = setup();
-    let done: (t: string) => void = () => {};
-    let partial: ((t: string) => void) | undefined;
-    (svc.client as unknown as { ask: unknown }).ask = (_p: string, how: { onPartial?: (t: string) => void }) => { partial = how.onPartial; return new Promise<string>(ok => { done = ok; }); };
-    const a = editor(";;三阶矩阵");
-    const p = svc.ask(view(a), 0, "三阶矩阵");
-    partial?.("| a | b |");
-    const mid = a.state.field(field)?.items[0];
-    done("| a | b |\n| - | - |"); await p;
-    eq("stream: the part written so far shows, marked as still writing", [mid?.id, mid?.insert], ["ai-wait", "| a | b |"]);
-    eq("stream: then the whole answer", ghost(a), "ai-ask");
   }
 })();

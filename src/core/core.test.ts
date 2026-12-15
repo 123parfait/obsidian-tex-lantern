@@ -34,3 +34,10 @@ eq("escaped \\$ is not math", mathContext("cost \\$5 and x").zone, "text");
   eq("unload: add-ons are forgotten", none("**粗体").includes("never"), false);
 }
 
+
+// Code fences the CommonMark way (user review, 0.5.0): a ```` block may show ``` inside it
+eq("fence: ``` inside a ```` block does not close it", mathContext("````md\n```js\n$a").zone, "fence");
+eq("fence: ```js inside a ``` block does not close it (something after the signs)", mathContext("```md\n```js\n$a").zone, "fence");
+eq("fence: the ```` line closes it", mathContext("````md\n```js\n```\n````\n$a").zone, "math");
+eq("fence: ~~~ does not close a ``` block", mathContext("```\n~~~\n$a").zone, "fence");
+eq("fence: a longer run closes a shorter one", mathContext("```\nx\n`````\n$a").zone, "math");

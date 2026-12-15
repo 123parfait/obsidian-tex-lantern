@@ -60,7 +60,7 @@ for (const lang of ["zh", "en"] as const) {
   try { tab.display(); } catch (e) { err = String(e); }
   const names = drawn.map(r => r.name);
   eq(`web API rows draw (${lang})`, err, "");
-  eq(`web API: key row, no program rows (${lang})`, [names.includes("API key"), names.some(n => /程序路径|Program path|检测|^Check$/.test(n ?? ""))], [true, false]);
+  eq(`web API: key row and its own Check, no program path (${lang})`, [names.includes("API key"), names.some(n => /程序路径|Program path/.test(n ?? "")), names.filter(n => /^(检测|Check)$/.test(n ?? "")).length], [true, false, 1]);
   eq(`web API: says what is sent where (${lang})`, drawn.some(r => /发出去的是什么|What is sent/.test(r.name ?? "") && /TeX Lantern/.test(r.desc ?? "")), true);
 }
 setLang("zh");

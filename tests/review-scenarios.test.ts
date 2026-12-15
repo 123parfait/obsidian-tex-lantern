@@ -30,3 +30,24 @@ eq("review: 注意 a is a sentence, not a callout", ids("需要注意 a").filter
 const callout = top("需要注意").find(s => s.id === "intent:callout");
 eq("review: 需要注意 waits for a pause (bare, less sure)", (callout?.sure ?? 0) < 50, true);
 eq("review: 做个提示框 is sure", (top("做个提示框").find(s => s.id === "intent:callout")?.sure ?? 50) >= 50, true);
+
+{
+  // Changing a number inside a whole formula (user, 2026-12-14): "\frac{3}{2│}\,p…" must not get the rest of a
+  // formula you wrote before put in the middle (it showed twice, and its preview turned red)
+  const f = "T_e = \\frac{3}{2}\\,p\\left(\\psi_d i_q - \\psi_q i_d\\right)";
+  const notes = fakeApp([`转矩\n$$\n${f}\n$$\n`]);
+  const at = (before: string, after: string) => notes.service.candidates({ textBefore: before, lineBefore: before.split("\n").pop()!, lineAfter: after, nextLine: "$$", pos: before.length, scene: "" }).map(s => s.id);
+  eq("inside a formula: no old formula put in the middle", at("$$\nT_e = \\frac{3}{2", "}\\,p\\left(\\psi_d i_q - \\psi_q i_d\\right)").includes("learned-math"), false);
+  eq("at the end of a formula: the old one still comes", at("$$\nT_e = \\frac{3}{2", "").includes("learned-math"), true);
+  eq("only closing brackets after: it still comes", at("$T_e = \\frac{3}{2", "}$").includes("learned-math"), true);
+}
+
+// Full-width and half-width mixed (user review, 0.5.0): "3平方＋4平方" was wrapped only from 4平方
+{
+  const at = (s: string) => { const r = plainMath(s); return r ? [s.slice(r.start), r.tex] : null; };
+  eq("width: ３平方＋４平方 whole", at("得到３平方＋４平方"), ["３平方＋４平方", "3^{2}+4^{2}"]);
+  eq("width: 3平方＋4平方 whole (not only 4平方)", at("得到3平方＋4平方"), ["3平方＋4平方", "3^{2}+4^{2}"]);
+  eq("width: x的平方＋2", at("x的平方＋2")?.[1], "x^{2}+2");
+  eq("width: 根号２, １／２, 3×4", [at("根号２")?.[1], at("１／２")?.[1], at("3×4")?.[1]], ["\\sqrt{2}", "1/2", "3 \\times 4"]);
+  eq("width: a full-width comma still ends the phrase", at("三十除以12，除以16乘以300"), null);
+}

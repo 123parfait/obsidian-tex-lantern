@@ -1,7 +1,7 @@
 import { Intent, Suggestion, allIntents } from "../../core";
 import { DEF_BY_ID } from "./defs";
 import { formatCommand, formatHint, formatHintEn } from "./format";
-import { addWords, norm, peel, understand } from "./parse";
+import { addWords, norm, peel, understand, wholeWords } from "./parse";
 import { rememberEn as remember } from "./en-hints";
 import { TOPIC_IDS, topicOf } from "./topic";
 
@@ -18,6 +18,9 @@ function packIntents(): Intent[] {
  * structure, replacing the words. "123加粗" / "bold 123" → the text formatted. Anything that reads like a sentence
  * stays quiet. atTop: the line is the first line of the note (properties go only there).
  */
+/** Words that ask for nothing to be made: "不要", "先不", "不用", "别列", "don't", "no need"… */
+const NEGATED = /不要|先不|不用|不必|无需|不需要|没必要|别(?:列|做|加|建|写|画|弄|生成|插入)|\bdon'?t\b|\bdo not\b|\bno need\b|\bwithout\b/i;
+
 export function intentRules(lineBefore: string, lineAfter: string, pos: number, userWords: Record<string, string>, atTop = false): Suggestion[] {
   if (lineAfter.trim()) return [];
   if (!lineBefore.trim() || lineBefore !== lineBefore.trimStart()) return [];
@@ -26,6 +29,7 @@ export function intentRules(lineBefore: string, lineAfter: string, pos: number, 
   const zh = /[一-龥]/.test(line);
   if (zh ? line.length > 24 : line.length > 60) return [];
   if (zh && line.length === 1) return []; // one character ("表", "标") is the start of almost any sentence
+  if (NEGATED.test(line)) return []; // "先不要列清单", "don't add a table": asked not to
   const from = pos - lineBefore.length;
   const extra = packIntents();
   const out: Suggestion[] = [];
@@ -35,9 +39,12 @@ export function intentRules(lineBefore: string, lineAfter: string, pos: number, 
   const forms = peel(norm(line)), core = forms[forms.length - 1];
   const asks = forms.length > 1 && /做|插入|加|建|生成|帮|来|画|写|弄|给|make|add|insert|create|draw|write|give|need a|want a/i.test(forms[0].slice(0, forms[0].length - core.length));
   const bare = !asks && !/[\d一二三四五六七八九十两×x*]/i.test(line) && (zh ? core.length <= 4 && line.length <= 6 : core.split(" ").length <= 2 && line.split(" ").length <= 3);
+  // A known word typed in full ("表格", "biaoge", "todo list") is shown at once, so Tab takes it right away (user
+  // review, 0.5.0); a guess, a typo or a word still being typed waits for the pause
+  const whole = bare ? wholeWords(line, atTop) : new Set<string>();
   const add = (id: string, tpl: string, hint: string, en: string, sure?: number) => {
     if (out.some(o => o.id === "intent:" + id)) return;
-    out.push(remember({ id: "intent:" + id, from, pos, insert: tpl, replace: true, hint, math: false, label: id, sure: sure ?? (bare ? 40 : undefined) }, en));
+    out.push(remember({ id: "intent:" + id, from, pos, insert: tpl, replace: true, hint, math: false, label: id, sure: sure ?? (bare && !whole.has(id) ? 40 : undefined) }, en));
   };
   // Your own words first (learned from AI answers you took)
   const mine = userWords[line.toLowerCase()] ?? userWords[norm(line)];

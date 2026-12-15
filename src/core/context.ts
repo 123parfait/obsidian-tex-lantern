@@ -20,11 +20,17 @@ export type Zone = "text" | "math" | "fence" | "fenceHead" | "code";
 
 export type MathCtx = { mode: Mode; start: number; zone: Zone };
 
+/** A per-unit word after a price: "/月", "/month", "/kg" (a fraction would have a number or one letter after the /). */
+const PER_UNIT = /^\/(?:[一-龥]{1,3}|[a-z]{2,8})(?![a-z\d^_{}\\])/i;
+/** The line ends in a price per unit ("$3.99/月", "5/month", "$10/kg"): money or a rate, never a formula to wrap. */
+export const endsInUnitPrice = (before: string) => /(?:^|[^\w.])\$?\d[\d,.]*\/(?:[一-龥]{1,3}|[a-z]{2,8})\s*$/i.test(before);
+
 /** "$5", "$3.50", "$1,000 和" — a dollar amount, not the start of a formula. */
 export function isMoney(after: string): boolean {
   const m = after.match(/^\d[\d,.]*(.*)$/);
   if (!m) return false;
-  const rest = m[1];
+  // A price per unit: "$3.99/月", "$5/month", "$10/kg" (a fraction would have a number or one letter after the /)
+  const rest = m[1].replace(PER_UNIT, "");
   // The formula would end at the next $ on this line; up to there it must look like prose, not TeX
   const until = rest.split("$")[0];
   return !/[\\^_{}=+*/<>|]/.test(until) && (rest === "" || /^[\s,.，。、！？!?)）]/.test(rest) || rest.charCodeAt(0) > 127);
@@ -93,22 +99,34 @@ export function mathContext(text: string): MathCtx {
   return scan(text, 0, START);
 }
 
+/** The run of ` or ~ (3 or more) starting at i, or "". */
+function fenceRun(text: string, i: number): string {
+  const c = text[i];
+  if (c !== "`" && c !== "~") return "";
+  let j = i;
+  while (text[j] === c) j++;
+  return j - i >= 3 ? text.slice(i, j) : "";
+}
+const restIsBlank = (text: string, i: number) => { const nl = text.indexOf("\n", i); return !text.slice(i, nl < 0 ? text.length : nl).trim(); };
+
 /**
  * The scan itself, over text that starts at a line start (absolute position `offset`) in state `from`.
  * lineAt(abs, state) is told the state at each line start it passes.
  */
 function scan(text: string, offset: number, from: LineState, lineAt?: (abs: number, st: LineState) => void): MathCtx {
-  let mode: Mode = from.mode, start = from.start - offset, fence = from.fence, code = false, lineStart = true, money = false, onFenceLine: "" | "open" | "close" = "";
+  let mode: Mode = from.mode, start = from.start - offset, fence = from.fence, code = 0, lineStart = true, money = false, onFenceLine: "" | "open" | "close" = "";
   let i = 0;
   const n = text.length;
   const mark = () => { if (lineAt && i < n) lineAt(offset + i, { mode, start: start + offset, fence }); };
   while (i < n) {
     if (lineStart) {
       const lead = /^[ \t>]*/.exec(text.slice(i, i + 40))![0].length; // fences may be indented (lists) or quoted
-      const marker = text.startsWith("```", i + lead) ? "```" : text.startsWith("~~~", i + lead) ? "~~~" : "";
-      if (marker && (!fence || fence === marker)) {
+      const marker = fenceRun(text, i + lead);
+      // Opens with 3 or more ` or ~; only a run of the same sign, at least as long and with nothing after it, closes
+      // it (a ```` block may show ``` inside it, as CommonMark says)
+      if (marker && (!fence || (marker[0] === fence[0] && marker.length >= fence.length && restIsBlank(text, i + lead + marker.length)))) {
         fence = fence ? "" : marker;
-        mode = "none"; code = false;
+        mode = "none"; code = 0;
         const nl = text.indexOf("\n", i);
         if (nl < 0) { onFenceLine = fence ? "open" : "close"; i = n; break; }
         i = nl + 1;
@@ -119,13 +137,19 @@ function scan(text: string, offset: number, from: LineState, lineAt?: (abs: numb
     lineStart = false;
     const c = text[i];
     if (c === "\n") {
-      lineStart = true; code = false; money = false;
+      lineStart = true; code = 0; money = false;
       if (mode === "inline") mode = "none";
       i++; mark(); continue;
     }
     if (fence) { i++; continue; }
     if (c === "\\") { i += text[i + 1] === "\n" ? 1 : 2; continue; }
-    if (mode === "none" && c === "`") { code = !code; i++; continue; }
+    // Inline code: a run of backticks opens it and only a run of the same length closes it (``a`b`` is one span)
+    if (mode === "none" && c === "`") {
+      let k = 1;
+      while (text[i + k] === "`") k++;
+      if (!code) code = k; else if (k === code) code = 0;
+      i += k; continue;
+    }
     if (code) { i++; continue; }
     if (c === "$") {
       if (text[i + 1] === "$" && i + 1 < n) {
@@ -145,7 +169,7 @@ function scan(text: string, offset: number, from: LineState, lineAt?: (abs: numb
     i++;
   }
   const zone: Zone = onFenceLine === "open" ? "fenceHead" : onFenceLine === "close" || fence ? "fence"
-    : code ? "code" : mode !== "none" ? "math" : "text";
+    : code > 0 ? "code" : mode !== "none" ? "math" : "text";
   return { mode, start: Math.min(start + offset, offset + n), zone };
 }
 
