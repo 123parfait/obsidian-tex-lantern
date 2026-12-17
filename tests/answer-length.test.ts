@@ -31,11 +31,12 @@ eq("the quick prompt names a length", /about 150 words/.test(askPrompt("三阶�
   sent[0].how.onCut?.();
   sent[0].ok("- 第一条\n- 第二条\n\n- 第三条写到一"); await tick();
   eq("cut answer: the whole pieces are offered, and it says the rest is missing", [e.ghost?.id, e.ghost?.insert, /太长，后面的没写完/.test(e.ghost?.hint ?? ""), tasks.board.list()[0].state], ["task", "- 第一条\n- 第二条", true, "ready"]);
+  eq("cut answer: it says how to get the rest (0.5.1: go on in the same discussion)", /收下后在下一行打 ;;继续 就接着写/.test(e.ghost?.hint ?? ""), true);
   eq("cut answer: Tab takes what is there", [e.tab(), e.doc], [true, "- 第一条\n- 第二条"]);
 
   // an answer much longer than a quick one may be (a program without a token limit)
-  const f = editor(";;写个总结");
-  tasks.send(f.view, 0, "写个总结");
+  const f = editor(";;写个介绍");
+  tasks.send(f.view, 0, "写个介绍");
   const para = "总".repeat(1500);
   sent[1].ok(`${para}\n\n${para}\n\n${para}`); await tick();
   eq("too long: the pieces that fit are kept", [f.ghost?.insert.length, /太长/.test(f.ghost?.hint ?? "")], [3002, true]);
@@ -84,3 +85,24 @@ eq("the quick prompt names a length", /about 150 words/.test(askPrompt("三阶�
   eq("cut: a whole ```` block is kept, the half one after it dropped", wholePieces("````md\n```js\nx\n```\n````\n\n```py\nprint", Infinity, true), "````md\n```js\nx\n```\n````");
   eq("pieces: a ```` block with ``` and an empty line inside stays one piece", piecesOf("````md\n```js\nlet a = 1\n```\n\nmore\n````\n\n结尾").length, 2);
 }
+
+// 0.5.1: a request about text that is already there (translate, polish, summarize what is above), and one that goes
+// on with a discussion ("the English version"), get an answer as long as what they are about: not cut like a new one
+await (async () => {
+  const { editor, sent, tasks } = setup();
+  const body = "原文。".repeat(1200); // 3600 characters
+  const e = editor(body + "\n\n;;把上面这段翻译成英文");
+  tasks.send(e.view, e.doc.indexOf(";;"), "把上面这段翻译成英文");
+  const answer = ("Sentence. ".repeat(60) + "\n\n").repeat(12).trim(); // about 7000 characters
+  eq("about the text above: the wide limit, like changing selected text", [sent[0].how.maxTokens, sent[0].prompt.includes("return that whole part, however long")], [4000, true]);
+  sent[0].ok(answer); await tick();
+  eq("about the text above: a long translation comes back whole", [e.ghost?.insert.length === answer.length, /太长/.test(e.ghost?.hint ?? "")], [true, false]);
+  e.tab();
+  e.type("\n;;再口语化一点"); e.tab(); await tick(); await tick();
+  eq("going on with a discussion: the wide limit too, and the whole text is asked back", [sent[1].how.maxTokens, sent[1].prompt.includes("return the whole of it, however long")], [4000, true]);
+  sent[1].ok(answer); await tick();
+  eq("going on with a discussion: not cut", e.ghost?.insert.length === answer.length, true);
+  const n = editor(";;三阶单位矩阵", undefined, "b.md");
+  tasks.send(n.view, 0, "三阶单位矩阵");
+  eq("a new short request keeps the short limit", sent[2].how.maxTokens, 1200);
+})();

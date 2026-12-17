@@ -33,6 +33,10 @@ export interface Suggestion {
    * candidate past one that fits better (core/confidence.ts byFit).
    */
   fit?: number;
+  /** A request about to be sent: what goes along with it, said in one line under the hint (services/send-line.ts). */
+  sends?: string;
+  /** A ";;;" request with pictures near it: what Tab does with them (send this time, send from now on, not this time). */
+  pics?: "once" | "always" | "none";
   /** Which candidate this is, when one rule offers several ("formula-guess:三相功率"): what your habits learn by. */
   cand?: string;
 }

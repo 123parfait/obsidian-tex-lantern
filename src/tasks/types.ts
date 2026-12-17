@@ -20,6 +20,13 @@ export interface Task {
   source: string;
   /** What was asked first (without the trigger; "" = go on writing from the text before). */
   readonly request: string;
+  /** What is asked this round: the first request, or the change asked for on its answer. */
+  asking: string;
+  /**
+   * The discussion it belongs to (the id of the task that opened it). Requests of one discussion run one after the
+   * other, so each one knows what came back before; different discussions run side by side.
+   */
+  readonly talk: number;
   /** The selected text this request changes (undefined = it writes something new at its own place). */
   readonly selected?: string;
   /** A deep request on a long note: only the part around the request was sent (the rest was too long to read). */
@@ -35,6 +42,8 @@ export interface Task {
   state: TaskState;
   /** The answer so far while it is being written. */
   partial: string;
+  /** AI asked back instead of answering this round: its question ("" = none). It is never put into the note. */
+  asked: string;
   /** Finished answers, oldest first (more than one after "change the last version"). */
   versions: string[];
   /** Which version is shown. */
@@ -49,17 +58,26 @@ export interface Task {
 }
 
 /** What a new task starts from. */
-export interface TaskSpec { mode: TaskMode; note: string; source: string; request: string; prompt: string; math: boolean; auto: boolean; selected?: string; partly?: boolean }
+export interface TaskSpec { mode: TaskMode; note: string; source: string; request: string; prompt: string; math: boolean; auto: boolean; selected?: string; partly?: boolean; talk?: number }
 
 /** A change asked for on a finished answer: the next round of the same task. */
-export interface NextRound { mode: TaskMode; prompt: string; source: string }
+export interface NextRound { mode: TaskMode; prompt: string; source: string; request: string }
 
-/** At most this many versions are kept per task; the oldest goes first. */
-export const MAX_VERSIONS = 10;
-/** Requests running at the same time, in all. */
+/** Requests running at the same time, in all (when the settings say nothing else). */
 export const MAX_RUNNING = 2;
 /** Deep requests running at the same time: one place always stays free for a quick one. */
 export const MAX_DEEP = 1;
+
+/** How many requests may run at once: in all, and how many of them deep. */
+export interface Limits { total: number; deep: number }
+/**
+ * The limits for `total` requests at once: one place always stays free for a quick request, so deep ones get one
+ * less (with a single place there is nothing to keep free: a deep request may have it).
+ */
+export const limitsFor = (total: number): Limits => {
+  const n = Math.max(1, Math.floor(total) || 1);
+  return { total: n, deep: Math.max(1, n - 1) };
+};
 
 /** The answer a task shows now ("" when it has none yet). */
 export const answerOf = (t: Task): string => t.versions[t.shown] ?? "";

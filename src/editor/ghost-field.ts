@@ -10,12 +10,13 @@ import { GhostWidget } from "./widget";
 import { moreNote } from "./more-note";
 import { normalEditor } from "./guard";
 import { askedOn } from "../services/ask";
+import { SENDS as SENDS_REQUEST } from "../services/send-line";
 import { platform } from "../platform";
 import { Suggestion, baseSure } from "../core";
 import type { Transaction } from "@codemirror/state";
 
 /** Gray text that sends a request when taken (on phones it gets a button for that, there is no Tab). */
-const SENDS = ["ask", "ask-deep", "ask-go"];
+const SENDS = SENDS_REQUEST;
 /** Gray text of a request being started that Esc leaves (on phones it gets the ✕ button for that). */
 const LEAVES = ["ask-here", "sel-hold"];
 
@@ -91,9 +92,9 @@ export function makeGhostField(plugin: GhostCtx) {
       // one piece, the piece back, other versions)
       const ui = s.taskUi;
       const forTask = s.task === undefined && !SENDS.includes(s.id) && !LEAVES.includes(s.id) ? undefined : { dismiss: (v: EditorView) => { plugin.dismissNow(v); }, run: (v: EditorView, what: "piece" | "back" | "prev" | "next") => { plugin.taskDo(v, what); },
-        state: s.id, versions: ui?.versions, pieces: ui?.pieces ?? 1, took: ui?.took ?? 0 };
+        state: s.id, versions: ui?.versions, pieces: ui?.pieces ?? 1, took: ui?.took ?? 0, choices: s.pics !== undefined };
       return Decoration.set([...replaced, Decoration.widget({ widget: new GhostWidget(shown.insert, s.replace, shown.hint, moreNote(g, plugin.settings.learned),
-        plugin.settings.showPreview ? s.preview : undefined, v => plugin.acceptNow(v), s.id === "ai-wait" || s.id === "task-run", forTask, s.pos), side: 1 }).range(s.pos)], true);
+        plugin.settings.showPreview ? s.preview : undefined, v => plugin.acceptNow(v), s.id === "ai-wait" || s.id === "task-run", forTask, s.pos, s.sends ?? ""), side: 1 }).range(s.pos)], true);
     }),
   });
 }

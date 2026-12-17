@@ -74,17 +74,21 @@ flowchart TD
   features["features/&lt;name&gt;/<br/>markdown · math · fix · intents<br/>formula-guess · practice"]
   learning["learning/<br/>habit ranking, learning from notes"]
   ai["ai/<br/>Claude Code / Codex / OpenAI-compatible API (desktop only)"]
-  tasks["tasks/<br/>AI tasks: who runs when, versions, finding a request again"]
+  discuss["discuss/<br/>a request's discussion: its rounds and versions"]
+  context["context/<br/>what goes along with a request: the part of the note, the prompt"]
+  tasks["tasks/<br/>the queue: who runs when, finding a request again"]
   core["core/<br/>where the cursor is · hint format · suggestion flow · feature registry"]
   i18n["i18n/<br/>Chinese and English, key names"]
   platform["platform/<br/>Windows · Mac · Linux · mobile"]
 
   main --> services & editor & ui
-  services --> features & learning & ai & tasks & core
+  services --> features & learning & ai & discuss & context & tasks & core
   editor --> features & learning & core
   ui --> ai & learning & core
   features --> core & i18n & platform
   learning --> core & i18n
+  discuss --> core & i18n
+  context --> core & i18n
   tasks --> core & i18n
   ai --> platform & i18n
   core
@@ -98,15 +102,20 @@ An arrow means "may import". Never the other way. `scripts/check-structure.mjs`,
 | `core/` | itself | The bottom layer: everyone may use it, it depends on no feature |
 | `features/<name>/` | `core/`, `i18n/`, `platform/`, its own folder, plus Obsidian / CodeMirror | **Features never import each other**: changing formulas cannot break Markdown |
 | `learning/` | `core/`, `i18n/` | Learning data and algorithms never touch the UI |
-| `tasks/` | itself, `core/`, `i18n/` | The task list and its rules run without Obsidian, an editor or an AI program, so tests cover every order of events |
+| `discuss/` | itself, `core/`, `i18n/` | A request's discussion (its rounds, versions, pieces taken) without Obsidian, an editor, the queue or an AI program |
+| `context/` | itself, `core/`, `i18n/` | What goes along with a request (the part of the note, the prompt), built from plain text: no editor, no AI |
+| `tasks/` | itself, `core/`, `i18n/` | The queue and its rules run without Obsidian, an editor or an AI program, so tests cover every order of events. It never keeps what the answers are |
+| `ai/` | itself, `platform/`, `i18n/`, Obsidian | How a request is sent to each AI. It never builds a prompt and knows no task, discussion or editor |
 | `i18n/` | `platform/` | Key names differ by OS |
 | `platform/` | itself | Every OS difference is here; nothing else checks the OS |
 | `services/` | anything except `main.ts`, `commands.ts` | The four parts that do the work, see "services" below |
-| `editor/`, `ui/`, `settings/`, `ai/`, `main.ts` | anything except `main.ts` | These are the wiring |
+| `editor/`, `ui/`, `settings/`, `main.ts` | anything except `main.ts` | These are the wiring |
+
+The AI request layers, top to bottom (0.5.1): a request comes in (`services/task-service.ts`: what was typed → what is asked), its **discussion** keeps the answers (`discuss/`), the **context** says what goes along (`context/`), the **queue** says when it runs (`tasks/`), and **AI** sends it (`ai/`; `services/task-runner.ts` is the bridge). Each layer does its own job only: the queue keeps no answers, the context draws nothing, the discussion does not know which AI answers.
 
 More hard rules (also checked by the script):
 
-- Nothing imports `main.ts`, not even its types. Editor parts, windows, the settings page and commands get the plugin as `PluginContext` (`src/plugin-context.ts`), which `main.ts` implements. It is split by job: `SettingsCtx` (settings + save), `GhostCtx` (gray text), `AiCtx`, `LearningCtx`, `PracticeCtx`, `ShellCtx` (Obsidian calls, status light, keys, language); each part asks only for the jobs it uses (the line checks only get `SettingsCtx`, the AI settings rows `AiCtx`), and only the settings page and the commands take all of `PluginContext`. The settings page is split too: `settings/tab.ts` (general rows, keys), `ai-rows.ts`, `api-rows.ts` (web API), `model-row.ts`, all drawn from the same `Row` list (`row.ts`).
+- Nothing imports `main.ts`, not even its types. Editor parts, windows, the settings page and commands get the plugin as `PluginContext` (`src/plugin-context.ts`), which `main.ts` implements. It is split by job: `SettingsCtx` (settings + save), `GhostCtx` (gray text), `AiCtx`, `LearningCtx`, `PracticeCtx`, `ShellCtx` (Obsidian calls, status light, keys, language); each part asks only for the jobs it uses (the line checks only get `SettingsCtx`, the AI settings rows `AiCtx`), and only the settings page and the commands take all of `PluginContext`. The settings page is split too: `settings/tab.ts` (general rows, keys), `ai-rows.ts`, `context-rows.ts` (what goes to AI, places where AI is off), `api-rows.ts` (web API), `model-row.ts`, all drawn from the same `Row` list (`row.ts`).
 - Files stay under 300 lines (word lists in a `data/` folder and tests may be longer). A longer file is doing two jobs: split it.
 - `services/suggestion-service.ts` and `services/learning-service.ts` must not import `obsidian`, so tests can run the full pipeline without Obsidian.
 - Only `platform/index.ts` may read `process.platform`.
@@ -125,7 +134,7 @@ More hard rules (also checked by the script):
 | `services/practice-service.ts` | First run (welcome window, then AI setup), where the practice note lives, opening it (never twice), checking each level and moving on |
 | `editor/practice-cards.ts` | The level card drawn in place of the current level's heading, green lines for passed levels, the gray answer, keeping the hidden headings safe |
 | `ui/welcome-modal.ts` | "Do you know Markdown?" on first run |
-| `services/ask.ts` | **`;;request` + Tab**: the request after the trigger (also a bare `;;`, and what it means at that place), rules you taught (`;;以后…`), which requests lean on the text above (sent with it, never kept), reading the answer; `askItems` gives local answers first. The prompts are in `services/ask-prompts.ts`. No Obsidian |
+| `services/ask.ts` | **`;;request` + Tab**: the request after the trigger (also a bare `;;`, and what it means at that place), rules you taught (`;;以后…`), which requests lean on the text above (sent with it, never kept), reading the answer; `askItems` gives local answers first. The prompts are in `context/prompts.ts`. No Obsidian |
 | `services/selection-rewrite.ts` | **Selected text + the AI key**: the prompt with the five promises (same meaning, only the selection, only the selection sent, unchanged = nothing shown, one undo) and the check that refuses answers adding words. No Obsidian |
 | `services/ai-health.ts` | The quiet start-up check of the chosen AI (version and sign-in commands only, no quota). No Obsidian |
 | `services/ai-errors.ts` | Short error codes from the providers (`BAD_KEY`, `NO_CREDIT`, `NO_MODEL`, `TOO_FAST`, `SERVER_BUSY`, `NO_NETWORK`, `BAD_ADDRESS`, `FILTERED`, `TOO_LONG`…) turned into plain notices and hints |
@@ -144,24 +153,41 @@ More hard rules (also checked by the script):
 - `learning/ai-memory.ts`: AI answers you accepted. Compared by the wording left after dropping phrases like “by … we get”: enough shared characters (words in English), and about the same thing (the last two characters must match, so “three-phase current” never gets the voltage formula). No model, no vectors. Stored in the habit data, so “My habits” can show, delete and export them.
 - When the local answer is sure (in the formula library, written in your notes, or a similar accepted AI answer), `watcher.ts` sends nothing and counts one saved request (`SuggestionService.sureLocally`).
 
-## AI tasks (0.5.0)
+## AI tasks (0.5.0, discussions 0.5.1)
 
 Two semicolons let AI write for you, three let it think for you. A `;;request` (quick) or `;;;request` (deep) becomes a task that works in the background while you keep writing, and waits at its own request until you come back.
 
 | File | What it does |
 | --- | --- |
 | `tasks/types.ts` | One task: quick or deep, its note, the request text, its state (queued, running, ready, failed), the answer so far, its versions (at most 10), the selected text it changes (if any), how many changes were asked for |
-| `tasks/board.ts` | **Who runs when.** At most 2 requests at a time and at most 1 deep one, so a place always stays free for a quick one; the rest wait in line: quick ones first (oldest first), and a waiting deep one goes next once quick ones have passed it twice. Cancel (stops the request itself), try again (one task by itself), the next round (a change asked for on an answer: the answers so far stay, and stopping that round gives the last one back), versions, pieces taken and given back. It only acts when a task is added, ends or is cancelled: no timer, no polling |
+| `tasks/board.ts` | **Who runs when.** As many requests at a time as the settings say (`limits`: a web service 3 by default and up to 5, a program on this computer 2 and up to 3; without it 2), and one fewer deep ones, so a place always stays free for a quick one (with a single place a deep request may have it); the requests of one discussion run one after the other; the rest wait in line: quick ones first (oldest first), and a waiting deep one goes next once quick ones have passed it twice. Cancel (stops the request itself), try again (one task by itself), the next round (a change asked for on an answer: stopping that round gives the last answer back). An answer that comes back is handed to the discussion layer (`settle`). It only acts when a task is added, ends or is cancelled: no timer, no polling |
+| `discuss/rounds.ts` | The answers of a request: each one that comes back is the newest version (at most 10), the version shown (Alt+[ / Alt+]), pieces taken and given back |
+| `discuss/talks.ts` | What each discussion remembers: its own rounds only (what was asked, what came back, whether it went into the note). At most 10 rounds (the first always stays); AI gets the first and the last 5 back, each cut to 3000 characters, 12000 in all. A round whose task ends without its answer going in is forgotten. In memory only; past a total cap the discussions untouched longest go first, never one still at work |
+| `context/request.ts`, `context/where.ts` | What a request sends, built when it is sent (a snapshot): the right part of the note for its kind and the prompt |
+| `context/identity.ts` | What a request says about its note: title, the headings it stands under (read upwards from it, code blocks skipped) and tags (properties + the start and end of the text); folder and other properties only when turned on (settings › AI context). Nothing else of the vault is read |
+| `context/privacy.ts` | Places where AI is off: one rule per line (a folder, a note, `*` within a folder, `**` across folders). There every AI request is refused before it is built, and the ";;" line says so |
+| `context/images.ts` | Pictures for a deep request (`;;;` only): the three nearest ones stored in the vault (PNG, JPEG, WebP; above the request first), never a web address; what is not sent is named. The prompt words about them, `<seen>` (what AI read in them: read / inferred / `[?]` unsure) split off the answer, the size of a picture read from its first bytes, and about how many tokens it costs |
 | `tasks/pieces.ts` | Cuts a long answer into pieces at its empty lines (never inside a code block or a `$$` formula; a heading stays with the piece under it). Put together again the pieces are exactly the answer |
 | `tasks/locate.ts` | Finds a request again by its text in a note that was closed and reopened. A request that writes something new must end its line and must not be the tail of a longer trigger (`;;x` inside `;;;x`); one about selected text may stand mid-line, with that text unchanged right before it. The 16 characters on each side, as they were when it was last seen, must be unchanged too (so a request changed while the note was closed, or the same request in another paragraph, is not taken for it). Not there any more, or two copies equally near: no place (an answer is never put somewhere by guessing; see `services/task-kept.ts`) |
+| `editor/talk-anchors.ts` | Where each taken answer stands and which discussion it came from (a `StateField` mapped through edits). A request typed on the line right below it, with nothing before it on its line, goes on with that discussion; an empty line between starts a new one. Found again by its exact text when the note is opened again (only where it stands once) |
+| `editor/talk-block.ts` | The discussion box drawn under a request (or under an answer you took), never written into the note: `;;;` open while AI thinks and while the answer waits, `;;` a folded line once it has two rounds, a taken answer's folded line only while the cursor is in it or right below it. Folded by you = never opens by itself. In the box: Enter asks (typed ahead while AI works, it waits for that answer), Shift+Enter new line, Esc back to the note (the draft stays), Alt+[ / Alt+] rounds, Tab in an empty box puts the answer shown in. Drawn again in place so the box keeps what you type |
+| `editor/ready-bubble.ts` | An answer ready while its request is out of sight: a bubble at the editor's top or bottom edge ("↑ ✓ request ready ✕"); a click goes there and then offers the way back; measured only on scroll/redraw and only when an answer is ready |
 | `editor/task-marks.ts` | Where each request stands in an editor, as a `StateField` mapped through every edit. Writing above or below moves it; changing or deleting the request itself removes the mark, which cancels the task. A mark may also carry: where the sent request ended (`base`; text typed after it on a finished answer is a change being asked for), where the selected text it is about starts (`sel`; changing that text removes the mark too), and the pieces already taken (`took`). Also which finished answer you closed with Esc |
 | `editor/task-view.ts` | What a task looks like while the cursor is elsewhere: the request lightly underlined, a small mark at the end of its line (waiting, writing, ready, failed; a deep one counts its seconds in its own element). A click or tap on the mark goes there. `TaskWatch` tells the service when marks went away and when an editor shows another note |
 | `editor/sel-guard.ts` | **Selected text is never lost to `;`.** An input handler holds the first `;` typed over a selection back, opens a request right after the text on the second one, and lets any other key go in the way the editor would have done it. `selTarget` keeps the text marked while its request is written; `exitRequest` takes the request away outside undo and selects the text again. Off when AI is off |
 | `editor/task-keys.ts` | The keys of an answer, taken over only while it shows: one piece (Ctrl+→), the piece back (Ctrl+←, refused when you changed it), versions (Alt+[ / Alt+]), Esc. The phone buttons run the same handlers |
-| `services/ask-prompts.ts` | One short prompt per kind of request: quick, go on writing (`;;` alone), deep, a change to an answer, a change to selected text. Each carries only what it needs |
+| `context/prompts.ts` | One short prompt per kind of request: quick, go on writing (`;;` alone), deep, a change to an answer, a change to selected text. Each carries only what it needs |
 | `services/task-kept.ts` | Answers whose place was lost (the note changed while it was closed): kept in memory only, at most 5, for 30 minutes, tidied when looked at (no timer), cleared when the plugin stops; a task still working when its place is lost goes on and its answer is kept. Said once at the cursor; the command "Bring back the latest AI answer" shows them as gray text, Tab puts one in. A task you cancelled yourself is never kept |
 | `services/task-ghost.ts` | The gray text for the task under the cursor: its state, its answer (with version and pieces), the change being typed on it, or the request being written about selected text |
-| `services/task-service.ts` | Ties it together: builds the prompt when you send (the note as it was then), asks through `ai/client.ts`, redraws only the editors that show the task. `send` (a request, going on, selected text), `revise` (the next version) |
+| `services/task-service.ts` | Where a request comes in: `send` (a request, going on, selected text), `revise` (the next version), what you do with a task (take, cancel, versions, pieces) |
+| `services/task-runner.ts` | The bridge from the queue to `ai/client.ts`: how hard to think, how long it may take, the longest answer, the answer so far, an answer cut to its whole pieces |
+| `services/task-talks.ts` | Discussions in the editors: which discussion a request goes on with (the line right above), taken answers found again on reopen, the send line, and what a discussion box shows |
+| `services/task-hosts.ts` | What the editor parts of tasks (marks, discussion boxes) need of the task service, so `main.ts` only wires them in |
+| `services/send-line.ts` | The line under a request before it is sent: what goes along (📄 title › headings, 🏷 tags, ↳ the discussion it goes on with), or "AI is off here" |
+| `services/task-pictures.ts` | The pictures of one deep request: decided when it is sent (your choice on the line, or the setting), read while it waits, put with its first answer only. A model that says it cannot take pictures gets the request once more without them (only told how many), and that is remembered |
+| `services/image-load.ts` | Reads pictures from the vault (found the way Obsidian finds a link), makes one smaller when its long side is over 1568 px, never downloads or writes anything; which AI and model can see pictures, and how the AI in use counts picture tokens |
+| `services/vision-check.ts` | The settings button "Check: can it see pictures": one tiny single-colour test picture, asked for its colour; the result is kept per AI and model |
+| `services/task-places.ts` | Keeps each task at its request in the open editors: follows the marks, finds a request again in a reopened note (or keeps its answer when it cannot), redraws only the editors that show the task |
 
 The rules, each with tests in `tests/tasks.test.ts`, `tests/task-service.test.ts` and `tests/task-rounds.test.ts` (the real service, gray-text field, key handlers and editor watch, with the AI answered by hand):
 
@@ -173,9 +199,12 @@ The rules, each with tests in `tests/tasks.test.ts`, `tests/task-service.test.ts
 - **Pieces never lost, never twice.** Taking a piece puts it right before the request, as its own undo step; what is left becomes the answer. Undo (the editor's, or Ctrl+←) takes it out and puts it back at the front of the answer; redo counts it as taken again. A piece you edited is not taken back.
 - **Selected text stays until you take the new one.** The request stands after the text, the text stays marked, and the answer replaces it only on Tab: the request is removed outside undo first, so one undo gives back exactly the text as it was. Esc at any point leaves with text and selection as before. Changing the selected text while AI works ends the task.
 - **A deep request is only sent by Tab** (never after a pause), carries the note around it (up to 9,000 characters before and 3,000 after, the place marked), gets more time, thinks harder (`--effort high` in its own Claude Code process; `effort: "high"` per turn for Codex) and may use its own model (`aiModelDeep`).
-- **Not heavier.** With no tasks there is nothing to do per keystroke beyond one empty-list check, no decorations, no timer. A second AI process (`ai/cli/warm-pool.ts`) is opened only while two tasks run at once or for a deep request on Claude Code, and closed after 2 idle minutes; other requests still share one process.
+- **Not heavier.** With no tasks there is nothing to do per keystroke beyond one empty-list check, no decorations, no timer. A second AI process (`ai/cli/warm-pool.ts`; a third when the setting allows three at once) is opened only while that many tasks run at once or for a deep request on Claude Code, and closed after 2 idle minutes; other requests still share one process.
+- **Discussions (0.5.1).** A request on the line right below a request or a taken answer goes on with that discussion (`services/task-talks.ts`); after an empty line it opens a new one. A discussion's memory is its own rounds only, sent back right before the new request (`withEarlier` in `context/prompts.ts`); nothing is shared between discussions except the note's text itself. The acceptance script of the plan (four sentences typed one below the other, taken or not) is `tests/acceptance-051.test.ts`.
+- **Pictures go with `;;;` only, and only when you said so** (`services/task-pictures.ts`): chosen on the line before sending (three gray-text choices stepped through with the "other option" key, a button on phones) or by the setting. They go with the first answer of a request; later rounds get what AI read in them as text (`<seen>`, kept per discussion, shown folded, never put into the note). A model that says it cannot take pictures gets the request once more without them and is remembered as such (`aiVision`).
+- **AI may ask back** (`<ask>` as the whole reply): the question is a round of the discussion that cannot be taken (gray text id `task-ask`, Tab does nothing); your reply is typed as the next round and goes with the original request.
 - **Use is counted per kind** (`ai/usage.ts`): quick and deep requests apart (sent, answered, failed, cancelled, tokens), and a request you cancelled is not a failure.
-- **A quick answer is short, and a cut answer is never put in half.** The quick prompt names a length; web services get a limit in tokens (1,200 quick, 4,000 for text that comes back whole; none for a deep answer with thinking, because services count the thoughts into it). An answer that stops at the limit, or is longer than a quick one may be, keeps its whole pieces (`wholePieces` in `tasks/pieces.ts`) and says the rest is missing; when nothing whole is left, or the answer would replace selected text or stand in a formula, the task fails with words instead (`TOO_LONG`). Tests: `tests/answer-length.test.ts`.
+- **A quick answer is short, and a cut answer is never put in half.** The quick prompt names a length; web services get a limit in tokens (1,200 quick, 4,000 for text that comes back whole, which from 0.5.1 includes a request about text that is already there, such as translate or polish the paragraph above, and one that goes on with a discussion; none for a deep answer with thinking, because services count the thoughts into it). An answer that stops at the limit, or is longer than a quick one may be, keeps its whole pieces (`wholePieces` in `tasks/pieces.ts`) and says the rest is missing; when nothing whole is left, or the answer would replace selected text or stand in a formula, the task fails with words instead (`TOO_LONG`). Tests: `tests/answer-length.test.ts`.
 - **The same on every platform.** One script of task interactions is played with the keys of Windows, Mac and Linux and with the phone's buttons (`tests/platforms.test.ts`): each platform's hints name its own keys, another platform's keys do nothing, and without a task none of the keys is taken.
 
 ## Editor parts (thin glue)

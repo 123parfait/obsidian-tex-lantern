@@ -100,14 +100,15 @@ await (async () => {
     eq("failed: a problem the settings can fix is reported for the ⚠", failures(), ["timeout", "NOT_SIGNED_IN"]);
     eq("failed: Esc drops the failed task", [f.esc(), tasks.board.list().length], [true, 1]);
   }
-  // Three at once: two run, the third waits in line and starts when a place is free
+  // Three at once (three discussions: an empty line between them): two run, the third waits in line and starts
+  // when a place is free
   {
     const { tasks, sent, editor } = setup();
-    const doc = ";;泰勒展开\n;;三角函数表\n;;三阶矩阵";
+    const doc = ";;泰勒展开\n\n;;三角函数表\n\n;;三阶矩阵";
     const e = editor(doc, 6);
     tasks.send(e.view, 0, "泰勒展开");
-    e.moveTo(14); tasks.send(e.view, 7, "三角函数表");
-    e.moveTo(21); tasks.send(e.view, 15, "三阶矩阵");
+    e.moveTo(15); tasks.send(e.view, 8, "三角函数表");
+    e.moveTo(23); tasks.send(e.view, 17, "三阶矩阵");
     eq("queue: two sent, the third waits", [sent.length, e.ghost?.id, /排队/.test(e.ghost?.hint ?? "")], [2, "task-queue", true]);
     e.moveTo(0);
     eq("queue: every request has its own mark", e.decos(), ["生成中", "生成中", "排队中"]);
@@ -117,9 +118,9 @@ await (async () => {
     // take them in any order: each answer goes to its own request
     e.moveTo(e.marks[2].to); e.tab();
     e.moveTo(e.marks[0].to); e.tab();
-    eq("queue: each answer lands at its own request", e.doc, "$e^x$\n;;三角函数表\n$$M$$");
+    eq("queue: each answer lands at its own request", e.doc, "$e^x$\n\n;;三角函数表\n\n$$M$$");
     e.moveTo(e.marks[0].to); e.tab();
-    eq("queue: all taken", [e.doc, tasks.board.size], ["$e^x$\n| a | b |\n| - | - |\n$$M$$", 0]);
+    eq("queue: all taken", [e.doc, tasks.board.size], ["$e^x$\n\n| a | b |\n| - | - |\n\n$$M$$", 0]);
   }
   // ";;;": deep. Sent only by Tab, with the note around it, more time, harder thinking, its own model if you chose one
   {
@@ -143,11 +144,11 @@ await (async () => {
     eq("deep: ready", [e.ghost?.id, e.ghost?.aiKind, e.ghost?.learnAs], ["task", "deep", undefined]);
     e.tab();
     eq("deep: taken in place of the request, the rest of the note as it was", [e.doc.includes(";;;"), e.doc.includes("\\frac{2}{L}"), e.doc.endsWith("后面的笔记"), taken[0]?.aiKind], [false, true, true, "deep"]);
-    // one deep at a time, a quick one still goes
-    const f = editor(";;;证明一\n;;;证明二\n;;三阶矩阵", 6);
+    // one deep at a time, a quick one still goes (three discussions: an empty line between them)
+    const f = editor(";;;证明一\n\n;;;证明二\n\n;;三阶矩阵", 6);
     tasks.send(f.view, 0, "证明一", true);
-    f.moveTo(13); tasks.send(f.view, 7, "证明二", true);
-    f.moveTo(20); tasks.send(f.view, 14, "三阶矩阵");
+    f.moveTo(14); tasks.send(f.view, 8, "证明二", true);
+    f.moveTo(22); tasks.send(f.view, 16, "三阶矩阵");
     f.moveTo(0);
     eq("deep: the second deep waits, the quick one runs", [f.decos().map(l => l.replace(/ \d+s$/, "")), sent.slice(1).map(x => x.how.kind)], [["分析中", "排队中", "生成中"], ["deep", "quick"]]);
     eq("deep: a deep request has no model of its own unless you chose one", (s.aiModelDeep = null, tasks.send(editor(";;;x y", 6).view, 0, "x y", true), sent.length), 3);

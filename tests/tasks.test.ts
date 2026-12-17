@@ -2,7 +2,8 @@
 import { EditorState } from "@codemirror/state";
 import { eq } from "./harness";
 import { RunHandle, TaskBoard } from "../src/tasks/board";
-import { MAX_VERSIONS, TaskEnd, answerOf } from "../src/tasks/types";
+import { TaskEnd, answerOf } from "../src/tasks/types";
+import { MAX_VERSIONS, addAnswer, step } from "../src/discuss/rounds";
 import { locate } from "../src/tasks/locate";
 import { lostMarks, markAt, markTask, taskMarks, unmarkTask } from "../src/editor/task-marks";
 
@@ -15,6 +16,7 @@ function setup() {
   const changes: string[] = [];
   const board = new TaskBoard({
     run: (t, handle) => new Promise<string>((ok, no) => { const o = { ok, no, handle, stopped: 0 }; handle.onCancel(() => { o.stopped++; }); open.set(t.id, o); }),
+    settle: addAnswer,
     ended: (t, how) => { ends.push([t.id, how]); },
     changed: (t, removed) => { changes.push(t.id + ":" + (removed ? "removed" : t.state)); },
   });
@@ -124,8 +126,8 @@ function setup() {
   for (let i = 2; i <= MAX_VERSIONS + 2; i++) { board.again(a.id); open.get(a.id)!.ok("v" + i); await tick(); }
   const t = board.get(a.id)!;
   eq("tasks: versions are capped, the oldest goes", [t.versions.length, t.versions[0], answerOf(t)], [MAX_VERSIONS, "v3", "v" + (MAX_VERSIONS + 2)]);
-  eq("tasks: older version", [board.step(a.id, -1), answerOf(t)], [true, "v" + (MAX_VERSIONS + 1)]);
-  eq("tasks: newer version", [board.step(a.id, 1), board.step(a.id, 1)], [true, false]);
+  eq("tasks: older version", [step(t, -1), answerOf(t)], [true, "v" + (MAX_VERSIONS + 1)]);
+  eq("tasks: newer version", [step(t, 1), step(t, 1)], [true, false]);
   board.again(a.id);
   open.get(a.id)!.no(new Error("timeout"));
   await tick();
@@ -134,7 +136,7 @@ function setup() {
 
 // A runner that throws at once, other notes, renaming, turning the plugin off
 {
-  const board = new TaskBoard({ run: () => { throw new Error("BAD_KEY"); } });
+  const board = new TaskBoard({ run: () => { throw new Error("BAD_KEY"); }, settle: addAnswer });
   const t = board.add({ mode: "quick", note: "a.md", source: ";;x", request: "x", prompt: "p", math: false, auto: false });
   await tick();
   eq("tasks: a runner that throws = failed", [t.state, t.error], ["failed", "BAD_KEY"]);

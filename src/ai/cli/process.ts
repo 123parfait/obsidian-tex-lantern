@@ -2,6 +2,7 @@
 import { ChildProcess, node } from "../../platform/node";
 import { platform } from "../../platform";
 import { TokenUsage, claudeJson, claudeUsage, codexEvents } from "../usage";
+import type { AskImage, Effort } from "../provider";
 
 export type Backend = "claude" | "codex";
 
@@ -149,6 +150,12 @@ interface StreamMessage {
   is_error?: boolean;
 }
 
+/** One request as the line Claude Code reads (stream-json): the pictures first, then the words (it reads them best in that order). */
+export function claudeLine(text: string, images: AskImage[] = []): string {
+  const content = [...images.map(i => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.data } })), { type: "text", text }];
+  return JSON.stringify({ type: "user", message: { role: "user", content } });
+}
+
 export class WarmClaude {
   private child: ChildProcess | null = null;
   private buf = "";
@@ -163,9 +170,13 @@ export class WarmClaude {
   usedAt = Date.now();
   private idleWaiters: (() => void)[] = [];
 
-  /** variant "high" = the process for deep requests. Each of those starts fresh: a long note is not sent twice. */
+  /** variant "high" = the process for deep requests. */
   constructor(private command: string, private model: string, readonly level: WarmLevel = 2, private variant = "") {}
-  get maxTurns(): number | undefined { return this.variant === "high" ? 1 : undefined; }
+  /**
+   * Every request starts in a fresh process (the next one is started right after, so it is ready when needed): the
+   * program would otherwise remember earlier requests, and discussions must not share what they know.
+   */
+  get maxTurns(): number { return 1; }
 
   get started() { return this.child !== null; }
 
@@ -228,7 +239,7 @@ export class WarmClaude {
   }
   private wakeIdle() { const w = this.idleWaiters; this.idleWaiters = []; w.forEach(f => f()); }
 
-  send(text: string, partial: (t: string) => void, timeoutMs = 90000, usage?: (u: TokenUsage | null) => void): Promise<string> {
+  send(text: string, partial: (t: string) => void, timeoutMs = 90000, usage?: (u: TokenUsage | null) => void, _effort?: Effort, images: AskImage[] = []): Promise<string> {
     if (!this.child) this.start();
     if (this.dead) return Promise.reject(new Error(this.stderr || "claude stopped"));
     if (this.pending) return Promise.reject(new Error("busy"));
@@ -243,8 +254,7 @@ export class WarmClaude {
         partial,
         usage,
       };
-      const msg = { type: "user", message: { role: "user", content: [{ type: "text", text }] } };
-      this.child!.stdin?.write(JSON.stringify(msg) + "\n");
+      this.child!.stdin?.write(claudeLine(text, images) + "\n");
     });
   }
 

@@ -68,4 +68,36 @@ for (const p of [windows, mac, linux]) {
   sent[sent.length - 1].no(new Error("NO_NETWORK")); await tick();
   eq("phone: a failed request says ✓ tries again", [/按 ✓ 再试一次（✕ 取消）/.test(f.ghost?.hint ?? ""), /连不上/.test(f.ghost?.hint ?? "")], [true, true]);
 }
+// 0.5.1 on every platform: the choice about pictures, a question back from AI, and how many requests run at once
+for (const p of [windows, mac, linux]) {
+  use(p);
+  const want = expected[p.id as keyof typeof expected], k = effectiveKeys({});
+  const { editor, sent, tasks } = setup();
+  const e = editor("![[图一.png]]\n\n");
+  e.type(";;;这张图说明了什么");
+  eq(`${p.id}: the picture line names this platform's key for the other choices`, [e.ghost?.pics, e.ghost?.sends?.includes(`按 ${want.next} 换`)], ["once", true]);
+  eq(`${p.id}: that key steps through the choices, the other platform's does not`, [e.keydown(k.next), e.ghost?.pics, e.keydown(k.prev), e.ghost?.pics], [true, "always", true, "once"]);
+  e.tab(); await tick(); await tick();
+  eq(`${p.id}: Tab sends it with the picture`, sent[0]?.how.images?.length, 1);
+  sent[0].ok("<ask>要比较哪两组？</ask>"); await tick();
+  eq(`${p.id}: a question back names the send key, and nothing can be taken`, [e.ghost?.id, e.ghost?.hint.includes("按 Tab 发出"), e.tab(), tasks.board.size], ["task-ask", true, true, 1]);
+  e.type(";;第一组和第二组"); e.tab(); await tick(); await tick();
+  eq(`${p.id}: the reply goes as the next round, without the picture`, [sent.length, sent[1]?.how.images, sent[1]?.prompt.includes("Their reply: 第一组和第二组")], [2, undefined, true]);
+}
+{
+  use(mobile);
+  const { editor, sent, tasks, s } = setup();
+  s.aiBackend = "openai"; // a phone reaches AI through a web service only
+  const e = editor("![[图一.png]]\n\n");
+  e.type(";;;这张图说明了什么");
+  eq("phone: the picture line names a button, no keys", [e.ghost?.sends?.includes("点「换一种」换"), /Alt|Ctrl|⌃|⌥/.test(e.ghost?.sends ?? "")], [true, false]);
+  eq("phone: the button steps through the choices", [e.key("next"), e.ghost?.pics, e.key("next"), e.ghost?.pics, e.key("prev"), e.ghost?.pics], [true, "always", true, "none", true, "always"]);
+  e.key("prev");
+  e.tab(); await tick(); await tick();
+  eq("phone: ✓ sends it with the picture", [sent[0]?.how.images?.length, sent[0]?.how.lanes], [1, 3]);
+  sent[0].ok("<ask>要比较哪两组？</ask>"); await tick();
+  eq("phone: a question back names ✓ and ✕, no keys", [e.ghost?.id, e.ghost?.hint.includes("按 ✓ 发出（✕ 先放着）"), /Tab|Esc/.test(e.ghost?.hint ?? "")], ["task-ask", true, false]);
+  for (const r of ["一", "二", "三"]) { const n = editor(";;" + r, undefined, r + ".md"); tasks.send(n.view, 0, r); }
+  eq("phone: three requests at once through a web service", [tasks.board.load().running, tasks.board.load().queued], [3, 0]);
+}
 use(was);

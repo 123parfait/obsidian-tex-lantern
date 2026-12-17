@@ -15,6 +15,7 @@ import { mayTakeKey } from "./guard";
 import { exitRequest } from "./sel-guard";
 import { Ghost, clearEffect, setEffect, suggestOpen } from "./state";
 import { TaskMark, closeTask, closedTask, taskMarks, tookPiece } from "./task-marks";
+import { foldTalk } from "./talk-block";
 
 /** What the buttons on phones can ask for (the same as the keys). */
 export type TaskDo = "piece" | "back" | "prev" | "next";
@@ -72,8 +73,12 @@ export function makeTaskKeys(plugin: Pick<GhostCtx, "acceptNow"> & Pick<AiCtx, "
     const id = s.task;
     if (id === undefined) return false;
     const m = markOf(view, id);
-    // A finished answer is only closed: it stays ready at its request
-    if (s.id === "task") { view.dispatch({ effects: [clearEffect.of(null), closeTask.of(id)] }); return true; }
+    // A finished answer is only closed: it stays ready at its request, its discussion folds (and stays folded)
+    if (s.id === "task" || s.id === "task-ask") {
+      const talk = plugin.tasks.board.get(id)?.talk;
+      view.dispatch({ effects: [clearEffect.of(null), closeTask.of(id), ...(talk === undefined ? [] : [foldTalk.of(talk)])] });
+      return true;
+    }
     // A change being typed on an answer: the change goes, the answer shows again
     if ((s.id === "task-change" || s.id === "task-change-go") && m && m.base !== undefined) { view.dispatch({ changes: { from: m.base, to: m.to }, userEvent: "delete" }); return true; }
     // Waiting, working or failed: cancelled. A change to an answer only stops that change

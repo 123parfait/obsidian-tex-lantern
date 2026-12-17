@@ -14,6 +14,12 @@ With AI enabled, use `;;` for a quick request or `;;;` for deeper analysis with 
 
 Return to a ready request to preview the answer. Press <kbd>Tab</kbd> to insert it. Editing or deleting a pending request cancels that task.
 
+## Keep asking where you are
+
+Each request opens a discussion at its place. Type the next request on the line right below, such as `;;the English version` or `;;a bit more spoken`, and AI reads it as a follow-up. It remembers that discussion only. Before you press <kbd>Tab</kbd>, a gray line shows what goes along: the note's title, its headings and tags.
+
+`;;;` can also take up to three pictures stored in your vault near the request, after you choose so on that line. If AI needs something only you know, it asks one short question first. [Discussions, pictures and settings](INSTALL.md#ai-tasks)
+
 ## Turn words into Markdown and LaTeX
 
 Start a line with a phrase, check the preview and press <kbd>Tab</kbd>. These examples use local rules and the built-in formula library.
@@ -71,6 +77,7 @@ Requires **Obsidian 1.8.7 or later**. On desktop, phone or tablet, you can skip 
 
 - AI is off by default. Local suggestions and practice work offline. With an API key, the plugin sends AI requests only to the endpoint you configure. Provider charges may apply.
 - On desktop, setup can launch Claude Code or Codex to check sign-in. Clicking **Install** or **Sign in** in the settings opens a terminal that runs the official install or sign-in command. When enabled, these tools contact their providers to generate answers.
-- Outside the vault, the plugin uses the system temporary directory for CLI instructions and output. It may read Codex’s `config.toml` to identify MCP servers to disable for its requests.
+- With `;;;`, pictures stored in your vault near the request are read and sent only after you choose so on the line before sending (for this time, or from then on). Pictures from the web are never downloaded.
+- Outside the vault, the plugin uses the system temporary directory for CLI instructions and output, and for a smaller copy of a picture handed to Codex (deleted after the request). It may read Codex’s `config.toml` to identify MCP servers to disable for its requests.
 
 [Practice](INSTALL.md#first-start) · [Keys](INSTALL.md#everyday-use) · [Formula editing](INSTALL.md#writing-formulas) · [Platforms](INSTALL.md#platforms) · [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

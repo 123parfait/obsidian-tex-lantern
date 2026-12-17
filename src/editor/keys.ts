@@ -49,7 +49,7 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     if (suggestOpen()) return false; // let Obsidian's own popup (tags, links) keep Tab
     if (s.id === "ai-wait" || s.id === "task-run" || s.id === "task-queue") return true; // AI is still writing: Tab waits for the whole answer
     // ";;" with nothing asked yet: Tab has nothing to send (it must not indent the line either)
-    if (s.id === "ask-here" || s.id === "task-change") return true;
+    if (s.id === "ask-here" || s.id === "task-change" || s.id === "task-ask") return true; // a question from AI is never put into the note
     // A task that failed: Tab asks again, this one only
     if (s.id === "task-error" && s.task !== undefined) { plugin.tasks.again(s.task); return true; }
     // A change typed on a finished answer: Tab asks for the next version
@@ -79,7 +79,7 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     learned["accepted-any"] = (learned["accepted-any"] ?? 0) + 1; // after a few, the "more options" note may show
     plugin.habits.pick(g?.key ?? "", habitId(s), plugin.sceneOf(view.state));
     plugin.noteAccepted(s);
-    if (s.task !== undefined) plugin.tasks.taken(s.task); // its answer is in the note now: the task is done
+    if (s.task !== undefined) plugin.tasks.taken(s.task, view, s.from, s.from + text.length); // its answer is in the note now: the task is done, its discussion stays with it
     if (s.kept !== undefined) plugin.tasks.kept.taken(s.kept); // a kept answer was put in: not kept any longer
     // A formula you might adjust right away: watch it, and learn your version if you change it
     if (text.length >= 3 && (s.math || text.includes("$"))) plugin.watchEdit(view, s.from, s.from + text.length, text);
@@ -113,7 +113,7 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     const line = view.state.doc.lineAt(s.pos), asked = askedOn(line.text.slice(0, s.pos - line.from), plugin.settings.askTrigger);
     const request = view.state.doc.sliceString(s.from, s.pos).slice((plugin.settings.askTrigger || ";;").length).trim();
     // Sent as a task: it works in the background and waits at its request
-    if (s.id === "ask" || s.id === "ask-deep") { if (asked) plugin.aiAsk(view, line.from + asked.start, asked.request, false, !!asked.deep); return !!asked; }
+    if (s.id === "ask" || s.id === "ask-deep") { if (asked) plugin.aiAsk(view, line.from + asked.start, asked.request, false, !!asked.deep, s.pics); return !!asked; }
     const short = s.id === "ask-short" ? shortcutOf(request, plugin.settings.habits.words) : null;
     if (short) {
       // kept here only (never sent to AI); said right where the request was
@@ -182,8 +182,9 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
   };
 
   plugin.dismissNow = dismiss;
-  plugin.taskDo = taskKeys.run;
 
+  // The buttons on a phone: other versions of an answer, or the other choices of a request about to be sent
+  plugin.taskDo = (view, what) => (what === "prev" || what === "next" ? cycle(what === "prev" ? -1 : 1)(view) : taskKeys.run(view, what));
   const cycle = (dir: number) => (view: EditorView): boolean => {
     const g = view.state.field(field, false);
     const s = g ? g.items[g.index] : null;

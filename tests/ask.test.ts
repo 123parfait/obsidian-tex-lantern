@@ -19,7 +19,7 @@ eq("rules: newest last, no duplicates", addRule(["a", "b"], "a"), ["b", "a"]);
   const p = askPrompt("对上式求导", "前文 $y=x^2$", false, ["电角度用 θ"]);
   eq("prompt: rules and the text before go along when needed", [p.includes("- 电角度用 θ"), p.includes("$y=x^2$")], [true, true]);
   eq("prompt: words are allowed now, chat is not", [/translate, polish, a short summary/.test(p), /Do not translate/.test(p), /No greeting/.test(p)], [true, false, true]);
-  eq("prompt: only the last lines go along", askPrompt("翻译这段", "远".repeat(5000) + "近处", false, []).length < 2600, true);
+  eq("prompt: only the last lines go along", askPrompt("翻译这段", "远".repeat(5000) + "近处", false, []).length < 3300, true);
   eq("prompt: the text before stays home when not needed", askPrompt("项目计划表", "secret text", false, []).includes("secret text"), false);
 }
 eq("answer: ```markdown wrapper removed", readAskAnswer("```markdown\n| a |\n```"), "| a |");
@@ -132,7 +132,7 @@ eq("count: spaces and line breaks are not counted", countChars("你 好\nab"), 4
 }
 {
   const c = continuePrompt("远".repeat(5000) + "近处的话", "后面" + "尾".repeat(2000), ["电角度用 θ"]);
-  eq("continue: only the last lines, the place marked, rules along", [c.includes("近处的话⟨HERE⟩后面"), c.length < 2800, c.includes("- 电角度用 θ")], [true, true, true]);
+  eq("continue: only the last lines, the place marked, rules along", [c.includes("近处的话⟨HERE⟩后面"), c.length < 3200, c.includes("- 电角度用 θ")], [true, true, true]);
   const r = revisePrompt({ request: "换成标幺值", text: "$P = UI$", deep: false, math: false, before: "整篇笔记", after: "后文" }, []);
   eq("revise: the version now and the change, nothing else (quick)", [r.includes('"""$P = UI$"""'), r.includes("换成标幺值"), r.includes("整篇笔记")], [true, true, false]);
   const d = revisePrompt({ request: "详细解释", text: "$P = UI$", deep: true, math: false, before: "整篇笔记", after: "后文" }, []);

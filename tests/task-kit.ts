@@ -8,6 +8,8 @@ import { makeGhostField } from "../src/editor/ghost-field";
 import { makeKeymap } from "../src/editor/keys";
 import { attachPreview } from "../src/editor/widget";
 import { closedTask, taskMarks, taskRev } from "../src/editor/task-marks";
+import { talkAnchors } from "../src/editor/talk-anchors";
+import { talkUi } from "../src/editor/talk-block";
 import { TaskWatch, taskDecorations } from "../src/editor/task-view";
 import { makeSelGuard, selHold, selTarget } from "../src/editor/sel-guard";
 import { EditorView as RealView, keymap } from "@codemirror/view";
@@ -15,6 +17,8 @@ import { EditorSelection } from "@codemirror/state";
 import { redo } from "@codemirror/commands";
 import { TaskService } from "../src/services/task-service";
 import type { AskHow } from "../src/ai/client";
+import type { AskImage } from "../src/ai/provider";
+import type { Embed } from "../src/context/images";
 import type { Suggestion } from "../src/core";
 
 const gl = globalThis as unknown as Record<string, unknown>;
@@ -31,7 +35,14 @@ export function setup() {
   const sent: Sent[] = [];
   const failures: string[] = [];
   const paths = new Map<object, string>();
+  /** Pictures as the tests want them: whether the AI sees them, which files can be read, what was loaded. */
+  const pic = { sees: undefined as boolean | undefined, tokens: null as number | null, loads: [] as string[][], refused: 0 };
   const tasks = new TaskService({
+    loadPictures: async (_note: string, embeds: readonly Embed[]): Promise<AskImage[]> => {
+      pic.loads.push(embeds.map(x => x.link));
+      return embeds.filter(x => !x.link.includes("missing") && x.kind !== "other").map(x => ({ name: x.link, mime: `image/${x.kind}` as AskImage["mime"], data: "AAAA" }));
+    },
+    seesPictures: () => pic.sees, cannotSee: () => { pic.sees = false; pic.refused++; }, pictureTokens: () => pic.tokens,
     settings: () => s, saveSoon() {}, styleNote: () => "", mayAsk: () => true, aiOn: () => true, failure: c => { failures.push(c); },
     ask: (prompt, how) => new Promise<string>((ok, no) => { const x: Sent = { prompt, how, ok, no, stopped: 0 }; how.onStop?.(() => { x.stopped++; no(new Error("cancelled")); }); sent.push(x); }),
     noteOf: state => paths.get(state.facet(noteKey)) ?? "",
@@ -43,10 +54,10 @@ export function setup() {
     shown: (x: Suggestion) => app.service.shown(x),
     compute: (st: EditorState) => {
       const head = st.selection.main.head, line = st.doc.lineAt(head);
-      return app.service.candidates({ textBefore: st.doc.sliceString(0, head), lineBefore: line.text.slice(0, head - line.from), lineAfter: line.text.slice(head - line.from), nextLine: null, pos: head, scene: "" });
+      return tasks.sendLine(st, app.service.candidates({ textBefore: st.doc.sliceString(0, head), lineBefore: line.text.slice(0, head - line.from), lineAfter: line.text.slice(head - line.from), nextLine: null, pos: head, scene: "" }));
     },
     taskGhost: (st: EditorState) => tasks.ghost(st),
-    aiAsk: (v: EditorView, from: number, request: string, auto = false, deep = false) => { tasks.send(v, from, request, deep, auto); },
+    aiAsk: (v: EditorView, from: number, request: string, auto = false, deep = false, pics?: "once" | "always" | "none") => { tasks.send(v, from, request, deep, auto, pics); },
     acceptNow: (_v: EditorView) => false, dismissNow: (_v: EditorView) => false, taskDo: (_v: EditorView, _what: "piece" | "back" | "prev" | "next") => false,
     habits: { pick() {}, skip: () => false, d: { short: {} } }, sceneOf: () => "", noteAccepted: (x: Suggestion) => { taken.push(x); }, watchEdit() {}, saveNow: async () => {},
     cancelAi() {}, aiSuggest: async () => {}, aiAcceptedAt: 0,
@@ -64,7 +75,7 @@ export function setup() {
     const key = {};
     paths.set(key, note);
     const v = {
-      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, guard, keys] }),
+      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, talkUi, guard, keys] }),
       composing: false, dom: { isConnected: true, closest: () => null }, dispatches: 0, key,
       dispatch(...specs: (TransactionSpec | Transaction)[]) {
         v.dispatches++;
@@ -82,6 +93,7 @@ export function setup() {
       get ghost() { const g = v.state.field(field); return g ? g.items[g.index] : null; },
       get doc() { return v.state.doc.toString(); },
       get marks() { return v.state.field(taskMarks); },
+      get anchors() { return v.state.field(talkAnchors); },
       moveTo(pos: number) { v.dispatch({ selection: { anchor: pos } }); },
       type(text: string) { const h = v.state.selection.main.head; v.dispatch({ changes: { from: h, insert: text }, selection: { anchor: h + text.length }, userEvent: "input.type" }); },
       tab: () => plugin.acceptNow(view), esc: () => plugin.dismissNow(view),
@@ -109,7 +121,7 @@ export function setup() {
     };
     return e;
   }
-  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn };
+  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn, pic };
 }
 import { Facet } from "@codemirror/state";
 export const noteKey = Facet.define<object, object>({ combine: v => v[0] ?? {} });

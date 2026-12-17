@@ -1,6 +1,8 @@
-// The list of AI tasks and who runs when. Nothing here polls: it only acts when a task is added, ends or is
-// cancelled, and with no tasks it holds nothing and runs nothing. No Obsidian, no editor.
-import { MAX_DEEP, MAX_RUNNING, MAX_VERSIONS, NextRound, Task, TaskEnd, TaskSpec } from "./types";
+// The queue layer: the list of AI tasks and who runs when (how many at once, quick before deep, cancelling). It does
+// not keep what the answers are: that is the discussion layer's (discuss/rounds.ts), told through `settle`.
+// Nothing here polls: it only acts when a task is added, ends or is cancelled, and with no tasks it holds nothing
+// and runs nothing. No Obsidian, no editor.
+import { Limits, MAX_DEEP, MAX_RUNNING, NextRound, Task, TaskEnd, TaskSpec } from "./types";
 
 /** How often quick tasks may go before a waiting deep one. */
 const DEEP_PASSED = 2;
@@ -15,21 +17,30 @@ export interface RunHandle {
   onCancel(fn: () => void): void;
   /** The answer about to be handed over is not whole: it got too long and only its whole pieces are left. */
   short(): void;
+  /** More about the answer about to be handed over (what was read in pictures; that it is a question back). */
+  also(more: AnswerMore): void;
 }
+
+/** More about an answer: what AI read in the pictures, and whether it asked back instead of answering. */
+export interface AnswerMore { seen?: string; asked?: boolean }
 
 /** Asks the AI for one task; resolves with the answer, rejects with an Error whose message is a short code. */
 export type Runner = (task: Task, handle: RunHandle) => Promise<string>;
 
 export interface BoardOptions {
   run: Runner;
+  /** An answer came back for a task (short = only its whole pieces were kept): the discussion keeps it. */
+  settle: (task: Task, answer: string, short: boolean, more: AnswerMore) => void;
   /** A task changed (state, answer so far, version) or was removed. */
   changed?: (task: Task, removed: boolean) => void;
   /** A request ended, for the usage numbers. */
   ended?: (task: Task, how: TaskEnd, ms: number) => void;
   now?: () => number;
+  /** How many may run at once (read each time a place is looked for, so a changed setting counts at once). */
+  limits?: () => Limits;
 }
 
-interface Running { cancelled: boolean; stop: (() => void)[]; short?: boolean }
+interface Running { cancelled: boolean; stop: (() => void)[]; short?: boolean; more: AnswerMore }
 
 export class TaskBoard {
   private tasks = new Map<number, Task>();
@@ -51,7 +62,8 @@ export class TaskBoard {
 
   /** A new task: it starts at once when a place is free, else it waits in line. */
   add(spec: TaskSpec): Task {
-    const t: Task = { ...spec, id: this.nextId++, state: "queued", partial: "", versions: [], shown: 0, cut: "", error: "", round: 0, askedAt: this.now(), startedAt: 0 };
+    const id = this.nextId++;
+    const t: Task = { ...spec, id, talk: spec.talk ?? id, asking: spec.request, asked: "", state: "queued", partial: "", versions: [], shown: 0, cut: "", error: "", round: 0, askedAt: this.now(), startedAt: 0 };
     this.tasks.set(t.id, t);
     this.tell(t);
     this.pump();
@@ -65,7 +77,7 @@ export class TaskBoard {
   again(id: number, next?: NextRound): boolean {
     const t = this.tasks.get(id);
     if (!t || t.state === "queued" || t.state === "running") return false;
-    if (next) { t.mode = next.mode; t.prompt = next.prompt; t.source = next.source; t.round++; }
+    if (next) { t.mode = next.mode; t.prompt = next.prompt; t.source = next.source; t.asking = next.request; t.round++; }
     t.state = "queued"; t.error = ""; t.partial = "";
     this.tell(t);
     this.pump();
@@ -83,30 +95,6 @@ export class TaskBoard {
     t.state = "ready"; t.partial = ""; t.error = "";
     this.tell(t);
     this.pump();
-    return true;
-  }
-
-  /**
-   * The first piece of the shown answer went into the note: what is left is the answer now. The other versions go
-   * (you chose this one by taking from it).
-   */
-  took(id: number, rest: string): boolean {
-    const t = this.tasks.get(id);
-    if (!t || t.state !== "ready" || !rest) return false;
-    if (t.cut) t.cut = t.cut === t.versions[t.shown] ? rest : "";
-    t.versions = [rest]; t.shown = 0;
-    this.tell(t);
-    return true;
-  }
-
-  /** A piece taken before came out of the note again (undone): it is the start of the answer again. */
-  gaveBack(id: number, piece: string): boolean {
-    const t = this.tasks.get(id);
-    if (!t || !t.versions.length) return false;
-    const whole = piece + t.versions[t.shown];
-    if (t.cut === t.versions[t.shown]) t.cut = whole;
-    t.versions[t.shown] = whole;
-    this.tell(t);
     return true;
   }
 
@@ -132,19 +120,14 @@ export class TaskBoard {
     this.opts.ended?.(t, "cancelled", this.now() - t.startedAt);
   }
 
+  /** The limits changed (settings): waiting tasks start now if there is room for them. */
+  recheck() { this.pump(); }
+
+  /** Something about a task changed outside the queue (its shown version, a piece taken): tell the editors. */
+  touch(id: number) { const t = this.tasks.get(id); if (t) this.tell(t); }
+
   /** The note was renamed: its tasks go with it. */
   moved(from: string, to: string) { for (const t of this.tasks.values()) if (t.note === from) t.note = to; }
-
-  /** Show another version of a ready task (step = -1 older, +1 newer). False at either end. */
-  step(id: number, step: number): boolean {
-    const t = this.tasks.get(id);
-    if (!t || t.state !== "ready") return false;
-    const to = t.shown + step;
-    if (to < 0 || to >= t.versions.length) return false;
-    t.shown = to;
-    this.tell(t);
-    return true;
-  }
 
   /** How many requests run now, and how many of them are deep. */
   load(): { running: number; deep: number; queued: number } {
@@ -157,15 +140,17 @@ export class TaskBoard {
   /**
    * Start waiting tasks while places are free. Quick ones go first (oldest first): they are short and you wait for
    * them while writing. A deep one waits while another deep one runs, and goes first once quick ones have passed it
-   * twice, so it is never left waiting for ever.
+   * twice, so it is never left waiting for ever. A request waits while an earlier one of its own discussion is not
+   * back yet: it may build on that answer.
    */
   private pump() {
     if (this.stopped) return;
-    while (this.running.size < MAX_RUNNING) {
+    const max = this.opts.limits?.() ?? { total: MAX_RUNNING, deep: MAX_DEEP };
+    while (this.running.size < max.total) {
       let quick: Task | undefined, deep: Task | undefined;
-      const deepFree = this.load().deep < MAX_DEEP;
+      const deepFree = this.load().deep < max.deep;
       for (const t of this.tasks.values()) {
-        if (t.state !== "queued") continue;
+        if (t.state !== "queued" || this.waitsInTalk(t)) continue;
         if (t.mode === "deep") { if (deepFree && !deep) deep = t; } else if (!quick) quick = t;
       }
       if (deep && (!quick || (this.passed.get(deep.id) ?? 0) >= DEEP_PASSED)) this.start(deep);
@@ -176,9 +161,21 @@ export class TaskBoard {
     }
   }
 
+  /** An earlier request of the same discussion is still waiting or running. */
+  private waitsInTalk(t: Task): boolean {
+    for (const u of this.tasks.values()) if (u.id < t.id && u.talk === t.talk && (u.state === "queued" || u.state === "running")) return true;
+    return false;
+  }
+
+  /** A request of this discussion is waiting, running, or has an answer not taken yet. */
+  busy(talk: number): boolean {
+    for (const t of this.tasks.values()) if (t.talk === talk) return true;
+    return false;
+  }
+
   private start(t: Task) {
     this.passed.delete(t.id);
-    const r: Running = { cancelled: false, stop: [] };
+    const r: Running = { cancelled: false, stop: [], more: {} };
     this.running.set(t.id, r);
     t.state = "running"; t.startedAt = this.now();
     this.tell(t);
@@ -187,6 +184,7 @@ export class TaskBoard {
       cancelled: () => r.cancelled,
       onCancel: fn => { if (r.cancelled) fn(); else r.stop.push(fn); },
       short: () => { r.short = true; },
+      also: more => { Object.assign(r.more, more); },
     };
     let p: Promise<string>;
     try { p = this.opts.run(t, handle); } catch (e) { p = Promise.reject(e instanceof Error ? e : new Error(String(e))); }
@@ -203,10 +201,7 @@ export class TaskBoard {
       // A new request on an answer you already have failed: the answer stays, nothing is lost
       t.state = t.versions.length ? "ready" : "failed";
     } else {
-      t.versions.push(answer);
-      if (r.short) t.cut = answer;
-      if (t.versions.length > MAX_VERSIONS) t.versions.shift();
-      t.shown = t.versions.length - 1;
+      this.opts.settle(t, answer, !!r.short, r.more);
       t.error = "";
       t.state = "ready";
     }

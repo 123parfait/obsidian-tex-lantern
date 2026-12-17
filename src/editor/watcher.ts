@@ -32,7 +32,7 @@ export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learni
   /** The single check for automatic AI at the cursor of this state (see services/ai-gate.ts). */
   const mayAsk = (view: EditorView, kind: AutoAi) => {
     const st = view.state, head = st.selection.main.head;
-    return st.selection.main.empty && autoAiAllowed(plugin.settings, kind, st.doc.sliceString(0, head), plugin.settings.aiBackend !== "off", plugin.ai.usage.autoToday(), contextAt(st.doc, head));
+    return st.selection.main.empty && !plugin.aiOffAt?.(st) && autoAiAllowed(plugin.settings, kind, st.doc.sliceString(0, head), plugin.settings.aiBackend !== "off", plugin.ai.usage.autoToday(), contextAt(st.doc, head));
   };
   // Ask AI by itself after a pause, only when the rules have nothing to say
   return [ViewPlugin.fromClass(class {

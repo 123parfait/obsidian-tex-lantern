@@ -2,7 +2,7 @@
 // formula guesses, and the model lists for the settings. Whether AI may run by itself is decided in settings.ts
 // (aiMayRunByItself: the user agreed, AI found and working).
 import { Notice } from "obsidian";
-import type { StateField } from "@codemirror/state";
+import type { EditorState, StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { Suggestion, contextAt } from "../core";
 import { AiClient, buildPrompt, parseAnswer } from "../ai/client";
@@ -33,6 +33,8 @@ export interface AiHost {
   reportTooOld?(): void;
   /** The API key for the web AI service in the settings ("" = none). */
   apiKey?(): string;
+  /** AI is off for the note this editor shows (settings › AI context): nothing is sent from it. */
+  aiOffAt?(state: EditorState): boolean;
   /** ";;request" at the cursor becomes an AI task (services/task-service.ts). */
   sendTask?(view: EditorView, from: number, request: string, deep: boolean): void;
 }
@@ -161,6 +163,7 @@ export class AiService {
     if (!this.here() || !field) return;
     if (!auto && !this.manualAllowed()) return;
     const state = view.state, pos = state.selection.main.head;
+    if (host.aiOffAt?.(state)) return; // AI is off in this place: nothing leaves (the ";;" line says so)
     if (!state.selection.main.empty) { if (!auto) await this.rewriteSelection(view); return; }
     // The AI key on ";;request" does what Tab would
     const here = state.doc.lineAt(pos);

@@ -51,12 +51,15 @@ export interface AiCtx extends SettingsCtx {
   readonly formulaCache: AiService["formulaCache"];
   /** Drop the AI answer still on its way in this editor (Esc); other editors keep theirs. */
   cancelAi(view: EditorView): void;
+  /** AI is off for the note this editor shows (settings › AI context). */
+  aiOffAt?(state: EditorState): boolean;
   /** Start the AI program ahead of a request (no quota; only when AI is on and works; at most every 30 s). */
   aiWarm(): void;
   aiAcceptedAt: number;
   aiSuggest(view: EditorView, auto?: boolean, gate?: AutoAi): ReturnType<AiService["suggest"]>;
   /** ";;request" (deep = ";;;request") becomes an AI task at its place; auto = sent by itself after a pause. */
-  aiAsk(view: EditorView, from: number, request: string, auto?: boolean, deep?: boolean): void;
+  /** pics = what to do with pictures near a ";;;" request, as chosen on the line under it. */
+  aiAsk(view: EditorView, from: number, request: string, auto?: boolean, deep?: boolean, pics?: "once" | "always" | "none"): void;
   /** The AI tasks (";;" / ";;;" requests working in the background). */
   readonly tasks: TaskService;
   modelList(provider: AiProvider): ModelChoice[];

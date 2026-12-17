@@ -6,7 +6,7 @@
 // plainer, or falls back to one `codex exec` per request, when a Codex version refuses any of this.
 import { ChildProcess, node } from "../../platform/node";
 import { platform } from "../../platform";
-import type { Effort } from "../provider";
+import type { AskImage, Effort } from "../provider";
 import type { TokenUsage } from "../usage";
 import { MODEL_UNAVAILABLE, NOT_SIGNED_IN, WarmLevel, authProblem, modelProblem } from "./process";
 import type { WarmProc } from "./warm-pool";
@@ -173,7 +173,7 @@ export class WarmCodex implements WarmProc {
   /** You cancelled the request on its way: its turn is stopped, the process stays for the next one. */
   cancel() { this.interrupt(); this.finish(new Error("cancelled")); }
 
-  send(text: string, partial: (t: string) => void, timeoutMs = 90000, usage?: (u: TokenUsage | null) => void, effort: Effort = "low"): Promise<string> {
+  send(text: string, partial: (t: string) => void, timeoutMs = 90000, usage?: (u: TokenUsage | null) => void, effort: Effort = "low", images: AskImage[] = []): Promise<string> {
     if (!this.child) this.start();
     if (this.dead) return Promise.reject(new Error(this.stderr || "codex stopped"));
     if (this.pending) return Promise.reject(new Error("busy"));
@@ -184,17 +184,18 @@ export class WarmCodex implements WarmProc {
       const timer = window.setTimeout(() => { this.interrupt(); this.finish(new Error("timeout")); }, timeoutMs);
       const cur: Pending = { resolve: t => { window.clearTimeout(timer); resolve(t); }, reject: e => { window.clearTimeout(timer); reject(e); }, partial, usage, acc: "", text: "", used: null };
       this.pending = cur;
-      void this.run(cur, text, effort).catch((e: Error) => { if (this.pending === cur) this.finish(e); });
+      const files = imageFiles(images);
+      void this.run(cur, text, effort, files.paths).catch((e: Error) => { if (this.pending === cur) this.finish(e); }).finally(files.done);
     });
   }
 
-  private async run(cur: Pending, text: string, effort: Effort) {
+  private async run(cur: Pending, text: string, effort: Effort, pictures: string[] = []) {
     await this.ready;
     const th = await this.call("thread/start", threadParams(this.level, this.wanted, node.os().tmpdir(), this.level >= 2 ? this.mcp() : [])) as { thread?: { id?: string }; model?: string };
     if (this.pending !== cur) return;
     cur.thread = th.thread?.id;
     if (th.model) this.usedModel = th.model;
-    const t = await this.call("turn/start", { threadId: cur.thread, input: [{ type: "text", text, text_elements: [] }], ...(this.level >= 1 ? { effort } : {}) }) as { turn?: { id?: string } };
+    const t = await this.call("turn/start", { threadId: cur.thread, input: [{ type: "text", text, text_elements: [] }, ...pictures.map(path => ({ type: "localImage", path }))], ...(this.level >= 1 ? { effort } : {}) }) as { turn?: { id?: string } };
     if (this.pending !== cur) return;
     cur.turn = t.turn?.id;
   }
@@ -206,6 +207,21 @@ export class WarmCodex implements WarmProc {
     if (this.child?.pid) { try { platform.killTree(this.child); } catch { /* gone */ } }
     this.child = null;
   }
+}
+
+/**
+ * Codex reads pictures from files: one that is not a file on disk yet (made smaller first) is written to the
+ * temporary folder for this request and removed when it is over.
+ */
+export function imageFiles(images: AskImage[]): { paths: string[]; done: () => void } {
+  if (!images.length) return { paths: [], done: () => {} };
+  const made: string[] = [], paths: string[] = [];
+  for (const [i, im] of images.entries()) {
+    if (im.path) { paths.push(im.path); continue; }
+    const p = node.path().join(node.os().tmpdir(), `tex-lantern-image-${Date.now()}-${i}.${im.mime.split("/")[1]}`);
+    try { node.fs().writeFileSync(p, Buffer.from(im.data, "base64")); made.push(p); paths.push(p); } catch { /* left out: the prompt still names it */ }
+  }
+  return { paths, done: () => { for (const p of made) { try { node.fs().unlinkSync(p); } catch { /* gone */ } } } };
 }
 
 /** Codex's words for "not signed in" (its own errors, not an answer). */

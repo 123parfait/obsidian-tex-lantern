@@ -1,0 +1,82 @@
+// Between the queue and the AI: one task's request is sent the way its kind needs (how hard to think, how long it
+// may take, the longest answer), the answer so far is passed on while it is written, and an answer that got too
+// long keeps only its whole pieces. Knows nothing about editors or what the note looks like.
+import type { AskHow } from "../ai/client";
+import { AskImage, NO_IMAGES } from "../ai/provider";
+import { hideSeen, splitSeen } from "../context/images";
+import { askedBack, needsContext } from "../context/prompts";
+import { parallelFor } from "../settings/settings";
+import type { CoachSettings } from "../settings/settings";
+import type { RunHandle } from "../tasks/board";
+import { wholePieces } from "../tasks/pieces";
+import type { Task } from "../tasks/types";
+import { ASK_TIMEOUT, DEEP_TIMEOUT, MAX_ANSWER, MAX_DEEP_ANSWER, readAskAnswer } from "./ask";
+
+/** What sending needs from the app. */
+export interface RunnerHost {
+  settings(): CoachSettings;
+  saveSoon(): void;
+  /** One AI request (the AI client's ask). */
+  ask(prompt: string, how: AskHow): Promise<string>;
+  /** A request failed in a way the settings can fix (signed out, wrong key, program too old): show the ⚠. */
+  failure(code: string): void;
+}
+
+/** The answer so far is passed on at most this often (ms). */
+const PARTIAL_EVERY = 120;
+/** A quick request that hands text back changed (selected text, a change to an answer) may take this long. */
+const CHANGE_TIMEOUT = 90000;
+/**
+ * The longest answer asked for, in tokens (web services count them): a quick answer is short on purpose, text that
+ * comes back whole (selected text, a change to an answer, deep work) may be longer. An answer that still gets too
+ * long keeps its whole pieces. Claude Code / Codex have no such limit: there the prompt asks for a short answer.
+ */
+const QUICK_TOKENS = 1200, LONG_TOKENS = 4000;
+
+/**
+ * Ask the AI for one task (prompt = what is sent, with its pictures); resolves with the answer, rejects with an Error
+ * whose message is a short code. What AI read in the pictures, and a question back, are handed over apart (h.also).
+ */
+export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prompt, images?: AskImage[]): Promise<string> {
+  const deep = t.mode === "deep", s = host.settings();
+  // Selected text, or a change to an answer, comes back whole: it may be as long as what went in. The same for a
+  // request about text that is already there (translate, polish, summarize what is above) and for one that goes on
+  // with a discussion ("the English version"): what comes back is as long as what it is about, so it is not cut
+  // like a new short answer
+  const about = t.talk !== t.id || needsContext(t.asking);
+  const long = deep || t.selected !== undefined || t.round > 0 || about, max = long ? MAX_DEEP_ANSWER : MAX_ANSWER;
+  let shownAt = 0, stopped = false;
+  return host.ask(prompt, {
+    kind: t.mode, auto: t.auto, parallel: true, effort: deep ? "high" : "low", model: deep ? s.aiModelDeep ?? undefined : undefined,
+    timeoutMs: deep ? DEEP_TIMEOUT : long ? CHANGE_TIMEOUT : ASK_TIMEOUT, maxTokens: long ? LONG_TOKENS : QUICK_TOKENS,
+    onStop: stop => h.onCancel(stop), ...(images?.length ? { images } : {}), lanes: parallelFor(s),
+    onCut: () => { stopped = true; },
+    onPartial: text => {
+      const now = Date.now();
+      if (now - shownAt < PARTIAL_EVERY) return;
+      shownAt = now;
+      const part = readAskAnswer(hideSeen(text), max);
+      if (part) h.partial(part);
+    },
+  }).then(raw => {
+    if (h.cancelled()) return ""; // cancelled, or the plugin was turned off meanwhile: touch nothing
+    if (s.aiReady !== true) { s.aiReady = true; host.saveSoon(); } // it works (whether it may run by itself stays your choice)
+    const { seen, answer: rest } = splitSeen(raw);
+    if (seen) h.also({ seen });
+    // AI asked back instead of answering: its question waits for your reply (never put into the note)
+    const question = askedBack(rest);
+    if (question) { h.also({ asked: true }); return question; }
+    const answer = readAskAnswer(rest, Infinity) ?? "";
+    if (!stopped && answer.length <= max) return answer;
+    // Too long: what is whole is kept. Text that takes the place of your own (selected text, a formula) is
+    // never put in half
+    const kept = t.selected !== undefined || t.math ? "" : wholePieces(answer, max, stopped);
+    if (!kept) throw new Error("TOO_LONG");
+    h.short();
+    return kept;
+  }).catch((e: unknown) => {
+    const code = e instanceof Error ? e.message : String(e);
+    if (!h.cancelled() && code !== NO_IMAGES) host.failure(code); // pictures it cannot take: sent again without them
+    throw e instanceof Error ? e : new Error(code);
+  });
+}

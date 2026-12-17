@@ -125,6 +125,13 @@ body.tl-popup-open .tl-ghost-wrap {
 }
 /* Phones and tablets: buttons to tap in place of Tab and Esc (soft keyboards have neither). Big enough for a
    finger, and next to each other at the top of the box, where the on-screen keyboard does not cover them */
+/* What a request sends along (note title, headings, tags, the discussion it goes on with): a quieter line */
+.tl-hint .tl-sends {
+  white-space: pre-line;
+  opacity: 0.75;
+  font-size: 0.95em;
+  margin-top: 1px;
+}
 .tl-hint .tl-taps {
   display: flex;
   flex-wrap: wrap;
@@ -287,6 +294,143 @@ body.tl-popup-open .tl-ghost-wrap {
   font-size: 0.85em;
 }
 body.tl-popup-open .tl-task { display: none; }
+
+/* A discussion under a request (or under an answer you took): a folded line, or open with its rounds and a line to
+   go on asking in. No box: a thin line on the left in the theme's accent, the note's own font. Drawn over the note,
+   never part of it */
+.tl-talk {
+  margin: 2px 0 8px 0.4em;
+  font-size: 0.9em;
+  color: var(--text-muted);
+  user-select: text;
+}
+.tl-talk.is-open {
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--interactive-accent);
+  border-left-color: color-mix(in srgb, var(--interactive-accent) 45%, transparent);
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tl-talk-head {
+  display: flex;
+  gap: 0.7em;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
+}
+.tl-talk.is-open .tl-talk-head { cursor: default; margin-bottom: 4px; }
+.tl-talk-mark { color: var(--interactive-accent); }
+.tl-talk-mark.is-busy { animation: tl-breathe 1.6s ease-in-out infinite; }
+@keyframes tl-breathe { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .tl-talk-mark.is-busy { animation: none; } }
+.tl-talk-status.is-ready { color: var(--text-success); }
+.tl-talk-status.is-failed { color: var(--text-warning); }
+.tl-talk-status.is-asked { color: var(--text-accent); }
+.tl-talk-right { margin-left: auto; display: flex; gap: 0.9em; align-items: center; }
+.tl-talk-fold, .tl-talk-arrow { cursor: pointer; color: var(--text-faint); padding: 0 2px; }
+.tl-talk-fold:hover, .tl-talk-arrow:hover { color: var(--text-normal); }
+.tl-talk-pick { display: flex; gap: 0.35em; align-items: center; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tl-talk.is-line .tl-talk-fold { color: inherit; }
+
+/* Buttons are words, not boxes */
+.tl-talk button {
+  background: none;
+  border: none;
+  box-shadow: none;
+  height: auto;
+  padding: 2px 4px;
+  font: inherit;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.tl-talk button:hover { color: var(--text-normal); background: var(--background-modifier-hover); border-radius: 4px; }
+.tl-talk button.tl-talk-insert { color: var(--text-accent); font-weight: var(--font-semibold, 600); }
+
+.tl-talk-q { color: var(--text-muted); }
+.tl-talk-a, .tl-talk-run { white-space: pre-wrap; color: var(--text-normal); }
+.tl-talk-a > div > :first-child { margin-top: 0; }
+.tl-talk-a > div > :last-child { margin-bottom: 0; }
+.tl-talk-err { color: var(--text-warning); }
+.tl-talk-older, .tl-talk-seen { margin: 6px 0; color: var(--text-muted); }
+.tl-talk-older summary, .tl-talk-seen summary { cursor: pointer; list-style: none; }
+.tl-talk-older summary::-webkit-details-marker, .tl-talk-seen summary::-webkit-details-marker { display: none; }
+.tl-talk-seen summary::before { content: "▸ "; }
+.tl-talk-seen[open] summary::before { content: "▾ "; }
+.tl-talk-older .tl-talk-round { margin: 4px 0 6px; }
+.tl-talk-older .tl-talk-a { color: var(--text-normal); opacity: 0.85; }
+.tl-talk-seen pre { white-space: pre-wrap; margin: 4px 0; font-family: inherit; max-height: 14em; overflow-y: auto; }
+.tl-talk-link { margin-left: 0.8em; cursor: pointer; }
+.tl-talk-link:hover { color: var(--text-normal); }
+
+/* The line to ask in: like a new line of the note, "↳" in front; a faint underline only while you type in it */
+.tl-talk-ask { margin-top: 10px; }
+.tl-talk-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  border-bottom: 1px solid transparent;
+}
+.tl-talk-ask:focus-within .tl-talk-line, .tl-talk-ask.is-drop .tl-talk-line { border-bottom-color: var(--background-modifier-border); }
+.tl-talk-prompt { color: var(--text-faint); line-height: 1.6; }
+.tl-talk-ask:focus-within .tl-talk-prompt { color: var(--interactive-accent); }
+.tl-talk .tl-talk-input, .tl-talk .tl-talk-input:focus, .tl-talk .tl-talk-input:hover {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  resize: none;
+  font: inherit;
+  font-size: 1em;
+  line-height: 1.6;
+  color: var(--text-normal);
+}
+.tl-talk .tl-talk-send { color: var(--text-faint); padding: 0 4px; }
+.tl-talk .tl-talk-send.has-text { color: var(--interactive-accent); }
+.tl-talk-keyall { visibility: hidden; color: var(--text-faint); cursor: help; line-height: 1.6; }
+.tl-talk-ask:focus-within .tl-talk-keyall { visibility: visible; }
+.tl-talk-keys { display: none; margin-top: 2px; font-size: 0.85em; color: var(--text-muted); }
+.tl-talk-ask:focus-within .tl-talk-keys { display: block; }
+.tl-talk-actions { display: flex; justify-content: flex-end; gap: 0.6em; margin-top: 2px; }
+.tl-talk-pics { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; color: var(--text-muted); font-size: 0.9em; }
+.tl-talk-pics:empty { display: none; }
+.tl-talk-pic { height: 1.4em; width: auto; max-width: 3em; object-fit: cover; border-radius: 3px; cursor: zoom-in; }
+.tl-talk-pic.is-big { height: auto; max-height: 240px; max-width: 100%; cursor: zoom-out; }
+.tl-talk-x { cursor: pointer; padding: 0 4px; color: var(--text-faint); }
+.tl-talk-x:hover { color: var(--text-normal); }
+.tl-talk-queued { display: flex; gap: 0.8em; margin-top: 4px; color: var(--text-muted); }
+.tl-talk-queued-q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.is-mobile .tl-talk button { min-height: 36px; padding: 4px 12px; }
+.is-mobile .tl-talk-fold, .is-mobile .tl-talk-arrow { padding: 6px 10px; }
+body.tl-popup-open .tl-talk.is-line { display: none; }
+
+/* An answer is ready while its request is out of sight: a small bubble at the editor's edge points the way */
+.tl-bubble {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 3px 12px;
+  font-size: 0.8em;
+  border-radius: 14px;
+  color: var(--text-success);
+  background: var(--background-primary);
+  border: 1px solid rgba(var(--color-green-rgb), 0.4);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.tl-bubble.is-down { top: auto; bottom: 8px; }
+.tl-bubble-x { color: var(--text-faint); padding-left: 8px; border-left: 1px solid var(--background-modifier-border); }
+.is-mobile .tl-bubble { padding: 6px 14px; font-size: 0.95em; }
 
 /* Selected text that a ";;" request is about: it stays marked like a selection while the request is written and
    while AI works on it (the real selection is gone once the cursor stands in the request) */

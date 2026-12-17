@@ -9,13 +9,14 @@ TeX Lantern has no sign-up, telemetry or backend of its own. **AI is off by defa
 - **Learn from my notes** indexes formulas, words and notation in notes you open or edit. The index lives in `.obsidian/plugins/tex-lantern/learned/`. A full scan requires **Learn from the whole vault once**. Turning this learning option off clears its index.
 - **Learn from my choices** controls habit learning. The plugin keeps preferences, accepted patterns, shortcuts and reusable answers in its settings. Review, export or delete them in **My habits**. A shortcut definition such as `;;labx means Experimental methods` is handled locally. A rule such as `;;from now on write vectors in bold` can go to AI with later requests.
 - **Clipboard** access is for actions such as copying an installation command or exporting habits. Paste an export yourself to import it.
+- **Discussions** (the earlier requests and answers of a `;;` / `;;;` discussion, and what AI read in pictures) are kept in memory only. They are not written to disk and are gone when the plugin stops or Obsidian closes.
 - If you sync or share the plugin folder, check which settings, learned files and exported habits are included.
 
 ## Desktop tools and files outside the vault
 
 The setup wizard can look for Claude Code and Codex and run them to check their versions and sign-in status. If a tool cannot report whether you are signed in, the check may send a short test prompt asking for “OK”. That check includes no note text.
 
-TeX Lantern uses the system temporary directory as a working directory for these tools. For Codex, it can write an instructions file and read and delete a temporary answer file. It can also read `config.toml` in `CODEX_HOME` (normally `~/.codex`) to find the names of MCP servers to disable for the session.
+TeX Lantern uses the system temporary directory as a working directory for these tools. For Codex, it can write an instructions file and read and delete a temporary answer file. A picture that goes with a `;;;` request is handed to Codex as a file: the one in your vault, or, when it had to be made smaller, a copy in the temporary directory that is deleted when the request ends. It can also read `config.toml` in `CODEX_HOME` (normally `~/.codex`) to find the names of MCP servers to disable for the session.
 
 ## What can go to AI?
 
@@ -32,6 +33,11 @@ Press Tab to send a `;;` or `;;;` request that needs AI. A desktop CLI may start
 | `;;` after text to continue writing | Up to 1,500 characters before and 300 after the cursor |
 | `;;` on a selection or an answer | The selected text (up to 4,000 characters) or the version on screen, plus your instructions |
 | `;;;` for deeper analysis | The request, relevant selection or version, and up to 9,000 characters before and 3,000 after the request |
+| Any `;;` or `;;;` request | The note's title, the headings the request stands under and the note's tags. Each can be turned off in **AI context**. The folder path and other properties are sent only if you turn them on |
+| A request that goes on with a discussion | The earlier requests and answers of that discussion only: the first round and the last five, each shortened. Other discussions and other notes are never included |
+| `;;;` with pictures nearby | Up to three pictures stored in the vault near the request (PNG, JPEG, WebP; long side reduced to 1,568 px), only after you choose so on the line before sending or set **Pictures nearby** to always. Pictures from the web are never downloaded or sent. In later rounds the text AI wrote about them goes along, not the pictures |
+
+The gray line under a request shows what will go along before you press Tab. In folders or notes listed under **AI context → No AI in these places**, nothing is sent. **Check: can it see pictures** sends one tiny test picture made by the plugin and no note content. An AI that cannot see pictures is told only how many are nearby.
 
 Your AI rules and a short description of your preferred notation may also be included. Review sensitive text before sending. Cancelling a task cannot recall content already sent.
 

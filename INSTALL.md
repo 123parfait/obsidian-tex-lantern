@@ -1,4 +1,4 @@
-# TeX Lantern v0.5.0 install guide
+# TeX Lantern v0.5.1 install guide
 
 Learn Markdown and formulas while you type: a gray prediction appears after the cursor, and Tab takes it. Works on computers (Windows / Mac / Linux) and on phones and tablets. Needs Obsidian 1.8.7 or newer (Settings → About shows your version).
 
@@ -8,6 +8,9 @@ Learn Markdown and formulas while you type: a gray prediction appears after the 
 1. Open the folder of your Obsidian vault and go into `.obsidian/plugins/`. If you can't see `.obsidian`, turn on "show hidden items" in your file manager (on a Mac press ⌘⇧.).
 2. Create `tex-lantern` here and put `main.js`, `manifest.json` and `styles.css` from the [same release](https://github.com/123parfait/obsidian-tex-lantern/releases) inside it. If you have a packaged plugin zip, extract its `tex-lantern` folder here instead. Avoid nesting two folders of that name.
 3. Open Obsidian → Settings → Community plugins → turn off "Restricted mode" → click refresh → turn on "TeX Lantern".
+
+## Upgrading from 0.5.0
+Replace `main.js`, `manifest.json` and `styles.css` and turn the plugin off and on. Settings, habits and keys are kept. New in 0.5.1: discussions, pictures with `;;;`, and the "AI context" settings (see [Discussions](#ai-tasks)).
 
 ## Upgrading (from 0.4.x or older)
 1. Turn TeX Lantern off in Obsidian first.
@@ -111,6 +114,8 @@ There are two ways to use AI; pick one:
 
 From 0.5.0 on, no mode continues your text just because you stop: you may be thinking.
 
+From 0.5.1 on, Balanced and Smart first have a switch "No daily cap on requests sent by itself" (off by default). Requests you send with Tab never counted towards the cap.
+
 - Local rules and your habits work in every mode. A mode never turns AI on for you; without "Let TeX Lantern use AI" nothing is sent in any mode.
 - At the daily limit it quietly uses local completion only, with no pop-up.
 - When the local answer is sure, AI is not asked: "by the Pythagorean theorem $" is in the common formula list, so no request is sent.
@@ -132,7 +137,21 @@ Two semicolons: AI helps you write. Three: AI helps you think.
 - **Not happy? Keep changing it**: on the answer, type `;;use per-unit values` and press Tab for the next version. Up to 10 versions are kept.
 - **Long answers piece by piece**: the answer is split into pieces; the lit one is the next.
 - **`;;;` is deep analysis**: AI reads the note around the request and thinks longer. It is slower and uses more quota, so it is only sent when you press Tab.
-- **Answers stay short**: a `;;` answer is asked to be short. If it still gets too long, only its whole pieces are kept and you're told the rest is missing.
+- **Answers stay short**: a `;;` answer is asked to be short. If it still gets too long, only its whole pieces are kept and you're told the rest is missing. Take it, then type `;;go on` on the next line to get the rest. A request about text that is already there (translate, polish, summarize the paragraph above) or one that goes on with a discussion may be as long as that text.
+
+### Discussions (0.5.1)
+Each request opens a discussion at its place. AI remembers what was said in that discussion and nothing from any other.
+
+- **Keep asking on the next line.** Type another `;;` or `;;;` request on the line right below a request or right below an answer you took (no empty line between). A short one such as `;;the English version` or `;;a bit more spoken` is then about the last answer. Before you press Tab, the gray line says "↳ Goes on with the discussion above". After an empty line, a request starts a new discussion.
+- **Several at once.** Different discussions work side by side; the requests of one discussion go one after the other, so each knows the answer before it.
+- **The discussion box.** Under a `;;;` request a box shows the rounds so far and a field to ask more (Enter sends, Shift+Enter is a new line, Esc goes back to the note; on phones use the Send button). It folds when you take the answer or press Esc, and a box you folded stays folded. A `;;` request stays small: its folded line appears from the second round on. Alt+[ / Alt+] (⌃[ / ⌃] on a Mac) show another round. Up to 10 rounds are kept, in memory only: nothing about a discussion is written to disk.
+- **Out of sight?** When an answer is ready on a line you scrolled away from, a small bubble at the edge of the editor says so. Click it to jump there, and click again to come back.
+- **What goes along.** Before sending, one gray line says what the request takes with it: the note's title, the headings it stands under, its tags. Turn each of them on or off under Settings → TeX Lantern → AI context. The folder path and other properties are off unless you turn them on.
+- **Pictures, with `;;;` only.** Up to three pictures stored in your vault near the request (PNG, JPEG, WebP; the ones above it first) can go along. The first time, the line offers three choices: send this time only, send and remember, or not this time. Alt+] (⌃] on a Mac, a button on phones) steps through them. Pictures from the web are never downloaded or sent. What AI read in the pictures is kept folded in the box ("Read in the pictures"), is never put into your note, and is used again as text in later rounds, so the pictures themselves are not sent twice.
+- **An AI that cannot see pictures** is only told how many are nearby, and you are told before sending. Settings → AI context → "Check: can it see pictures" finds out with a tiny test picture.
+- **AI may ask first.** If a request cannot be answered without something only you know, AI asks one short question instead of guessing. The question is never put into your note: type `;;` and your reply right after the request (or answer in the box).
+- **No AI in some places.** Settings → AI context → "No AI in these places": one folder or note per line (like `Diary/` or `Private/*.md`). There `;;` sends nothing; local suggestions still work.
+- **How many at once.** Settings → How much AI → "AI requests at the same time": 1–5 with an API key (default 3), 1–3 with Claude Code or Codex (default 2, each one at work is a program of its own). One place always stays free for a quick `;;`.
 
 | Key (Windows / Linux) | Mac | On an AI task |
 | --- | --- | --- |

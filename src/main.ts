@@ -1,6 +1,7 @@
 // TeX Lantern: gray suggestions that teach Markdown and formulas while you type.
 // This file only wires the parts together. The work lives in src/services/ (see ARCHITECTURE.md):
 // suggestions (text → gray text), AI, practice note, learning from your notes.
+import { aiOffFor } from "./context/privacy";
 import { MarkdownView, Platform, Plugin, editorInfoField, TAbstractFile, TFile, getLanguage } from "obsidian";
 import type { ChangeDesc, EditorState, Extension, StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
@@ -35,8 +36,12 @@ import { LearningService } from "./services/learning-service";
 import type { AutoAi } from "./services/ai-gate";
 import { AiService } from "./services/ai-service";
 import { PracticeService } from "./services/practice-service";
+import { pictureHost } from "./services/image-load";
 import { TaskService } from "./services/task-service";
-import { TaskViewHost, makeTaskView } from "./editor/task-view";
+import { makeTaskView } from "./editor/task-view";
+import { makeTalkBlocks } from "./editor/talk-block";
+import { makeReadyBubble } from "./editor/ready-bubble";
+import { talkBlockHost, taskViewHost } from "./services/task-hosts";
 import { makeSelGuard } from "./editor/sel-guard";
 import { AiProblem, checkAi } from "./services/ai-health";
 import { getApiKey, setApiKey } from "./settings/api-key";
@@ -87,6 +92,7 @@ export default class TexLantern extends Plugin implements PluginContext {
     styleNote: () => this.styleNote(),
     noteOf: state => this.noteOf(state),
     preview: (state, items) => attachPreview(state, items),
+    ...pictureHost(() => this.app, () => this.settings, () => this.saveSoon()),
   });
   readonly practice = new PracticeService(this);
   readonly suggestions = new SuggestionService({
@@ -122,21 +128,16 @@ export default class TexLantern extends Plugin implements PluginContext {
   get aiAcceptedAt() { return this.aiService.acceptedAt; }
   set aiAcceptedAt(n: number) { this.aiService.acceptedAt = n; }
 
-  compute(state: EditorState): Suggestion[] { return this.suggestions.compute(state, this.sceneOf(state)); }
+  compute(state: EditorState): Suggestion[] { return this.tasks.sendLine(state, this.suggestions.compute(state, this.sceneOf(state))); }
   shown(s: Suggestion): Shown { return this.suggestions.shown(s); }
   aiFormulaOn(): boolean { return this.aiService.formulaOn(); }
   aiSuggest(view: EditorView, auto = false, gate: AutoAi = "prose") { return this.aiService.suggest(view, auto, gate); }
-  aiAsk(view: EditorView, from: number, request: string, auto = false, deep = false) { this.tasks.send(view, from, request, deep, auto); }
+  aiAsk(view: EditorView, from: number, request: string, auto = false, deep = false, pics?: "once" | "always" | "none") { this.tasks.send(view, from, request, deep, auto, pics); }
   /** ";;request" at the cursor, sent with the AI key. */
   sendTask(view: EditorView, from: number, request: string, deep: boolean) { this.tasks.send(view, from, request, deep); }
   taskGhost(state: EditorState) { return this.tasks.ghost(state); }
+  aiOffAt(state: EditorState): boolean { return aiOffFor(this.noteOf(state), this.settings.aiOffPaths); }
   private noteOf(state: EditorState): string { return state.field(editorInfoField, false)?.file?.path ?? ""; }
-  /** What the marks of AI tasks in an editor need of the task service. */
-  private taskView(): TaskViewHost {
-    const t = this.tasks;
-    return { get: id => t.board.get(id), attach: v => t.attach(v), detach: v => t.detach(v), seen: (m, d) => t.seen(m, d), lost: (ids, v) => t.lost(ids, v), restore: v => t.restore(v),
-      noteOf: st => this.noteOf(st), gaveBack: (id, piece) => t.gaveBack(id, piece), retook: (v, id, from, to) => t.retook(v, id, from, to) };
-  }
   modelList(provider: AiProvider): ModelChoice[] { return this.aiService.modelList(provider); }
   refreshModels(provider: AiProvider, exe: string, version: string | null) { return this.aiService.refreshModels(provider, exe, version); }
   /** A suggestion was taken with Tab (counts it; keeps AI formulas you took). */
@@ -249,7 +250,7 @@ export default class TexLantern extends Plugin implements PluginContext {
     const field = makeGhostField(this);
     this.ghostField = field;
     this.keymapSlot.push(makeKeymap(this, field));
-    this.registerEditorExtension([contextCarry, field, slotField, makeWatcher(this, field), makeTaskView(this.taskView(), field),
+    this.registerEditorExtension([contextCarry, field, slotField, makeWatcher(this, field), makeTaskView(taskViewHost(this.tasks, st => this.noteOf(st)), field), makeTalkBlocks(talkBlockHost(this.tasks, v => this.acceptNow(v))), makeReadyBubble(id => this.tasks.board.get(id)),
       makeSelGuard({ on: () => this.settings.enabled && this.aiService.askOn(), trigger: () => this.settings.askTrigger, warm: () => this.aiWarm() }), this.keymapSlot, pairDeleteKeymap(this), makeMathView(this, field), makeSelectionWatcher(this, field), makeLineCheck(this, field), makeLineLeave(this), makePracticeCards(this.practice, field, () => this.settings.enabled)]);
     this.applyKeys(false);
     registerCommands(this);

@@ -47,6 +47,17 @@ export function httpError(status: number, text: string): Error {
 }
 
 /** The service did not take the request as it was written (a field it does not know, a value it refuses). */
+/**
+ * A request that had pictures was refused because of them: the service says so itself (a model that takes words
+ * only). Not guessed from a failure of another kind, and only asked about requests that did send pictures.
+ */
+export function refusedPictures(status: number, text: string): boolean {
+  if (status !== 400 && status !== 422 && status >= 300) return false;
+  const { code, msg } = said(text), all = code + " " + msg;
+  if (status < 300 && !/"error"/.test(text)) return false;
+  return /image|vision|multimodal|multi-modal|多模态|图片|图像/i.test(all) && /support|variant|invalid|not allowed|unknown|expected|unrecognized|cannot|不支持|只支持|无法/i.test(all);
+}
+
 export const refusedForm = (code: string) => /^HTTP (400|422)\b/.test(code);
 
 /** What came back. cut = the service stopped at the length limit. */

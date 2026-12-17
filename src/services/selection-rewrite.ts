@@ -4,16 +4,10 @@
 // one Ctrl+Z undoes it (the editor applies it as one change). No Obsidian here, so it can be tested.
 
 export const MAX_SELECTION = 2000;
-export type Where = "text" | "math" | "list" | "table" | "quote";
+import { Where } from "../context/where";
 
-/** Where the selection sits, from the line it starts on and the formula state there (the only context sent). */
-export function whereOf(lineText: string, inMath: boolean): Where {
-  if (inMath) return "math";
-  if (/^\s*\|.*\|\s*$/.test(lineText)) return "table";
-  if (/^\s*([-*+]\s|\d+[.)]\s)/.test(lineText)) return "list";
-  if (/^\s*>/.test(lineText)) return "quote";
-  return "text";
-}
+export { whereOf } from "../context/where";
+export type { Where } from "../context/where";
 
 const WHERE: Record<Where, string> = {
   text: "It is ordinary text in a note.",

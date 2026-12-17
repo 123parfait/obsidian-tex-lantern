@@ -7,6 +7,7 @@ import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetTy
 import { T } from "../i18n";
 import type { Task } from "../tasks/types";
 import type { Ghost } from "./state";
+import { talkAnchors } from "./talk-anchors";
 import { TaskMark, closedTask, lostMarks, taskMarks, taskRev, untaken } from "./task-marks";
 
 /** What this part needs of the task service. */
@@ -121,7 +122,7 @@ export class TaskWatch {
 }
 
 export function makeTaskView(host: TaskViewHost, ghost: StateField<Ghost | null>): Extension {
-  return [taskMarks, closedTask, taskRev,
+  return [taskMarks, closedTask, taskRev, talkAnchors,
     EditorView.decorations.compute([taskMarks, taskRev, ghost], state => {
       const g = state.field(ghost, false);
       return taskDecorations(state.field(taskMarks), g?.items[g.index]?.task, id => host.get(id));

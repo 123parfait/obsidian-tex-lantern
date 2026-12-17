@@ -1,17 +1,30 @@
 // What is sent to AI for a ";;" (quick) or ";;;" (deep) request. Each kind has its own short prompt and carries only
 // what it needs: a quick request the last lines of the note (and only when it leans on them), a deep one the note
 // around it, a change to an answer just that answer, a change to selected text just the selection.
-// Every answer must be text that can go straight into the note: no chat around it. No Obsidian here.
-import type { Where } from "./selection-rewrite";
+// Every answer must be text that can go straight into the note: no chat around it. Part of the context layer
+// (what goes along with a request); no Obsidian, no editor here.
+import type { Where } from "./where";
 
 /** How much of the note goes with a quick request that leans on it, and with a deep one (characters). */
 export const QUICK_BEFORE = 1500, QUICK_AFTER = 300;
 export const DEEP_BEFORE = 9000, DEEP_AFTER = 3000;
 
-const ONLY = `No greeting, no "Here is…", no closing remarks, no questions back, no code fence around the whole answer.`;
+const ONLY = `No greeting, no "Here is…", no closing remarks, no code fence around the whole answer.`;
 const FORMULAS = "Formulas: $...$ in a sentence, $$...$$ on their own line (aligned for several steps).";
+/**
+ * Said with every request: the subject comes from the note, not from guesses; a gap is shown, never filled in; and
+ * nothing is claimed about what was not sent.
+ */
+const HONEST = `Tell the subject and the level from the note itself. If something the answer needs is not in the note or the request (a number, a name, a source), do not make it up: leave a short placeholder such as [value?] and go on. Only this text was sent: never say you saw a picture, an attachment or a file that is not attached.
+If the request cannot be answered at all without something only the user knows, reply with only <ask>one short question</ask> (in the language of the request) instead of an answer. Otherwise never ask questions back.`;
+
+/** AI asked back instead of answering: the question (null = it answered). Only a reply that is a question as a whole. */
+export function askedBack(reply: string): string | null {
+  const m = /^\s*<ask>([\s\S]*?)(?:<\/ask>)?\s*$/i.exec(reply);
+  return m && m[1].trim() ? m[1].trim() : null;
+}
 const own = (rules: string[], styleNote: string) =>
-  (styleNote ? "\n" + styleNote : "") + (rules.length ? "\nThe user's own rules:\n" + rules.map(r => "- " + r).join("\n") : "");
+  "\n" + HONEST + (styleNote ? "\n" + styleNote : "") + (rules.length ? "\nThe user's own rules:\n" + rules.map(r => "- " + r).join("\n") : "");
 
 /** Does the request lean on the text around it? Then it is worked out from it each time and never kept. */
 export function needsContext(request: string): boolean {
@@ -23,7 +36,8 @@ export function needsContext(request: string): boolean {
  * translate, polish, a short summary). The last lines of the note go along only when the request leans on them.
  */
 export function askPrompt(request: string, before: string, inMath: boolean, rules: string[], styleNote = ""): string {
-  const ctx = needsContext(request) ? `\nThe note so far (the request may refer to it, e.g. "the formula above", "this paragraph"):\n${before.slice(-QUICK_BEFORE)}\n` : "";
+  // Text of the note handed back changed (translated, polished, rewritten) comes back whole: it is as long as it was
+  const ctx = needsContext(request) ? `\nThe note so far (the request may refer to it, e.g. "the formula above", "this paragraph"). If the request is to translate, polish or rewrite a part of it, return that whole part, however long: "keep it short" is for new text only.\n${before.slice(-QUICK_BEFORE)}\n` : "";
   return `You help write a note in Obsidian (Markdown + LaTeX). The user typed a short request where the cursor is; reply with the text that takes its place in the note.
 It may ask for a structure (a formula, a derivation, a table, a list, to-dos, a plan, a Mermaid diagram in a \`\`\`mermaid block, a callout) or for words (continue the text, translate, polish, a short summary, a short explanation). Do exactly what is asked and keep it short: one formula, one table, one list or one short paragraph (about 150 words, or 300 Chinese characters), unless the request itself asks for more. Write in the language of the request unless it asks for another.
 ${FORMULAS}
@@ -109,4 +123,33 @@ The selected text:
 """${a.text}"""${around(a, "⟨SELECTED TEXT⟩")}
 
 Request: ${a.request}`;
+}
+
+/** One earlier round of the discussion a request belongs to (discuss/talks.ts). */
+export interface Earlier { request: string; answer: string; taken: boolean; asked?: boolean }
+
+/**
+ * The discussion so far goes along with a request that continues it: what was asked and what came back, oldest
+ * first. It stands right before the request, so a short one ("shorter", "the English version") reads as a follow-up.
+ */
+export function withEarlier(prompt: string, earlier: readonly Earlier[], seen = ""): string {
+  const saw = seen ? `What you read earlier in the pictures of this discussion (they are not sent again; Read = plainly there, Inferred = concluded, [?] = unsure):\n"""${seen}"""` : "";
+  if (!earlier.length) return saw ? beforeRequest(prompt, saw) : prompt;
+  const rounds = earlier.map((r, i) => r.asked
+    ? `[${i + 1}] Asked: ${r.request || "(go on writing)"}\nYou asked back: ${r.answer}`
+    : `[${i + 1}] Asked: ${r.request || "(go on writing)"}\nAnswer${r.taken ? " (the user put it into the note)" : ""}:\n"""${r.answer}"""`).join("\n\n");
+  return beforeRequest(prompt, `Earlier in this discussion (oldest first). The request below continues it: read it in the light of these rounds (a short request such as "shorter" or "in English" is about the last answer; after a question of yours it is the user's reply; "go on" / "继续" means continue the last answer from where it stopped, without repeating it). When it asks for an earlier answer in another form (translated, polished, reworded), return the whole of it, however long: "keep it short" is for new text only. Answer only the new request.\n${rounds}${saw ? "\n\n" + saw : ""}`);
+}
+
+/** Any block put right before the request (what the pictures are, for one). */
+export const withBlock = (prompt: string, block: string) => (block ? beforeRequest(prompt, block) : prompt);
+
+/** What the note is (identity.ts aboutText) goes along, right before the request ("" = nothing). */
+export const withAbout = (prompt: string, about: string) => (about ? beforeRequest(prompt, about) : prompt);
+
+/** A block put right before the request line of a prompt (at its end when it has none). */
+function beforeRequest(prompt: string, block: string): string {
+  const at = Math.max(prompt.lastIndexOf("\nRequest: "), prompt.lastIndexOf("\nChange asked for: "));
+  const text = "\n\n" + block + "\n";
+  return at < 0 ? prompt + text : prompt.slice(0, at) + text + prompt.slice(at);
 }

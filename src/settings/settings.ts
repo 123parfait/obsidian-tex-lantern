@@ -5,6 +5,7 @@ import type { ModelChoice } from "../ai/provider";
 import { HabitData, emptyHabits, keepTop } from "../learning/habits";
 import type { Lang } from "../i18n";
 import { DeviceAi, readDeviceAi } from "./device";
+import { ABOUT_DEFAULTS, AboutOpts } from "../context/identity";
 
 export interface CoachSettings {
   version: number;                // data format; see migrateSettings()
@@ -48,12 +49,26 @@ export interface CoachSettings {
   aiUsage: AiUsage;               // today's AI numbers (requests, reported tokens, saved requests, acceptance)
   aiDays: DayStat[];              // one line per earlier day: suggestions taken, how many needed AI (the trend)
   aiDelay: number;                // ms of pause before asking on a pause (smart mode)
+  aiContext: AboutOpts;           // what a request says about its note: title, headings, tags (on); folder, other properties (off)
+  aiOffPaths: string[];           // folders / notes / patterns where AI is off (one rule each, see context/privacy.ts)
+  aiNoCap: boolean;                 // no daily limit on requests TeX Lantern sends by itself (off by default; modes that send none are not changed)
+  aiParallelApi: number;            // AI requests at the same time with a web service (1–5, default 3)
+  aiParallelCli: number;            // … and with a program on this computer (1–3, default 2): each one is a process
+  aiImages: "ask" | "always" | "never"; // pictures near a ";;;" request: ask each time (default), always send, never send
+  aiVision: Record<string, boolean>;    // which AI (and model) can see pictures, as found out (Check button, or a refusal); missing = not known
   learned: Record<string, number>;
 }
+/** The most AI requests at the same time: a web service takes more than programs on this computer (each is a process). */
+export const PARALLEL_API_MAX = 5, PARALLEL_CLI_MAX = 3;
+const within = (v: unknown, min: number, max: number, or: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : or);
+/** How many AI requests may run at the same time with the AI in use. */
+export const parallelFor = (s: Pick<CoachSettings, "aiBackend" | "aiParallelApi" | "aiParallelCli">): number =>
+  (s.aiBackend === "openai" ? within(s.aiParallelApi, 1, PARALLEL_API_MAX, 3) : within(s.aiParallelCli, 1, PARALLEL_CLI_MAX, 2));
+
 /** Fresh default settings (new objects each time, so nothing is shared between two loads). */
 export const defaults = (): CoachSettings => ({
   version: 5, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, learnHabits: true, showPreview: true, previewSize: null, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
-  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, learned: {},
+  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], aiNoCap: false, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
 });
 export const DEFAULTS: CoachSettings = defaults();
 
@@ -82,6 +97,14 @@ export function migrateSettings(raw: unknown): CoachSettings {
   s.practice = Object.assign({ level: 0, done: [] }, s.practice);
   s.keys = Object.assign({}, s.keys);
   s.aiRules = Array.isArray(s.aiRules) ? s.aiRules.filter(r => typeof r === "string") : [];
+  const ctx = (s.aiContext ?? {}) as unknown as Record<string, unknown>;
+  s.aiContext = Object.fromEntries(Object.entries(ABOUT_DEFAULTS).map(([k, v]) => [k, typeof ctx[k] === "boolean" ? ctx[k] : v])) as unknown as AboutOpts;
+  s.aiOffPaths = Array.isArray(s.aiOffPaths) ? s.aiOffPaths.filter(r => typeof r === "string" && r.trim()) : [];
+  if (!["ask", "always", "never"].includes(s.aiImages)) s.aiImages = "ask";
+  s.aiNoCap = s.aiNoCap === true;
+  s.aiParallelApi = within(s.aiParallelApi, 1, PARALLEL_API_MAX, 3);
+  s.aiParallelCli = within(s.aiParallelCli, 1, PARALLEL_CLI_MAX, 2);
+  s.aiVision = Object.fromEntries(Object.entries(Object.assign({}, s.aiVision)).filter(([, v]) => typeof v === "boolean"));
   if (typeof s.askTrigger !== "string" || triggerProblem(s.askTrigger)) s.askTrigger = ";;";
   s.aiModels = Object.assign({}, s.aiModels);
   s.aiKeys = Object.fromEntries(Object.entries(Object.assign({}, s.aiKeys)).filter(([, v]) => typeof v === "string"));
@@ -135,8 +158,14 @@ export const BUDGET_ORDER: AiBudget[] = ["local", "save", "balanced", "smart"];
 export function aiMay(s: CoachSettings, what: "manual" | "formula" | "prose", autoToday: number): boolean {
   const b = BUDGETS[s.aiBudget] ?? BUDGETS.save;
   if (what === "manual") return b.manual && s.aiConsent && s.aiBackend !== "off";
-  return b[what] && aiMayRunByItself(s) && autoToday < b.cap;
+  return b[what] && aiMayRunByItself(s) && autoToday < capOf(s);
 }
+
+/** How many requests a day TeX Lantern may send by itself in this mode (Infinity = you took the limit off). */
+export const capOf = (s: Pick<CoachSettings, "aiBudget" | "aiNoCap">): number => {
+  const cap = (BUDGETS[s.aiBudget] ?? BUDGETS.save).cap;
+  return cap > 0 && s.aiNoCap ? Infinity : cap;
+};
 
 /** Cached AI answers may be shown (they cost nothing): the user agreed and the mode uses AI by itself. */
 export const aiAnswersShown = (s: CoachSettings) => (BUDGETS[s.aiBudget] ?? BUDGETS.save).formula && aiMayRunByItself(s);

@@ -25,7 +25,7 @@ function modeLine(name: string, m: ModeUse): string {
 export function usageLines(u: AiUsage, days: DayStat[], cap: number, today = new Date()): string[] {
   const out: string[] = [];
   const extra = [u.failed ? T(`失败 ${u.failed}`, `${u.failed} failed`) : "", u.cancelled ? T(`你取消 ${u.cancelled}`, `${u.cancelled} cancelled by you`) : "", u.retries ? T(`重试 ${u.retries}`, `${u.retries} retried`) : ""].filter(Boolean).join(T("，", ", "));
-  out.push(T(`请求：${u.requests} 次（自己发的 ${u.auto}${cap ? ` / 每天上限 ${cap}` : ""}）`, `Requests: ${u.requests} (sent by itself: ${u.auto}${cap ? ` / daily cap ${cap}` : ""})`) + (extra ? T(`，${extra}`, `, ${extra}`) : ""));
+  out.push(T(`请求：${u.requests} 次（自己发的 ${u.auto}${cap === Infinity ? " / 每天不限" : cap ? ` / 每天上限 ${cap}` : ""}）`, `Requests: ${u.requests} (sent by itself: ${u.auto}${cap === Infinity ? " / no daily cap" : cap ? ` / daily cap ${cap}` : ""})`) + (extra ? T(`，${extra}`, `, ${extra}`) : ""));
   if (u.measured) out.push(T(`Token：${n(u.tokens)}（${u.measured} 次请求由 AI 自己报告的真实数字，其中缓存 ${n(u.cacheTokens)}）`,
     `Tokens: ${n(u.tokens)} (reported by the AI for ${u.measured} requests; ${n(u.cacheTokens)} from the cache)`));
   if (u.rough) out.push(T(`另有约 ${n(u.rough)} Token：程序没报告的请求，按字数粗略估算`, `Plus about ${n(u.rough)} tokens: requests the program did not report, roughly estimated from their length`));

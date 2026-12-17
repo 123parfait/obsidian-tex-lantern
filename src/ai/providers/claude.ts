@@ -2,7 +2,7 @@
 import { WarmClaude, resolveCommand, runOnce } from "../cli/process";
 import { OFFICIAL, commandFor, findVersion, inspect, signedInQuick } from "../cli/setup";
 import { WarmPool } from "../cli/warm-pool";
-import { AiProvider } from "../provider";
+import { AiProvider, NO_IMAGES } from "../provider";
 
 const pool = new WarmPool((command, model, level, variant) => new WarmClaude(command, model, level, variant));
 
@@ -26,12 +26,13 @@ export const claude: AiProvider = {
   version: configured => findVersion("claude", configured),
   command: (action, exe) => commandFor("claude", action, exe),
 
-  async ask({ command: configured, model, prompt, timeoutMs, deadline, onUsage, onRetry, onPartial, queue, onPath, effort, parallel, onStop }) {
+  async ask({ command: configured, model, prompt, images, timeoutMs, deadline, onUsage, onRetry, onPartial, queue, onPath, effort, parallel, lanes, onStop }) {
     const command = resolveCommand("claude", configured);
     // Thinking harder is a start flag of Claude Code: deep requests get a process of their own
-    const r = await pool.ask({ command, model, prompt, timeoutMs, deadline, onUsage, onPartial, queue, variant: effort === "high" ? "high" : "", parallel, onStop });
+    const r = await pool.ask({ command, model, prompt, images, timeoutMs, deadline, onUsage, onPartial, queue, variant: effort === "high" ? "high" : "", parallel, lanes, onStop });
     if (r) { onPath?.(r.warm); return r.reply; }
-    // No kept-open process here (this Claude Code refused its start flags): a plain one-shot call
+    // No kept-open process here (this Claude Code refused its start flags): a plain one-shot call, which takes words only
+    if (images?.length) throw new Error(NO_IMAGES);
     if (pool.levelFor(command, model) < 2) onRetry?.();
     onPath?.(false);
     return runOnce({ backend: "claude", command, model, prompt, timeoutMs, deadline, onUsage, onStop });

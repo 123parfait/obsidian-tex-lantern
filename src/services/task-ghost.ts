@@ -60,7 +60,10 @@ export function taskGhostAt(d: TaskGhostDeps, state: EditorState): Ghost | null 
         + T("可以先去写别的，好了它在这里等你（Esc 取消）", "keep writing, the answer will wait here (Esc to cancel)")
       : T("✨ AI 在写…可以先去写别的，好了它在这里等你（Esc 取消）", "✨ AI is writing… keep writing, the answer will wait here (Esc to cancel)") });
   if (t.state === "failed") return one({ ...base, id: "task-error", insert: "", hint: failText(t) + T("，按 Tab 再试一次（Esc 取消）", ", Tab to try again (Esc to cancel)") });
-  const item = m.base === undefined ? answerItem(t, m, base) : changeItem(d, t, m, base, doc.sliceString(m.base, m.to));
+  // AI asked you something first: its question shows here, never as text to take. Your reply is typed after the request
+  if (t.asked && m.base === undefined) return one({ ...base, id: "task-ask", insert: "", hint: T(`💬 AI 想先问你：${t.asked}`, `💬 AI asks first: ${t.asked}`)
+    + T("　接着打 " + d.trigger() + " 写你的回答，按 Tab 发出（Esc 先放着）", "   Type " + d.trigger() + " and your reply right after, Tab sends it (Esc leaves it for now)") });
+  const item = m.base === undefined ? answerItem(t, m, base, d.trigger()) : changeItem(d, t, m, base, doc.sliceString(m.base, m.to));
   if (d.preview) showPreview(d.preview, state, t, m, item);
   return one(item);
 }
@@ -71,14 +74,15 @@ const PARTLY = () => T("笔记较长，只读了这里前后的一部分", "long
 type Base = Pick<Suggestion, "from" | "to" | "pos" | "replace" | "math" | "keepHint" | "task" | "aiKind">;
 
 /** The finished answer: Tab takes all of it. With more than one version or piece, the hint says which keys do what. */
-function answerItem(t: Task, m: TaskMark, base: Base): Suggestion {
+function answerItem(t: Task, m: TaskMark, base: Base, trigger: string): Suggestion {
   const insert = answerOf(t), deep = t.mode === "deep", selected = m.sel !== undefined;
   const pieces = selected || t.math ? 1 : piecesOf(insert).length, took = m.took?.length ?? 0, n = t.versions.length;
   const keys = !platform.touch, back = backKeyLabel(), notes: string[] = [];
   if (n > 1) notes.push(T(`第 ${t.shown + 1}/${n} 版`, `version ${t.shown + 1} of ${n}`) + (keys ? T(`，${KEYS.prev} 上一版，${KEYS.next} 下一版`, `, ${KEYS.prev} older, ${KEYS.next} newer`) : ""));
   if (pieces > 1) notes.push(T(`分 ${pieces} 段`, `${pieces} pieces`) + (keys ? T(`，${KEYS.word} 只收亮着的这一段`, `, ${KEYS.word} takes only the lit one`) : ""));
   if (took && keys && back) notes.push(T(`${back} 撤回上一段`, `${back} takes the last piece back`));
-  if (t.cut && t.cut === insert) notes.push(T("太长，后面的没写完", "it got too long: the rest is missing"));
+  if (t.cut && t.cut === insert) notes.push(T("太长，后面的没写完", "it got too long: the rest is missing")
+    + (selected || t.math ? "" : T("，收下后在下一行打 " + trigger + "继续 就接着写", ": take it, then type " + trigger + "go on on the next line to continue")));
   if (t.partly) notes.push(PARTLY());
   const what = t.error ? T("⚠ 这次没改成，还是上一版", "⚠ The change did not work, this is still the version before")
     : selected ? T("✨ AI 改好的（原文还没动）", "✨ Changed by AI (your text is untouched so far)")
