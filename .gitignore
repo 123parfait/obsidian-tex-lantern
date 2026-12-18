@@ -4,3 +4,5 @@ tests/.run.mjs
 *.zip
 .DS_Store
 安装包*/
+
+tex-lantern-assets/
