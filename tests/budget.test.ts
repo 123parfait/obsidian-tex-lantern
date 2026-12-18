@@ -4,7 +4,7 @@ import { eq } from "./harness";
 import { UsageBook, acceptRate, claudeJson, claudeUsage, codexEvents, emptyUsage, localDay, localRate, readUsage, weeklyLocal } from "../src/ai/usage";
 import { AiClient } from "../src/ai/client";
 import { AiMemory, intentOf, similarity } from "../src/learning/ai-memory";
-import { BUDGETS, aiAnswersShown, aiMay, migrateSettings } from "../src/settings/settings";
+import { BUDGETS, aiAnswersShown, aiMay, capOf, migrateSettings } from "../src/settings/settings";
 import { usageLines } from "../src/settings/usage-text";
 import { setLang } from "../src/i18n";
 import { fakeApp } from "./fake-app";
@@ -96,6 +96,17 @@ setLang("zh");
   eq("budget: the user's table (manual / formula / prose)", table, [[false, false, false], [true, false, false], [true, true, false], [true, true, false]]);
   s.aiBudget = "balanced";
   eq("budget: the AI key is not limited by the cap", aiMay(s, "manual", 500), true);
+  {
+    // 0.5.1: the daily cap can be taken off (not the default); modes that send nothing by themselves stay that way
+    s.aiBudget = "balanced";
+    const capped = [aiMay(s, "formula", 49), aiMay(s, "formula", 50)];
+    s.aiNoCap = true;
+    const free = [aiMay(s, "formula", 50), aiMay(s, "formula", 5000), capOf(s)];
+    s.aiBudget = "save";
+    eq("budget: 'no daily cap' lifts the limit only where there is one", [capped, free, aiMay(s, "formula", 0), capOf(s), migrateSettings({ version: 5 }).aiNoCap, migrateSettings({ version: 5, aiNoCap: "yes" }).aiNoCap], [[true, false], [true, true, Infinity], false, 0, false, false]);
+    eq("budget: the usage line says so", [usageLines(emptyUsage(), [], Infinity)[0].includes("每天不限"), usageLines(emptyUsage(), [], 50)[0].includes("每天上限 50")], [true, true]);
+    s.aiNoCap = false; s.aiBudget = "balanced";
+  }
   eq("budget: cached answers shown only in modes that use AI by itself", [aiAnswersShown(s), (s.aiBudget = "save", aiAnswersShown(s))], [true, false]);
   // Older data: "ask on a pause" on → AI first; anything else → save quota (never turned on by the update)
   eq("budget: update from 0.3.0 with pause on → smart", migrateSettings({ version: 4, aiAuto: true, aiConsent: true }).aiBudget, "smart");

@@ -17,12 +17,20 @@ export interface ModelChoice {
 /** How hard the AI should think: "low" for quick writing (";;"), "high" for deep requests (";;;"). */
 export type Effort = "low" | "high";
 
+/** A picture sent with a request (";;;" only): base64 data, and where it is on disk for programs that read files. */
+export interface AskImage { name: string; mime: "image/png" | "image/jpeg" | "image/webp"; data: string; path?: string }
+
+/** The program or service cannot take pictures (said by it, not guessed): the request may go again without them. */
+export const NO_IMAGES = "NO_IMAGES";
+
 export interface AskOptions {
   command: string;           // program path from settings ("" = find it); for a web API (http) its address
   /** The user's API key (web APIs only). */
   apiKey?: string;
   model: string;
   prompt: string;
+  /** Pictures that go with the prompt (each provider sends them its own way). */
+  images?: AskImage[];
   timeoutMs: number;
   /** When the whole request must be over (epoch ms): waiting for another request and any second try included. */
   deadline?: number;
@@ -43,6 +51,8 @@ export interface AskOptions {
   effort?: Effort;
   /** An AI task: may run next to another request instead of waiting for it. */
   parallel?: boolean;
+  /** How many processes a program may have open for parallel requests (default 2). */
+  lanes?: number;
   /** The longest answer to ask for, in tokens (web APIs). */
   maxTokens?: number;
   /** Called when the answer stopped at that limit: it is not whole. */

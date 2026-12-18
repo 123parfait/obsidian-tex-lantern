@@ -1,4 +1,4 @@
-# TeX Lantern v0.5.0 install guide
+# TeX Lantern v0.5.1 install guide
 
 Learn Markdown and formulas while you type: a gray prediction appears after the cursor, and Tab takes it. Works on computers (Windows / Mac / Linux) and on phones and tablets. Needs Obsidian 1.8.7 or newer (Settings → About shows your version).
 
@@ -8,6 +8,9 @@ Learn Markdown and formulas while you type: a gray prediction appears after the 
 1. Open the folder of your Obsidian vault and go into `.obsidian/plugins/`. If you can't see `.obsidian`, turn on "show hidden items" in your file manager (on a Mac press ⌘⇧.).
 2. Create `tex-lantern` here and put `main.js`, `manifest.json` and `styles.css` from the [same release](https://github.com/123parfait/obsidian-tex-lantern/releases) inside it. If you have a packaged plugin zip, extract its `tex-lantern` folder here instead. Avoid nesting two folders of that name.
 3. Open Obsidian → Settings → Community plugins → turn off "Restricted mode" → click refresh → turn on "TeX Lantern".
+
+## Upgrading from 0.5.0
+Replace `main.js`, `manifest.json` and `styles.css` and turn the plugin off and on. Settings, habits and keys are kept. New in 0.5.1: discussions, pictures with `;;;`, and the "AI context" settings (see [Discussions](#ai-tasks)).
 
 ## Upgrading (from 0.4.x or older)
 1. Turn TeX Lantern off in Obsidian first.
@@ -75,7 +78,7 @@ Learn Markdown and formulas while you type: a gray prediction appears after the 
 - There is no Tab key: a "✓ Use it" button sits next to the gray text; tap it to take it.
 - AI works on phones too, but only with an API key (Claude Code and Codex can't run there): on the phone open Settings → TeX Lantern → AI completion, choose "Your own API key", pick a service, enter the key once more (each device keeps its own key) and turn on "Let TeX Lantern use AI".
 - Phone and computer each keep their own AI choice: picking a service on the phone doesn't change the Claude Code / Codex the computer uses.
-- `;;` on a phone: type `;;` and what you want, then tap "✓ Ask AI" in the hint box. When the answer is ready, the box has "✓ Use all", "↓ One piece", "↶ Piece back", "‹ Older", "Newer ›" and "✕".
+- `;;` on a phone: type `;;` and what you want, then tap "✓ Ask AI" in the hint box. When the answer is ready, the box has "✓ Use it", "‹ Older", "Newer ›" and "✕ Close".
 - Everything else (hints, levels, formula guesses, habits) works the same.
 
 ## AI (optional)
@@ -111,6 +114,8 @@ There are two ways to use AI; pick one:
 
 From 0.5.0 on, no mode continues your text just because you stop: you may be thinking.
 
+From 0.5.1 on, Balanced and Smart first have a switch "No daily cap on requests sent by itself" (off by default). Requests you send with Tab never counted towards the cap.
+
 - Local rules and your habits work in every mode. A mode never turns AI on for you; without "Let TeX Lantern use AI" nothing is sent in any mode.
 - At the daily limit it quietly uses local completion only, with no pop-up.
 - When the local answer is sure, AI is not asked: "by the Pythagorean theorem $" is in the common formula list, so no request is sent.
@@ -130,19 +135,65 @@ Two semicolons: AI helps you write. Three: AI helps you think.
 - **Recover an answer** with “Bring back the latest AI answer” if a sync edit makes the original position uncertain. Up to five answers stay in memory for 30 minutes or until the plugin stops. Cancelled tasks are excluded.
 - **Select text, then type `;;`**: the text is not replaced. Write how to change it (like `;;shorter`) and press Tab. The changed text waits in gray; another Tab puts it in, and one undo brings the original back. Esc leaves at any time, text and selection untouched.
 - **Not happy? Keep changing it**: on the answer, type `;;use per-unit values` and press Tab for the next version. Up to 10 versions are kept.
-- **Long answers piece by piece**: the answer is split into pieces; the lit one is the next.
 - **`;;;` is deep analysis**: AI reads the note around the request and thinks longer. It is slower and uses more quota, so it is only sent when you press Tab.
-- **Answers stay short**: a `;;` answer is asked to be short. If it still gets too long, only its whole pieces are kept and you're told the rest is missing.
+- **Answers stay short**: a `;;` answer is asked to be short. If it still gets too long, only its whole pieces are kept and you're told the rest is missing. Take it, then type `;;go on` on the next line to get the rest. A request about text that is already there (translate, polish, summarize the paragraph above) or one that goes on with a discussion may be as long as that text.
+
+### Discussions (0.5.1)
+Each request opens a discussion at its place. AI remembers what was said in that discussion and nothing from any other.
+
+- **Keep asking on the next line.** Type another `;;` or `;;;` request on the line right below a request or right below an answer you took (no empty line between). A short one such as `;;the English version` or `;;a bit more spoken` is then about the last answer. Before you press Tab, the gray line says "↳ Goes on with the discussion above". After an empty line, a request starts a new discussion.
+- **Several at once.** Different discussions work side by side; the requests of one discussion go one after the other, so each knows the answer before it.
+- **The discussion box.** A `;;;` request opens a box under it, with a thin frame so it never looks like your own text. Nothing in it is in your note until you put it there. It shows the rounds so far (earlier ones folded to one line each) and a line to ask more. The box folds to one line as soon as you write or click somewhere else, and it never opens by itself: click that line, or press the AI key (Alt+/, ⌃/ on a Mac, unless you changed it) with the cursor at the discussion. A `;;` request stays small: its folded line appears from the second round on. Up to 10 rounds are kept, in memory only: nothing about a discussion is written to disk.
+- **Put it into the note.** Tab (or "Put into note") puts the chosen round in place of the request; under an answer you already took, it goes below that answer. Select part of an answer with the mouse first and only that part goes in; with the keyboard, keep single sentences first (see the keys below). One undo takes it back.
+- **A follow-up that was not sent** (no connection, stopped, AI off there) stays in the box as a message of its own with "Try again", "Edit" and "×". The line you are typing in is never overwritten. One follow-up can wait while AI is still answering; a second one stays in your line until there is room.
+- **Out of sight?** When an answer is ready on a line you scrolled away from, a small bubble at the edge of the editor says so. Click it to jump there, and click again to come back.
+- **What goes along.** Before sending, one gray line says what the request takes with it: the note's title, the headings it stands under, its tags. Turn each of them on or off under Settings → TeX Lantern → AI context. The folder path and other properties are off unless you turn them on.
+- **Pictures, with `;;;` only.** Up to three pictures stored in your vault near the request (PNG, JPEG, WebP; the ones above it first) can go along. The first time, the line offers three choices: send this time only, send and remember, or not this time. Alt+] (⌃] on a Mac, a button on phones) steps through them. Pictures from the web are never downloaded or sent. What AI read in the pictures is kept folded in the box ("Read in the pictures"), is never put into your note, and is used again as text in later rounds, so the pictures themselves are not sent twice.
+- **An AI that cannot see pictures** is only told how many are nearby, and you are told before sending. Settings → AI context → "Check: can it see pictures" finds out with a tiny test picture.
+- **AI may ask first.** If a request cannot be answered without something only you know, AI asks one short question instead of guessing. The question is never put into your note: type `;;` and your reply right after the request (or answer in the box).
+- **No AI in some places.** Settings → AI context → "No AI in these places": one folder or note per line (like `Diary/` or `Private/*.md`). There `;;` sends nothing; local suggestions still work.
+- **How many at once.** Settings → How much AI → "AI requests at the same time": 1–5 with an API key (default 3), 1–3 with Claude Code or Codex (default 2, each one at work is a program of its own). One place always stays free for a quick `;;`.
 
 | Key (Windows / Linux) | Mac | On an AI task |
 | --- | --- | --- |
 | Tab | Tab | Take the whole answer (or send the request, retry a failed one) |
-| Ctrl+→ | ⌥→ | Take only the lit piece |
-| Ctrl+← | ⌥← | Take back the last piece (a piece you edited stays) |
 | Alt+[ / Alt+] | ⌃[ / ⌃] | Previous / next version |
 | Esc | Esc | Close the answer, or cancel a task still being written |
 
 These keys act like this only on an AI task; elsewhere they do what they always do. On phones use the buttons in the hint box.
+
+In a discussion box everything can be done from the keyboard:
+
+| Where the cursor is | Key | What it does |
+| --- | --- | --- |
+| Note, at the discussion | AI key (Alt+/, ⌃/ on a Mac) | Open the box, cursor in the line to ask in |
+| Note, box open | Tab | Put the chosen round into the note |
+| Note, box open | Alt+[ / Alt+] (⌃[ / ⌃] on a Mac) | Choose another round |
+| Note, box open | Esc | Fold the box |
+| Line to ask in | Enter / Shift+Enter | Send / new line |
+| Line to ask in | ↑ on an empty line, or Alt+↑ | Go up into the answers (the light is where you left it) |
+| Line to ask in | Tab on an empty line | Put the whole chosen round into the note |
+| Line to ask in | Esc | Back to the note (the box stays open) |
+| Answers | ↑ ↓ | Light the sentence before / after; on past the ends into the other rounds and the follow-ups not sent |
+| Answers | ← → | The paragraph before / after (h j k l work as arrow keys too) |
+| Answers | Space | Keep the lit sentence, or let it go again |
+| Answers | Shift+↑ / Shift+↓ | Keep a stretch |
+| Answers | A | Keep all of this round, or none |
+| Answers | / | Find words (Enter: next, Esc: close) |
+| Answers | Tab | Look at what is kept, as it will go into the note |
+| Answers | Enter | Put what is kept into the note, in the order of the answer (nothing kept: the lit sentence alone) |
+| Answers | C / Q | Copy / quote in your next question (what is kept, or the lit sentence) |
+| Answers | ? | Show all keys |
+| Answers | E / Delete | Edit / drop a follow-up that was not sent (Enter tries it again) |
+| Answers | Esc | Back to the line to ask in; what is kept and the place are remembered |
+
+A formula, a table, a code block, a list item, a quote or a heading counts as one item and is never cut. What you kept is shown in pale gold, and nothing goes into the note before Enter. One undo takes it out again.
+
+A small bunny with a lantern lives in the discussion box: it steps in the bottom right corner while AI writes, stands at the start of the line of the lit sentence while you pick, runs next to the cursor in the note after Enter and fades, and goes back to sleep in its corner after Esc. It is only a picture: it takes no clicks and no key ever waits for it. To hide it: Settings → TeX Lantern → "How much AI" → turn off "Lantern bunny"; the picking keys and the highlight stay exactly the same. It also stays away when your system is set to reduce motion.
+
+**With Vim keys on** (Obsidian Settings → Editor → Vim key bindings): Esc only closes things. It closes gray text, an answer or a discussion box, and it never cancels a task still being written or throws away an answer that is ready. So pressing Esc a few extra times out of habit is safe. To cancel a task, delete its request line (for example with `dd`). In the answers, h j k l are the arrow keys.
+
+**While an input method is choosing a word**: Tab, Enter and Esc belong to the input method, and TeX Lantern does not take them. They count again once the word is chosen.
 
 ## FAQ
 

@@ -2,13 +2,15 @@
 // formula guesses, and the model lists for the settings. Whether AI may run by itself is decided in settings.ts
 // (aiMayRunByItself: the user agreed, AI found and working).
 import { Notice } from "obsidian";
-import type { StateField } from "@codemirror/state";
+import type { EditorState, StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { Suggestion, contextAt } from "../core";
 import { AiClient, buildPrompt, parseAnswer } from "../ai/client";
 import { FormulaCache } from "../ai/formula-cache";
 import type { AiProvider, ModelChoice } from "../ai/provider";
 import { getProvider, listProviders } from "../ai/providers";
+import { bodyStart } from "../context/identity";
+import { textBefore } from "../context/request";
 import { Ghost, clearEffect, setEffect } from "../editor/state";
 import { attachPreview } from "../editor/widget";
 import { T } from "../i18n";
@@ -33,6 +35,8 @@ export interface AiHost {
   reportTooOld?(): void;
   /** The API key for the web AI service in the settings ("" = none). */
   apiKey?(): string;
+  /** AI is off for the note this editor shows (settings › AI context): nothing is sent from it. */
+  aiOffAt?(state: EditorState): boolean;
   /** ";;request" at the cursor becomes an AI task (services/task-service.ts). */
   sendTask?(view: EditorView, from: number, request: string, deep: boolean): void;
 }
@@ -161,6 +165,8 @@ export class AiService {
     if (!this.here() || !field) return;
     if (!auto && !this.manualAllowed()) return;
     const state = view.state, pos = state.selection.main.head;
+    // AI is off in this place, or the cursor is in the properties block: nothing leaves
+    if (host.aiOffAt?.(state) || pos < bodyStart(state.doc)) return;
     if (!state.selection.main.empty) { if (!auto) await this.rewriteSelection(view); return; }
     // The AI key on ";;request" does what Tab would
     const here = state.doc.lineAt(pos);
@@ -168,7 +174,7 @@ export class AiService {
     if (asked) { host.sendTask?.(view, here.from + asked.start, asked.request, !!asked.deep); return; }
     // Asked by itself (on a pause): the same gate as every automatic request, checked right before sending
     if (auto && !autoAiAllowed(host.settings, gate, state.doc.sliceString(0, pos), this.here(), this.client.usage.autoToday(), contextAt(state.doc, pos))) return;
-    const before = state.doc.sliceString(Math.max(0, pos - 1500), pos);
+    const before = textBefore(state.doc, pos, 1500); // never the properties block at the top of the note
     const after = here.text.slice(pos - here.from);
     const inMath = contextAt(state.doc, pos).mode !== "none";
     const base = { from: pos, pos, replace: false, math: inMath };
@@ -200,7 +206,7 @@ export class AiService {
     const state = view.state, sel = state.selection.main;
     if (state.selection.ranges.length !== 1) return;
     const selected = state.doc.sliceString(sel.from, sel.to);
-    if (!selected.trim()) return;
+    if (!selected.trim() || sel.from < bodyStart(state.doc)) return; // the properties block is never sent from here
     if (selected.length > MAX_SELECTION) { new Notice(T("选得太多了：一次最多 2000 个字", "Too much selected: at most 2000 characters at a time"), 5000); return; }
     const where = whereOf(state.doc.lineAt(sel.from).text, contextAt(state.doc, sel.from).mode !== "none");
     const base = { from: sel.from, to: sel.to, pos: sel.head, replace: true, math: where === "math" };

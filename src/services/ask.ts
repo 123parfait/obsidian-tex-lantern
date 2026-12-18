@@ -14,12 +14,12 @@ import { spokenMath } from "../core";
 import type { AiMemory } from "../learning/ai-memory";
 import { shortcutIn } from "../learning/own-words";
 import { T as plainT, withKeys } from "../i18n";
-import { needsContext } from "./ask-prompts";
+import { needsContext } from "../context/prompts";
 
 /** Texts here name Tab and Esc: shown as the keys you chose, or as the ✓ / ✕ buttons on a phone. */
 const T = (zh: string, en: string) => withKeys(plainT(zh, en));
 
-export * from "./ask-prompts";
+export * from "../context/prompts";
 
 export const DEFAULT_TRIGGER = ";;";
 export const MAX_RULES = 20;

@@ -7,7 +7,9 @@ import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetTy
 import { T } from "../i18n";
 import type { Task } from "../tasks/types";
 import type { Ghost } from "./state";
-import { TaskMark, closedTask, lostMarks, taskMarks, taskRev, untaken } from "./task-marks";
+import { talkAnchors } from "./talk-anchors";
+import { talkUi } from "./talk-ui";
+import { TaskMark, closedTask, lostMarks, taskMarks, taskRev } from "./task-marks";
 
 /** What this part needs of the task service. */
 export interface TaskViewHost {
@@ -19,10 +21,8 @@ export interface TaskViewHost {
   lost(ids: number[], view: EditorView): void;
   restore(view: EditorView): void;
   noteOf(state: EditorView["state"]): string;
-  /** A piece taken before came out of the note again (undo): it belongs to the answer again. */
-  gaveBack(id: number, piece: string): void;
-  /** Redo put a piece back at [from, to), right before the request of this task. */
-  retook(view: EditorView, id: number, from: number, to: number): void;
+  /** The discussions that show their own line or box in this editor now (their requests get no mark at the line end). */
+  lined?(state: EditorView["state"]): Set<number>;
 }
 
 /** The words of a mark. A deep request also shows how long it has been thinking. */
@@ -66,7 +66,7 @@ const requestMark = Decoration.mark({ class: "tl-task-req" });
 const targetMark = Decoration.mark({ class: "tl-sel-target" });
 
 /** The decorations for the tasks of this editor (none at all when it has no tasks). */
-export function taskDecorations(marks: readonly TaskMark[], showing: number | undefined, get: (id: number) => Task | undefined): DecorationSet {
+export function taskDecorations(marks: readonly TaskMark[], showing: number | undefined, get: (id: number) => Task | undefined, lined?: Set<number>): DecorationSet {
   if (!marks.length) return Decoration.none;
   const out = [];
   for (const m of marks) {
@@ -74,8 +74,8 @@ export function taskDecorations(marks: readonly TaskMark[], showing: number | un
     if (!t) continue;
     if (m.sel !== undefined && m.sel < m.from) out.push(targetMark.range(m.sel, m.from));
     out.push(requestMark.range(m.from, m.to));
-    // While its own gray text shows at the cursor, that says it all
-    if (m.id !== showing) out.push(Decoration.widget({ widget: new TaskMarker(m.id, { state: t.state, mode: t.mode, startedAt: t.startedAt }, markLabel(t)), side: 1 }).range(m.to));
+    // While its own gray text shows at the cursor, or its discussion has a line or box of its own, that says it all
+    if (m.id !== showing && !lined?.has(t.talk)) out.push(Decoration.widget({ widget: new TaskMarker(m.id, { state: t.state, mode: t.mode, startedAt: t.startedAt }, markLabel(t)), side: 1 }).range(m.to));
   }
   return Decoration.set(out, true);
 }
@@ -95,24 +95,14 @@ export class TaskWatch {
     this.note = host.noteOf(view.state);
     later(() => { if (!this.dead) host.restore(view); });
   }
-  update(u: Pick<ViewUpdate, "startState" | "state" | "docChanged"> & Partial<Pick<ViewUpdate, "changes" | "transactions">>) {
+  update(u: Pick<ViewUpdate, "startState" | "state" | "docChanged">) {
     const before = u.startState.field(taskMarks, false) ?? [], after = u.state.field(taskMarks, false) ?? [];
     if (before !== after || (u.docChanged && after.length)) this.host.seen(after, u.state.doc);
     if (before !== after) {
       const lost = lostMarks(before, after);
       if (lost.length) later(() => { if (!this.dead) this.host.lost(lost, this.view); });
-      // Undo took a piece out of the note again: it goes back to the front of its answer (never lost, never twice)
-      const back = u.transactions?.some(t => t.isUserEvent("undo")) ? untaken(before, after) : [];
-      if (back.length) later(() => { if (!this.dead) for (const p of back) this.host.gaveBack(p.id, p.text); });
     }
     if (!u.docChanged) return;
-    // Redo put a piece back right before a request: it counts as taken again
-    if (after.length && u.changes && u.transactions?.some(t => t.isUserEvent("redo"))) {
-      u.changes.iterChanges((_a, _b, fromB, toB) => {
-        const m = toB > fromB ? after.find(x => x.from === toB) : undefined;
-        if (m) later(() => { if (!this.dead) this.host.retook(this.view, m.id, fromB, toB); });
-      });
-    }
     // The same editor shows another note now: that note's tasks get their marks back
     const note = this.host.noteOf(u.state);
     if (note !== this.note) { this.note = note; later(() => { if (!this.dead) this.host.restore(this.view); }); }
@@ -121,10 +111,10 @@ export class TaskWatch {
 }
 
 export function makeTaskView(host: TaskViewHost, ghost: StateField<Ghost | null>): Extension {
-  return [taskMarks, closedTask, taskRev,
-    EditorView.decorations.compute([taskMarks, taskRev, ghost], state => {
-      const g = state.field(ghost, false);
-      return taskDecorations(state.field(taskMarks), g?.items[g.index]?.task, id => host.get(id));
+  return [taskMarks, closedTask, taskRev, talkAnchors,
+    EditorView.decorations.compute([taskMarks, taskRev, ghost, talkUi, "selection"], state => {
+      const g = state.field(ghost, false), marks = state.field(taskMarks);
+      return taskDecorations(marks, g?.items[g.index]?.task, id => host.get(id), marks.length ? host.lined?.(state) : undefined);
     }),
     ViewPlugin.define(view => new TaskWatch(host, view))];
 }

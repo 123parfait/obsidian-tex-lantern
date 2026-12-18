@@ -1,7 +1,7 @@
 {
   "id": "tex-lantern",
   "name": "TeX Lantern",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "minAppVersion": "1.8.7",
   "description": "Write Markdown and LaTeX in plain words: gray suggestions with explanations as you type, Tab to accept, plus optional AI requests that wait in place while you keep writing.",
   "author": "123parfait",

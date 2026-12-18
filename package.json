@@ -1,15 +1,15 @@
 {
   "name": "tex-lantern",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Write Markdown and LaTeX in plain words: gray suggestions with explanations as you type, Tab to accept, plus optional AI requests that wait in place while you keep writing.",
   "main": "index.js",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --format=cjs --target=es2018 --platform=node --external:obsidian --external:@codemirror/state --external:@codemirror/view --external:@codemirror/commands --outfile=main.js --minify-whitespace --minify-syntax --charset=utf8",
-    "dev": "esbuild src/main.ts --bundle --format=cjs --target=es2018 --platform=node --external:obsidian --external:@codemirror/state --external:@codemirror/view --external:@codemirror/commands --outfile=main.js",
+    "build": "esbuild src/main.ts --bundle --format=cjs --target=es2018 --platform=node --external:obsidian --external:@codemirror/state --external:@codemirror/view --external:@codemirror/commands --loader:.png=dataurl --loader:.svg=text --outfile=main.js --minify-whitespace --minify-syntax --charset=utf8",
+    "dev": "esbuild src/main.ts --bundle --format=cjs --target=es2018 --platform=node --external:obsidian --external:@codemirror/state --external:@codemirror/view --external:@codemirror/commands --loader:.png=dataurl --loader:.svg=text --outfile=main.js",
     "smoke": "node scripts/smoke.mjs",
     "check": "tsc -p .",
     "lint": "eslint src tests",
-    "test": "node scripts/check-structure.mjs && esbuild tests/run.ts --bundle --platform=node --alias:obsidian=./tests/obsidian-stub.ts --format=esm --outfile=tests/.run.mjs --log-level=error && node tests/.run.mjs"
+    "test": "node scripts/check-structure.mjs && esbuild tests/run.ts --bundle --platform=node --alias:obsidian=./tests/obsidian-stub.ts --loader:.png=dataurl --loader:.svg=text --format=esm --outfile=tests/.run.mjs --log-level=error && node tests/.run.mjs"
   },
   "keywords": [],
   "author": "123parfait",

@@ -2,7 +2,7 @@
 import { getProvider, listProviders } from "./providers";
 import { LANG } from "../i18n";
 import { AiKind, AiUsage, DayStat, UsageBook } from "./usage";
-import type { Effort } from "./provider";
+import type { AskImage, Effort } from "./provider";
 
 export interface AiSettings { aiBackend: string; aiCommand: string; aiModel: string; aiBaseUrl: string }
 
@@ -81,6 +81,10 @@ export interface AskHow {
   onCut?: () => void;
   /** Gets a function that stops this request at once; it then ends with Error("cancelled") and counts as cancelled. */
   onStop?: (stop: () => void) => void;
+  /** Pictures that go along (";;;" only). */
+  images?: AskImage[];
+  /** How many requests may be on their way at once (a program on this computer opens that many processes at most). */
+  lanes?: number;
 }
 
 /** Sends prompts to whichever backend the settings name; knows nothing about any backend itself. */
@@ -117,14 +121,14 @@ export class AiClient {
     const late = new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error("timeout")), timeoutMs + 300); });
     try {
       const reply = await Promise.race([late, provider.ask({
-        command: provider.http ? s.aiBaseUrl : s.aiCommand, apiKey: provider.http ? this.key() : undefined, model: h.model ?? s.aiModel, prompt, timeoutMs, deadline,
+        command: provider.http ? s.aiBaseUrl : s.aiCommand, apiKey: provider.http ? this.key() : undefined, model: h.model ?? s.aiModel, prompt, images: h.images, timeoutMs, deadline,
         onUsage: u => { if (u) { reported = true; book.answered(u, prompt, "", kind); } },
         onRetry: () => book.sent(kind, !!h.auto, true),
         onPartial: h.onPartial,
         queue: !h.auto || !!h.parallel, // what you asked for (and every AI task) waits for a request on its way instead of being refused
         onPath: w => { warm = w; },
         check: h.check, onModel: h.onModel,
-        effort: h.effort, parallel: h.parallel, maxTokens: h.maxTokens, onCut: h.onCut, onStop: h.onStop,
+        effort: h.effort, parallel: h.parallel, lanes: h.lanes, maxTokens: h.maxTokens, onCut: h.onCut, onStop: h.onStop,
       })]);
       if (!reported) book.answered(null, prompt, reply, kind);
       book.took(Date.now() - t0, warm);

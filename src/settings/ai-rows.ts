@@ -7,7 +7,8 @@ import { getProvider, listProviders } from "../ai/providers";
 import { addPicker } from "./picker";
 import { platform } from "../platform";
 import { AiSetupModal } from "../ui/ai-setup";
-import { AiBudget, BUDGETS, BUDGET_ORDER, chooseAi, triggerProblem } from "./settings";
+import { AiBudget, BUDGETS, BUDGET_ORDER, PARALLEL_API_MAX, PARALLEL_CLI_MAX, capOf, chooseAi, parallelFor, triggerProblem } from "./settings";
+import { limitsFor } from "../tasks/types";
 import { usageLines } from "./usage-text";
 import { KEYS, LANG, T, withKeys } from "../i18n";
 import type { Row } from "./row";
@@ -15,6 +16,7 @@ import { aiErrorText, aiHintText } from "../services/ai-errors";
 import { webReady, webRows } from "./api-rows";
 import { API_PRESETS, presetOf } from "../ai/providers/openai";
 import { modelRow } from "./model-row";
+import { contextRows } from "./context-rows";
 
 /** What the AI rows need from the settings page. */
 export interface RowsHost { readonly ctx: AiCtx & AppCtx; refresh(): void }
@@ -75,7 +77,7 @@ export function aiRows(tab: RowsHost): Row[] {
     } });
   rows.push({ name: T("你教的规则", "Rules you taught"), desc: s.aiRules.length ? s.aiRules.map(r => "· " + r).join("\n") : withKeys(T(`还没有。打 ${s.askTrigger}以后电角度用 θ 再按 Tab，就能教它一条`, `None yet. Type ${s.askTrigger}from now on write vectors in bold and press Tab to teach one`)), cls: "tl-usage",
     build: st => { if (s.aiRules.length) st.addButton(b => b.setButtonText(T("全部忘掉", "Forget all")).onClick(() => { s.aiRules = []; save(); tab.refresh(); })); } });
-  return [...rows, ...budgetRows(tab)];
+  return [...rows, ...contextRows(tab), ...budgetRows(tab)];
 }
 
 /** How much AI may do (four modes) and today's numbers. */
@@ -94,11 +96,36 @@ function budgetRows(tab: RowsHost): Row[] {
     desc: T(`模式只决定 AI 能做哪些事，不打开上面的“允许 TeX Lantern 用 AI”，哪一档都不会发送内容。${b.cap ? `这一档每天自己发的请求最多 ${b.cap} 次，到了就只用本地补全。` : ""}本地规则和你的习惯在哪一档都照常工作。`,
       `The mode only decides what AI may do; nothing is sent in any mode unless “Let TeX Lantern use AI” above is on.${b.cap ? ` This mode sends at most ${b.cap} requests a day by itself, then only local suggestions are used.` : ""} Local rules and your habits work in every mode.`),
     build: st => addPicker(st, BUDGET_ORDER.map(v => ({ value: v, label: names[v] })), s.aiBudget, v => { s.aiBudget = v as AiBudget; save(); tab.refresh(); }) });
+  if (b.cap) rows.push({ name: T("每天自己发的请求不设上限", "No daily cap on requests sent by itself"),
+    desc: T(`默认每天最多 ${b.cap} 次，到了就只用本地补全。打开后不限次数，额度用得更快。你自己按 Tab 发的请求本来就不计数。`, `By default at most ${b.cap} a day, then only local suggestions. Turned on, there is no limit and quota goes faster. Requests you send with Tab never counted.`),
+    build: st => void st.addToggle(x => x.setValue(s.aiNoCap).onChange(v => { s.aiNoCap = v; save(); tab.refresh(); })) });
+  if (s.aiBackend !== "off" && s.aiBudget !== "local") rows.push(parallelRow(tab), { name: T("提灯小兔", "Lantern bunny"),
+    desc: T("讨论框里提着灯的小兔：你用按键挑句子时它跟着亮着的那一句，AI 在写时它在角落踏步。关掉后只是不显示它，挑句子的按键和高亮完全一样。系统设了「减少动态效果」时它也不出现。",
+      "The bunny with the lantern in the discussion boxes: it follows the lit sentence while you pick with the keys, and steps in its corner while AI writes. Switched off, it is just not shown: the picking keys and the highlight stay exactly the same. It also stays away when your system is set to reduce motion."),
+    build: st => void st.addToggle(x => x.setValue(s.aiPet).onChange(v => { s.aiPet = v; save(); })) });
   if (b.prose) rows.push({ name: T("停顿多久再问（毫秒）", "Pause before asking (ms)"), build: st => void st.addText(t => t.setValue(String(s.aiDelay))
     .onChange(v => { const n = parseInt(v); if (n >= 500) { s.aiDelay = n; save(); } })) });
   // Today's numbers
-  rows.push({ name: T("今天的 AI 用量", "AI use today"), heading: true, cls: "tl-usage", desc: usageLines(p.ai.usage.today(), p.ai.usage.days(), b.cap).join("\n") });
+  rows.push({ name: T("今天的 AI 用量", "AI use today"), heading: true, cls: "tl-usage", desc: usageLines(p.ai.usage.today(), p.ai.usage.days(), capOf(s)).join("\n") });
   return rows;
+}
+
+/**
+ * How many AI requests work at the same time (the rest wait in line). A web service takes more than programs on this
+ * computer, where each request at work is a process of its own; one place always stays free for a quick ";;".
+ */
+function parallelRow(tab: RowsHost): Row {
+  const p = tab.ctx, s = p.settings, web = s.aiBackend === "openai", max = web ? PARALLEL_API_MAX : PARALLEL_CLI_MAX, t = s.askTrigger, deep = t + t.slice(-1);
+  const lim = limitsFor(parallelFor(s));
+  const keep = lim.total > 1 ? T(`${deep} 最多占其中 ${lim.deep} 个，留一个位置给 ${t}。`, `${deep} takes at most ${lim.deep} of them, so a place stays free for ${t}.`)
+    : T("只开 1 个时，所有请求排成一队，一个一个来。", "With 1, every request waits in one line, one after the other.");
+  return { name: T("同时进行的 AI 请求", "AI requests at the same time"),
+    desc: T(`几个 ${t} / ${deep} 可以同时在后台写，多出来的排队。${web ? "" : "每个同时进行的请求都要开一个 AI 程序，开多了更占内存。"}`,
+      `How many ${t} / ${deep} requests work in the background at once; the rest wait in line. ${web ? "" : "Each one at work is an AI program of its own, so more use more memory. "}`) + keep,
+    build: st => addPicker(st, Array.from({ length: max }, (_, i) => ({ value: String(i + 1), label: String(i + 1) + (i + 1 === (web ? 3 : 2) ? T("（默认）", " (default)") : "") })), String(parallelFor(s)), v => {
+      if (web) s.aiParallelApi = Number(v); else s.aiParallelCli = Number(v);
+      void p.saveNow(); p.tasks.board.recheck(); tab.refresh();
+    }) };
 }
 
 /** Claude Code / Codex: check (install / sign in / update), model, program path. */

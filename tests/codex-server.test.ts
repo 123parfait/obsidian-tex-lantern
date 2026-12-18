@@ -38,6 +38,7 @@ function on(m) {
   if (m.method === "turn/interrupt") { fs.appendFileSync(${JSON.stringify(log)}, "interrupt\\n"); return out({ id: m.id, result: {} }); }
   if (m.method === "turn/start") {
     const t = m.params.threadId, text = m.params.input[0].text;
+    fs.appendFileSync(${JSON.stringify(log)}, "turn " + JSON.stringify(m.params.input.map(i => i.type + (i.path ? (fs.existsSync(i.path) ? ":file:" : ":none:") + i.path : ""))) + "\\n");
     out({ id: m.id, result: { turn: { id: "u" + t, status: "inProgress" } } });
     if (text === "slow") return;
     if (text === "old") return out({ method: "error", params: { threadId: t, turnId: "u" + t, willRetry: true, error: { message: "Reconnecting... 1/5", additionalDetails: "The 'gpt-x' model is not supported when using Codex with a ChatGPT account. model_not_found" } } });
@@ -70,6 +71,11 @@ function on(m) {
     const c = await proc.send("hi", () => {}, 5000);
     const after = fs.readFileSync(log, "utf8");
     eq("kept open: a slow turn is stopped, the process stays for the next one", [slow, /interrupt/.test(after), c, after.split("\n").filter(l => l === "start").length], ["timeout", true, "$x^2$", 1]);
+    // 0.5.1: pictures of a deep request go as files Codex reads itself; a copy made for the request is removed after
+    await proc.send("hi", () => {}, 5000, undefined, "high", [{ name: "a.png", mime: "image/png", data: "QUJD" }]);
+    const turn = JSON.parse(fs.readFileSync(log, "utf8").trim().split("\n").filter(l => l.startsWith("turn ")).pop()!.slice(5)) as string[];
+    await new Promise(r => setTimeout(r, 20));
+    eq("kept open: a picture goes along as a file, after the words; its copy is gone when the request is over", [turn.length, turn[0], turn[1].startsWith("localImage:file:"), fs.existsSync(turn[1].slice("localImage:file:".length))], [2, "text", true, false]);
     proc.stop();
     await new Promise(r => setTimeout(r, 100));
     const late = await proc.send("hi", () => {}, 500).then(() => "ok", () => "refused");

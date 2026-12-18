@@ -1,4 +1,4 @@
-// Tab (accept / jump to next box), Ctrl+→ / ⌥→ (one word), Esc (dismiss), Alt+] / ⌃] (other candidates).
+// Tab (accept / jump to next box), Ctrl+→ / ⌥→ (one word of gray text), Esc (dismiss), Alt+] / ⌃] (other candidates).
 // On the answer of an AI task the same keys act on that answer (editor/task-keys.ts).
 import { Prec, StateField, Transaction } from "@codemirror/state";
 import { effectiveKeys } from "../settings/keys";
@@ -22,7 +22,10 @@ const SLOT_TIP_TIMES = 3;
 import { stopsAfter } from "./slots";
 import { Ghost, clearEffect, cycleEffect, setEffect, slotEffect, slotField, suggestOpen } from "./state";
 import { closedTask, openTask } from "./task-marks";
-import { backKey, makeTaskKeys } from "./task-keys";
+import { makeTaskKeys } from "./task-keys";
+import { talkAt } from "./talk-ui";
+import { enterTalk } from "./talk-block";
+import { vimMode } from "./vim";
 import { leave } from "./sel-guard";
 
 /** Gray text about selected text (see editor/selection.ts). */
@@ -44,12 +47,14 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
   const accept = (view: EditorView): boolean => {
     const g = view.state.field(field, false);
     const s = current(view);
-    if (!s) return reopen(view);
+    if (!s) return reopen(view) || (!suggestOpen() && taskKeys.tabOpen(view));
     if (!(isSel(s) ? mayTakeSelectionKey(view, s.from, s.to ?? s.pos) : mayTakeKey(view)) || view.state.selection.main.head !== s.pos) return false;
     if (suggestOpen()) return false; // let Obsidian's own popup (tags, links) keep Tab
+    if (s.id === "task-fold") return taskKeys.foldTab(view, s); // its discussion is folded: Tab opens it (nothing goes in unseen)
+    if (s.id === "task-box") return taskKeys.boxTab(view, s); // its discussion box is open: Tab takes the chosen answer there
     if (s.id === "ai-wait" || s.id === "task-run" || s.id === "task-queue") return true; // AI is still writing: Tab waits for the whole answer
     // ";;" with nothing asked yet: Tab has nothing to send (it must not indent the line either)
-    if (s.id === "ask-here" || s.id === "task-change") return true;
+    if (s.id === "ask-here" || s.id === "task-change" || s.id === "task-ask") return true; // a question from AI is never put into the note
     // A task that failed: Tab asks again, this one only
     if (s.id === "task-error" && s.task !== undefined) { plugin.tasks.again(s.task); return true; }
     // A change typed on a finished answer: Tab asks for the next version
@@ -79,7 +84,7 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     learned["accepted-any"] = (learned["accepted-any"] ?? 0) + 1; // after a few, the "more options" note may show
     plugin.habits.pick(g?.key ?? "", habitId(s), plugin.sceneOf(view.state));
     plugin.noteAccepted(s);
-    if (s.task !== undefined) plugin.tasks.taken(s.task); // its answer is in the note now: the task is done
+    if (s.task !== undefined) plugin.tasks.taken(s.task, view, s.from, s.from + text.length); // its answer is in the note now: the task is done, its discussion stays with it
     if (s.kept !== undefined) plugin.tasks.kept.taken(s.kept); // a kept answer was put in: not kept any longer
     // A formula you might adjust right away: watch it, and learn your version if you change it
     if (text.length >= 3 && (s.math || text.includes("$"))) plugin.watchEdit(view, s.from, s.from + text.length, text);
@@ -113,7 +118,7 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     const line = view.state.doc.lineAt(s.pos), asked = askedOn(line.text.slice(0, s.pos - line.from), plugin.settings.askTrigger);
     const request = view.state.doc.sliceString(s.from, s.pos).slice((plugin.settings.askTrigger || ";;").length).trim();
     // Sent as a task: it works in the background and waits at its request
-    if (s.id === "ask" || s.id === "ask-deep") { if (asked) plugin.aiAsk(view, line.from + asked.start, asked.request, false, !!asked.deep); return !!asked; }
+    if (s.id === "ask" || s.id === "ask-deep") { if (asked) plugin.aiAsk(view, line.from + asked.start, asked.request, false, !!asked.deep, s.pics); return !!asked; }
     const short = s.id === "ask-short" ? shortcutOf(request, plugin.settings.habits.words) : null;
     if (short) {
       // kept here only (never sent to AI); said right where the request was
@@ -160,35 +165,40 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
   };
   const dismiss = (view: EditorView): boolean => {
     if (suggestOpen() || view.composing) return false; // Esc while composing cancels the input method, not us
-    if (leave(view)) return true; // a request being written about selected text: it goes, the text is selected again
+    // With Vim keys on, Esc only closes what shows (editor/vim.ts): nothing is cancelled, dropped or counted as
+    // "not wanted", and in insert mode the key goes on to Vim, which leaves insert mode with it
+    const vim = vimMode(view), did = () => vim !== "insert";
+    if (!vim && leave(view)) return true; // a request being written about selected text: it goes, the text is selected again
     const g = view.state.field(field, false);
     if (!g) {
-      if (taskKeys.escClosed(view)) return true;
+      if (taskKeys.foldOpen(view)) return did(); // a box open at an answer you took: Esc folds it, as at a request
+      if (!vim && taskKeys.escClosed(view)) return true;
       if (!view.state.field(slotField, false)) return false;
       view.dispatch({ effects: slotEffect.of(null) });
-      return true;
+      return did();
     }
     const s = g.items[g.index];
     // An AI task: Esc closes a finished answer (it stays ready at its request), and cancels one not finished
-    if (s?.task !== undefined) return taskKeys.esc(view, s);
-    plugin.cancelAi(view); // drop an AI answer still on its way (in this editor only)
-    if (s?.id.startsWith("check:")) { view.dispatch({ effects: clearEffect.of(null) }); checkNext(view); return true; } // skip this one
-    if (s && !s.id.startsWith("ai") && !s.keepHint && plugin.habits.skip(habitId(s), plugin.settings.muteAfter)) {
+    if (s?.task !== undefined) return taskKeys.esc(view, s, !!vim) && did();
+    if (!vim) plugin.cancelAi(view); // drop an AI answer still on its way (in this editor only)
+    if (s?.id.startsWith("check:")) { view.dispatch({ effects: clearEffect.of(null) }); checkNext(view); return did(); } // skip this one
+    if (!vim && s && !s.id.startsWith("ai") && !s.keepHint && plugin.habits.skip(habitId(s), plugin.settings.muteAfter)) {
       new Notice(T(`以后不再提示：${s.label ?? s.hint.slice(0, 20)}（设置里可以恢复）`, `Won't suggest this again: ${s.label ?? s.hint.slice(0, 30)} (restore in settings)`), 6000);
     }
-    void plugin.saveNow();
+    if (!vim) void plugin.saveNow();
     view.dispatch({ effects: clearEffect.of(null) });
-    return true;
+    return did();
   };
 
   plugin.dismissNow = dismiss;
-  plugin.taskDo = taskKeys.run;
 
+  // The buttons on a phone: other versions of an answer, or the other choices of a request about to be sent
+  plugin.taskDo = (view, what) => (what === "prev" || what === "next" ? cycle(what === "prev" ? -1 : 1)(view) : taskKeys.run(view, what));
   const cycle = (dir: number) => (view: EditorView): boolean => {
     const g = view.state.field(field, false);
     const s = g ? g.items[g.index] : null;
     // On the answer of an AI task these keys show its other versions (only there: rule of the 0.5.0 keys)
-    if (s?.task !== undefined && s.id === "task") return taskKeys.step(view, dir);
+    if (s?.task !== undefined && (s.id === "task" || s.id === "task-box")) return taskKeys.step(view, dir);
     if (!g || !s || g.items.length < 2 || !(isSel(s) ? mayTakeSelectionKey(view, s.from, s.to ?? s.pos) : mayTakeKey(view))) return false;
     view.dispatch({ effects: cycleEffect.of(dir) });
     plugin.settings.learned["cycle"] = (plugin.settings.learned["cycle"] ?? 0) + 1; // used it: the "more options" note can go
@@ -196,15 +206,21 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
   };
 
   // Keys from the settings (defaults per OS in settings/keys.ts). Each only acts while gray text or boxes are showing.
-  const k = effectiveKeys(plugin.settings.keys), kBack = backKey(k.word);
+  const k = effectiveKeys(plugin.settings.keys);
+  /** The AI key with the cursor at a discussion: into its line to ask more (the box opens when it was folded). */
+  const intoTalk = (view: EditorView): boolean => {
+    const m = view.state.selection.main, talk = m.empty && mayTakeKey(view) ? talkAt(view.state, id => plugin.tasks.board.get(id)?.talk, t => plugin.tasks.desk.view(t)) : undefined;
+    if (talk === undefined) return false;
+    enterTalk(view, talk);
+    return true;
+  };
   return Prec.highest(keymap.of([
     { key: k.accept, run: v => accept(v) || jump(v) || (k.accept === "Tab" && tabOut(plugin, v)) },
-    { key: k.word, run: v => taskKeys.piece(v) || acceptWord(v) },
-    ...(kBack ? [{ key: kBack, run: taskKeys.back }] : []),
+    { key: k.word, run: acceptWord },
     { key: k.dismiss, run: dismiss },
     { key: k.next, run: cycle(1) },
     { key: k.prev, run: cycle(-1) },
     // Ask AI at the cursor (desktop): TeX Lantern's own key, changeable in its settings (not an Obsidian hotkey)
-    ...(k.ai ? [{ key: k.ai, run: (v: EditorView) => { const m = v.state.selection.main; if (!(m.empty ? mayTakeKey(v) : mayTakeSelectionKey(v, m.from, m.to))) return false; void plugin.aiSuggest(v); return true; } }] : []),
+    ...(k.ai ? [{ key: k.ai, run: (v: EditorView) => { if (intoTalk(v)) return true; const m = v.state.selection.main; if (!(m.empty ? mayTakeKey(v) : mayTakeSelectionKey(v, m.from, m.to))) return false; void plugin.aiSuggest(v); return true; } }] : []),
   ]));
 }

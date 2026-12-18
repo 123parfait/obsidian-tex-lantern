@@ -1,7 +1,7 @@
 // OpenAI Codex CLI (the user's ChatGPT subscription). Kept open in the background (cli/codex-server.ts); when a Codex
 // version cannot do that, one `codex exec` per request.
 import { MODEL_UNAVAILABLE, NOT_SIGNED_IN, resolveCommand, runOnce } from "../cli/process";
-import { CODEX_INSTRUCTIONS, WarmCodex } from "../cli/codex-server";
+import { CODEX_INSTRUCTIONS, WarmCodex, imageFiles } from "../cli/codex-server";
 import { WarmPool } from "../cli/warm-pool";
 import { node } from "../../platform/node";
 import { run } from "../../platform/shared";
@@ -50,19 +50,20 @@ export const codex: AiProvider = {
   modelsFromProgram: true,
   version: configured => findVersion("codex", configured),
   command: (action, exe) => commandFor("codex", action, exe),
-  async ask({ command: configured, model, prompt, timeoutMs, deadline, onUsage, onRetry, onPartial, queue, onPath, check, onModel, effort, parallel, onStop }) {
+  async ask({ command: configured, model, prompt, images, timeoutMs, deadline, onUsage, onRetry, onPartial, queue, onPath, check, onModel, effort, parallel, lanes, onStop }) {
     const command = resolveCommand("codex", configured), key = command + "|" + model;
     const end = deadline ?? Date.now() + timeoutMs;
     // Codex takes how hard to think with each request: quick and deep requests share its processes
-    const r = await pool.ask({ command, model, prompt, timeoutMs, deadline: end, onUsage, onPartial, queue, effort, parallel, onStop });
+    const r = await pool.ask({ command, model, prompt, images, timeoutMs, deadline: end, onUsage, onPartial, queue, effort, parallel, lanes, onStop });
     if (r) { onPath?.(r.warm); if (r.model) onModel?.(r.model); return r.reply; }
     // This Codex cannot stay open (an older version): one process per request, started as lean as it allows
     if (pool.levelFor(command, model) < 2) onRetry?.();
     onPath?.(false);
-    for (;;) {
+    const files = imageFiles(images ?? []), pictures = files.paths.flatMap(p => ["--image", p]);
+    try { for (;;) {
       const level = levels.get(key) ?? 2;
       try {
-        return await runOnce({ backend: "codex", command, model, prompt, timeoutMs, deadline: end, onUsage, extra: lean(level, effort), plain: check, onModel, onStop });
+        return await runOnce({ backend: "codex", command, model, prompt, timeoutMs, deadline: end, onUsage, extra: [...lean(level, effort), ...pictures], plain: check, onModel, onStop });
       } catch (e) {
         const msg = (e as Error).message;
         // Its own settings name a model this account can use while the built-in default is not one: start with them
@@ -71,7 +72,7 @@ export const codex: AiProvider = {
         levels.set(key, (level - 1) as Level);
         onRetry?.();
       }
-    }
+    } } finally { files.done(); }
   },
   warmUp(configured, model) { pool.warmUp(resolveCommand("codex", configured), model); },
   sweep() { return pool.sweep(); },

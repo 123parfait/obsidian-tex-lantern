@@ -1,0 +1,131 @@
+// Where the AI tasks stand in the open editors: each task's request is followed through your edits (its mark), found
+// again when its note is opened again, and the editors that show a task are told when it changes. A request that is
+// changed or deleted ends its task; one whose place cannot be found for sure is never put anywhere by guessing (its
+// answer is kept to bring back). Only the editors and the queue are touched here, never the AI.
+import type { EditorState, Text } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
+import { setEffect } from "../editor/state";
+import { talkAnchors } from "../editor/talk-anchors";
+import { talkUi } from "../editor/talk-ui";
+import { TaskMark, markAt, markTask, taskChanged, taskMarks, unmarkTask } from "../editor/task-marks";
+import type { TaskBoard } from "../tasks/board";
+import { AROUND, Around, locate } from "../tasks/locate";
+import { Task, TaskState, answerOf } from "../tasks/types";
+import { KeptAnswers, lostItem } from "./task-kept";
+
+export class TaskPlaces {
+  /** The editors that are open now (editor/task-view.ts tells). */
+  readonly views = new Set<EditorView>();
+  /** Where each task's request was last seen (to find it again in a reopened note). */
+  private where = new Map<number, number>();
+  /** The text right around each request when it was last seen: a copy elsewhere, or a request changed while the note was closed, does not match. */
+  private around = new Map<number, Around>();
+  private states = new Map<number, TaskState>();
+  /** Answers whose place was lost (see task-kept.ts), and tasks still working whose place was lost. */
+  readonly kept = new KeptAnswers();
+  private orphans = new Set<number>();
+
+  constructor(private board: () => TaskBoard, private noteOf: (state: EditorState) => string) {}
+
+  /** A new task's request stands at `from`. */
+  placed(id: number, from: number) { this.where.set(id, from); }
+
+  attach(view: EditorView) { this.views.add(view); }
+  detach(view: EditorView) { this.views.delete(view); }
+
+  /** The marks of an editor changed: remember where each request is now. */
+  seen(marks: readonly TaskMark[], doc?: Text) {
+    for (const m of marks) {
+      this.where.set(m.id, m.from);
+      if (!doc) continue;
+      const start = m.sel ?? m.from;
+      this.around.set(m.id, { left: doc.sliceString(Math.max(0, start - AROUND), start), right: doc.sliceString(m.to, Math.min(doc.length, m.to + AROUND)) });
+    }
+  }
+
+  /**
+   * Marks went away without the task being taken or cancelled: the request was changed or deleted → the task is
+   * cancelled. Not when the editor now shows another note (the task waits for its own note to come back).
+   */
+  lost(ids: number[], view: EditorView) {
+    const note = this.noteOf(view.state), board = this.board();
+    for (const id of ids) {
+      const t = board.get(id);
+      if (t && (!t.note || t.note === note) && !this.heldElsewhere(id, view)) board.remove(id);
+    }
+  }
+
+  private heldElsewhere(id: number, but: EditorView): boolean {
+    for (const v of this.views) if (v !== but && v.state.field(taskMarks, false)?.some(m => m.id === id)) return true;
+    return false;
+  }
+
+  /**
+   * An editor opened a note (or shows another one now): the tasks of that note get their marks back, found by the
+   * request text. A request that is not there any more, or cannot be told from a copy of itself, ends its task:
+   * an answer is never put somewhere by guessing.
+   */
+  restore(view: EditorView) {
+    const board = this.board();
+    if (!board.size || !this.views.has(view)) return;
+    const state = view.state, note = this.noteOf(state), marks = state.field(taskMarks, false);
+    if (!note || !marks) return;
+    // A request asked in a discussion box has no line of its own: it is found through the answer of its discussion
+    const mine = board.inNote(note).filter(t => !t.loose && !marks.some(m => m.id === t.id));
+    if (!mine.length) return;
+    const doc = state.doc.toString(), taken = marks.map(m => ({ from: m.from, to: m.to }));
+    const effects = [];
+    let lost: "ready" | "running" | null = null;
+    for (const t of mine) {
+      // A request about selected text: locate() also checks that text still stands right before it, unchanged
+      const p = locate(doc, t.source, this.where.get(t.id) ?? 0, taken, t.selected, this.around.get(t.id));
+      const sel = p && t.selected !== undefined ? p.from - t.selected.length : undefined;
+      if (p) { taken.push(p); effects.push(markTask.of({ id: t.id, from: p.from, to: p.to, ...(sel === undefined ? {} : { sel }) })); }
+      else if (doc.length && !this.heldElsewhere(t.id, view)) lost = this.placeLost(t) ?? lost;
+    }
+    // Said once at the cursor: the answer is not lost, the command brings it back
+    if (lost) effects.push(setEffect.of({ items: [lostItem(state.selection.main.head, lost === "running")], index: 0 }));
+    if (effects.length) view.dispatch({ effects });
+  }
+
+  /** Its place cannot be found for sure: never put anywhere, but an answer is kept (a working task keeps working for it). */
+  private placeLost(t: Task): "ready" | "running" | null {
+    if (t.state === "running" || t.state === "queued") { this.orphans.add(t.id); t.note = ""; return "running"; }
+    const ready = t.versions.length > 0;
+    if (ready) this.kept.keep({ answer: answerOf(t), request: t.request, note: t.note, math: t.math, deep: t.mode === "deep" });
+    this.board().remove(t.id);
+    return ready ? "ready" : null;
+  }
+
+  /** A task changed: the editors that show its request draw it again. Nothing is sent to an editor that would look the same. */
+  changed(t: Task, removed: boolean) {
+    if (this.orphans.has(t.id)) {
+      if (removed || t.state === "ready" || t.state === "failed") this.orphans.delete(t.id);
+      if (!removed && t.versions.length && t.state === "ready") this.kept.keep({ answer: answerOf(t), request: t.request, note: "", math: t.math, deep: t.mode === "deep" });
+      if (!removed && (t.state === "ready" || t.state === "failed")) queueMicrotask(() => this.board().remove(t.id));
+    }
+    const was = this.states.get(t.id);
+    if (removed) { this.states.delete(t.id); this.where.delete(t.id); this.around.delete(t.id); } else this.states.set(t.id, t.state);
+    // Only the answer so far grew: that shows nowhere but under the cursor, or in the open box of its discussion
+    const onlyPartial = !removed && was === "running" && t.state === "running";
+    for (const v of [...this.views]) {
+      const m = v.state.field(taskMarks, false)?.find(x => x.id === t.id);
+      // A request asked in a discussion box shows in that box, under the answer of its discussion
+      if (!m && !(t.loose && v.state.field(talkAnchors, false)?.some(a => a.talk === t.talk))) continue;
+      if (m && onlyPartial && markAt([m], v.state.selection.main.head) === null && !v.state.field(talkUi, false)?.open.includes(t.talk)) continue;
+      try { v.dispatch({ effects: removed ? [unmarkTask.of(t.id), taskChanged.of(t.id)] : taskChanged.of(t.id) }); } catch { /* that editor is closing */ }
+    }
+  }
+
+  /** Something a discussion shows changed without its task changing: the editors that show it draw it again. */
+  redraw(talk: number) {
+    const board = this.board();
+    for (const v of [...this.views]) {
+      if (!v.state.field(taskMarks, false)?.some(m => board.get(m.id)?.talk === talk) && !v.state.field(talkAnchors, false)?.some(a => a.talk === talk)) continue;
+      try { v.dispatch({ effects: taskChanged.of(0) }); } catch { /* that editor is closing */ }
+    }
+  }
+
+  /** Plugin off: forget every place. */
+  clear() { this.views.clear(); this.where.clear(); this.around.clear(); this.states.clear(); this.kept.clear(); this.orphans.clear(); }
+}

@@ -5,10 +5,11 @@
 // Works on phones and tablets too (no program to start). How each service wants its requests: openai-services.ts;
 // reading answers and errors: openai-read.ts.
 import { requestUrl } from "obsidian";
+import { NO_IMAGES } from "../provider";
 import type { AiProvider, AskOptions, ModelChoice } from "../provider";
 import { LANG } from "../../i18n";
 import { PLAIN, apiBase, bodyFor, chatModels, presetOf, streams } from "./openai-services";
-import { httpError, readModels, readReply, refusedForm } from "./openai-read";
+import { httpError, readModels, readReply, refusedForm, refusedPictures } from "./openai-read";
 import { anthropicBody, anthropicHeaders, anthropicReply } from "./anthropic-wire";
 
 export { API_PRESETS, apiBase, presetOf, presetsFor } from "./openai-services";
@@ -45,7 +46,7 @@ async function ask(o: AskOptions): Promise<string> {
   if (!base) throw new Error("NO_ADDRESS");
   if (!o.apiKey && !nearby(base)) throw new Error("BAD_KEY");
   const preset = presetOf(base), how = preset?.how ?? PLAIN, own = how.wire === "anthropic", headers = keyHeaders(own, o.apiKey ?? "");
-  const a = { model: o.model || (preset?.models[0] ?? ""), prompt: o.prompt, effort: o.effort, maxTokens: o.maxTokens };
+  const a = { model: o.model || (preset?.models[0] ?? ""), prompt: o.prompt, effort: o.effort, maxTokens: o.maxTokens, images: o.images };
   const memo = base + "|" + a.model + "|" + (o.effort ?? "low"), until = o.deadline ?? Date.now() + o.timeoutMs;
   let root = roots.get(base) ?? base, plain = plainOnly.has(memo), waited = false, timer = 0;
   // You cancelled: the wait ends now (a request already sent cannot be called back; its answer is dropped)
@@ -65,6 +66,8 @@ async function ask(o: AskOptions): Promise<string> {
         continue;
       }
       try {
+        // It takes words only and says so: the one who asked sends it again without the pictures
+        if (a.images?.length && refusedPictures(r.status, r.text)) throw new Error(NO_IMAGES);
         if (r.status >= 400) throw httpError(r.status, r.text);
         const reply = own ? anthropicReply(r.text) : readReply(r.text);
         if (root !== base) roots.set(base, root);

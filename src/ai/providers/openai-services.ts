@@ -3,7 +3,7 @@
 // each service has its own switch for that. A quick request (";;") turns thinking off (or as low as it goes), so the
 // answer is fast and the length limit is not used up by thoughts; a deep one (";;;") turns it on.
 // Checked against each service's own API pages in December 2026. No Obsidian here.
-import type { Effort } from "../provider";
+import type { AskImage, Effort } from "../provider";
 
 type Extra = Record<string, unknown>;
 
@@ -77,7 +77,12 @@ export const presetOf = (base: string): ApiPreset | null => API_PRESETS.find(p =
 
 const SYSTEM = "You help write notes in Obsidian (Markdown + LaTeX). Follow the instructions in the message exactly and reply with only what they ask for.";
 
-export interface BodyAsk { model: string; prompt: string; effort?: Effort; maxTokens?: number }
+export interface BodyAsk { model: string; prompt: string; effort?: Effort; maxTokens?: number; images?: AskImage[] }
+
+/** The user's message: the words, then the pictures as data addresses (the OpenAI way most services take). */
+const userContent = (a: BodyAsk) => (a.images?.length
+  ? [{ type: "text", text: a.prompt }, ...a.images.map(i => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.data}` } }))]
+  : a.prompt);
 
 /** A deep request to this service goes out as a stream. */
 export const streams = (how: Dialect, a: BodyAsk, plain: boolean): boolean => !plain && a.effort === "high" && !!how.deepStream;
@@ -88,7 +93,7 @@ export const streams = (how: Dialect, a: BodyAsk, plain: boolean): boolean => !p
  */
 export function bodyFor(how: Dialect, a: BodyAsk, plain = false): Extra {
   const deep = a.effort === "high", stream = streams(how, a, plain);
-  const body: Extra = { model: a.model, messages: [{ role: "system", content: SYSTEM }, { role: "user", content: a.prompt }], stream };
+  const body: Extra = { model: a.model, messages: [{ role: "system", content: SYSTEM }, { role: "user", content: userContent(a) }], stream };
   if (plain) return { ...body, ...how.plain };
   Object.assign(body, deep ? how.deep : how.quick);
   const thinks = deep ? Object.keys(how.deep).length > 0 : !!how.thinkRoom;

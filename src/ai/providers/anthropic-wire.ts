@@ -20,7 +20,8 @@ export const anthropicHeaders = (key: string): Record<string, string> => ({ "x-a
 /** The request body. plain = the service refused the full form: no effort setting. */
 export function anthropicBody(a: BodyAsk, plain = false): Loose {
   const deep = a.effort === "high";
-  const body: Loose = { model: a.model, max_tokens: deep ? DEEP_MAX : (a.maxTokens ?? 800) + THINK_ROOM, system: SYSTEM, messages: [{ role: "user", content: a.prompt }] };
+  const body: Loose = { model: a.model, max_tokens: deep ? DEEP_MAX : (a.maxTokens ?? 800) + THINK_ROOM, system: SYSTEM,
+    messages: [{ role: "user", content: a.images?.length ? [...a.images.map(i => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.data } })), { type: "text", text: a.prompt }] : a.prompt }] };
   if (!plain) body.output_config = { effort: deep ? "high" : "low" };
   return body;
 }

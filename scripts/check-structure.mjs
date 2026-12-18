@@ -22,8 +22,16 @@ const ALLOWED = {
   core: ["core"],
   feature: own => [own, "core", "i18n", "platform", "packages"],
   learning: ["learning", "core", "i18n"],
+  // The AI request layers, top to bottom: a request comes in (services/task-service.ts), its discussion keeps the
+  // answers (discuss/), the context says what goes along (context/), the queue says when it runs (tasks/), and ai/
+  // sends it. A layer never reaches up: the queue knows no discussion, the context no editor, the AI no prompt.
+  discuss: ["discuss", "core", "i18n"],
+  context: ["context", "core", "i18n"],
   tasks: ["tasks", "core", "i18n"],
+  ai: ["ai", "platform", "i18n", "packages"],
 };
+/** Parts that run without Obsidian or CodeMirror (plain tests, phones): no package at all. */
+const NO_PACKAGES = ["core", "platform", "i18n", "learning", "tasks", "discuss", "context"];
 // services/ may use every part except the app shell (main.ts, commands.ts). These never touch Obsidian,
 // so the whole path from text to gray text and the learning can run in plain tests.
 const NO_SHELL = ["main.ts", "commands.ts"];
@@ -54,7 +62,7 @@ for (const f of files) {
     } else target = "packages";
     if (a === "services" && NO_SHELL.includes(target)) { problems.push(`${r}: services may not import ${target}`); continue; }
     const allowed = a.startsWith("features/") ? ALLOWED.feature(a) : ALLOWED[a];
-    if (allowed && !allowed.includes(target) && !(target === "packages" && a !== "core" && a !== "platform" && a !== "i18n" && a !== "learning" && a !== "tasks"))
+    if (allowed && !allowed.includes(target) && !(target === "packages" && !NO_PACKAGES.includes(a)))
       problems.push(`${r}: ${a} may not import ${target} ("${spec}")`);
   }
 }
