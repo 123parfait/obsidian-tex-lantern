@@ -48,7 +48,7 @@
 
 ![选中实验记录，先精简，再改成主动语态，切换两版比较后才替换原文。](docs/gifs/revisions-en.gif)
 
-按 <kbd>Alt</kbd> 加 `[` 或 `]` 切换版本，Mac 上用 Control。选好后按 <kbd>Tab</kbd> 接受，撤销一次就能恢复原文。长答案还可以[逐段接收或撤回](INSTALL.zh-CN.md#ai-tasks)。
+按 <kbd>Alt</kbd> 加 `[` 或 `]` 切换版本，Mac 上用 Control。选好后按 <kbd>Tab</kbd> 接受，撤销一次就能恢复原文。在讨论框里还可以[只把选中的部分插入正文](INSTALL.zh-CN.md#ai-tasks)。
 
 ## 让它记住你的写法
 

@@ -125,7 +125,7 @@ await (async () => {
     eq("talk: a request deleted → its round is gone from the discussion", talk?.rounds.map(r => r.request), ["接着问"]);
   }
 
-  // A change typed on an answer: the version on screen goes along once, not twice
+  // Something typed on an answer: the answer goes along once, as the round before
   {
     const { tasks, sent, editor } = setup();
     const e = editor(";;一句话");
@@ -133,7 +133,7 @@ await (async () => {
     sent[0].ok("原来的句子"); await tick();
     e.type(";;更短");
     e.tab();
-    eq("talk: a change on an answer → that version is sent once", [sent.length, sent[1].prompt.split("原来的句子").length - 1, sent[1].prompt.includes("Earlier in this discussion")], [2, 1, false]);
+    eq("talk: typed on an answer → that answer is sent once, as the round before", [sent.length, sent[1].prompt.split("原来的句子").length - 1, sent[1].prompt.includes("Earlier in this discussion")], [2, 1, true]);
     sent[1].ok("短句"); await tick();
     eq("talk: both rounds are remembered", tasks.talks.list()[0].rounds.map(r => r.request), ["一句话", "更短"]);
   }

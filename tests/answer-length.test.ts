@@ -66,15 +66,13 @@ eq("the quick prompt names a length", /about 150 words/.test(askPrompt("三阶�
   last.ok("The weather is nice today,\n\nsuitable for"); await tick();
   eq("selected text: a cut answer never replaces it", [h.ghost?.id, h.doc.startsWith(text)], ["task-error", true]);
 
-  // pieces of a cut answer taken one by one: the note stays with what is left
+  // a cut answer keeps its whole parts only, and says the rest is missing
   const p = editor(";;三步说明");
   tasks.send(p.view, 0, "三步说明");
   const n = sent.length - 1;
   sent[n].how.onCut?.();
   sent[n].ok("第一步。\n\n第二步。\n\n第三步写到"); await tick();
-  eq("cut answer in pieces", [p.ghost?.insert, p.ghost?.taskUi?.pieces], ["第一步。\n\n第二步。", 2]);
-  p.key("piece");
-  eq("after a piece is taken the rest still says it is cut", [p.ghost?.insert, /太长/.test(p.ghost?.hint ?? "")], ["第二步。", true]);
+  eq("cut answer: whole parts only, said so", [p.ghost?.insert, /太长/.test(p.ghost?.hint ?? "")], ["第一步。\n\n第二步。", true]);
 }
 
 // Cut answers and code blocks (user review, 0.5.0)

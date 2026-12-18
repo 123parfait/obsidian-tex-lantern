@@ -4,6 +4,7 @@
 import type { AskHow } from "../ai/client";
 import { AskImage, NO_IMAGES } from "../ai/provider";
 import { hideSeen, splitSeen } from "../context/images";
+import { aiOffFor } from "../context/privacy";
 import { askedBack, needsContext } from "../context/prompts";
 import { parallelFor } from "../settings/settings";
 import type { CoachSettings } from "../settings/settings";
@@ -20,7 +21,26 @@ export interface RunnerHost {
   ask(prompt: string, how: AskHow): Promise<string>;
   /** A request failed in a way the settings can fix (signed out, wrong key, program too old): show the ⚠. */
   failure(code: string): void;
+  /** AI may be asked right now (auto = a request TeX Lantern sends by itself): it is on, set up, and within its limits. */
+  mayAsk(auto: boolean): boolean;
 }
+
+/** The request was not sent: AI is off for its note (settings › AI context), or AI was turned off meanwhile. */
+export const AI_OFF = "AI_OFF";
+/** The request was not sent: which note it belongs to is not known for sure (its place was lost, or it never had one). */
+export const NO_NOTE = "NO_NOTE";
+
+/**
+ * The one check right before anything is sent, as the settings are at that moment: a request that waited in the
+ * queue, a retry and a follow-up all pass here, whatever was allowed when they were typed.
+ */
+export const maySend = (host: RunnerHost, t: Pick<Task, "paths" | "auto">) => knownAndOn(t.paths, host.settings().aiOffPaths) && host.mayAsk(t.auto);
+
+/**
+ * May anything of a note that had these paths leave? Only when each one is known and none is a place where AI is
+ * off: a path that is not known (lost, never had one) means it is not sent, never that it is allowed.
+ */
+export const knownAndOn = (paths: readonly string[], off: readonly string[]) => paths.length > 0 && paths.every(p => !!p && !aiOffFor(p, off));
 
 /** The answer so far is passed on at most this often (ms). */
 const PARTIAL_EVERY = 120;
@@ -39,6 +59,8 @@ const QUICK_TOKENS = 1200, LONG_TOKENS = 4000;
  */
 export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prompt, images?: AskImage[]): Promise<string> {
   const deep = t.mode === "deep", s = host.settings();
+  if (!t.paths.length || t.paths.some(x => !x)) return Promise.reject(new Error(NO_NOTE)); // not known: never taken as allowed
+  if (!maySend(host, t)) return Promise.reject(new Error(AI_OFF)); // nothing leaves, and no ⚠: nothing is broken
   // Selected text, or a change to an answer, comes back whole: it may be as long as what went in. The same for a
   // request about text that is already there (translate, polish, summarize what is above) and for one that goes on
   // with a discussion ("the English version"): what comes back is as long as what it is about, so it is not cut

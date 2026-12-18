@@ -4,6 +4,7 @@
 // Every answer must be text that can go straight into the note: no chat around it. Part of the context layer
 // (what goes along with a request); no Obsidian, no editor here.
 import type { Where } from "./where";
+import { Attached, attachedBlock } from "./attached";
 
 /** How much of the note goes with a quick request that leans on it, and with a deep one (characters). */
 export const QUICK_BEFORE = 1500, QUICK_AFTER = 300;
@@ -56,6 +57,12 @@ The note:
 }
 
 /**
+ * Longer answers are read in a discussion box, where single sentences and blocks can be kept and put into the
+ * note without the rest: the answer is asked for in a form that survives that.
+ */
+const PICKABLE = "The user may keep only some of your sentences or paragraphs: each must read well on its own (name the thing, no \"it\" or \"as above\" pointing back; a paragraph starts with its point), and a longer formula, a table or code gets a block of its own.";
+
+/**
  * A deep request (";;;"): AI thinks it through. The note around the request goes with it (deep work is about what
  * you are writing), with the place marked. before / after = the note's text on either side of the request.
  */
@@ -63,7 +70,7 @@ export function deepPrompt(request: string, before: string, after: string, inMat
   return `The user is writing a note in Obsidian (Markdown + LaTeX) and asks for careful work at the place marked ⟨HERE⟩: a rigorous derivation, a proof, a worked solution, an analysis, a comparison, whatever the request needs.
 Think it through and check every step before you answer. Then reply with ONLY the text that goes into the note at ⟨HERE⟩ (it takes the place of the request).
 Write in the language of the request. Formulas: $...$ in a sentence, $$...$$ on their own lines (aligned for a derivation with several steps). Use the note's own symbols and names.
-${ONLY}${inMath ? " ⟨HERE⟩ is INSIDE a formula: answer with LaTeX only, no $ signs." : ""}${own(rules, styleNote)}
+${ONLY}${inMath ? " ⟨HERE⟩ is INSIDE a formula: answer with LaTeX only, no $ signs." : " " + PICKABLE}${own(rules, styleNote)}
 
 The note:
 """${before.slice(-DEEP_BEFORE)}⟨HERE⟩${after.slice(0, DEEP_AFTER)}"""
@@ -71,10 +78,10 @@ The note:
 Request: ${request}`;
 }
 
-/** What a change to an answer, or to selected text, is built from. */
+/** What a change to selected text is built from. */
 export interface ChangeAsk {
   request: string;
-  /** The text to change: the answer as it stands now, or the selected text. */
+  /** The selected text to change. */
   text: string;
   /** ";;;": think it through; the note around goes along (before / after). */
   deep: boolean;
@@ -87,19 +94,40 @@ export interface ChangeAsk {
 const around = (a: ChangeAsk, mark: string) => a.deep && (a.before || a.after)
   ? `\n\nThe note it belongs to (it goes at ${mark}):\n"""${(a.before ?? "").slice(-DEEP_BEFORE)}${mark}${(a.after ?? "").slice(0, DEEP_AFTER)}"""` : "";
 
+/** What going on with a discussion is built from. */
+export interface FollowAsk {
+  request: string;
+  /** ";;;": think it through; the note around the discussion goes along (before / after). */
+  deep: boolean;
+  /** The discussion stands inside a formula. */
+  math: boolean;
+  /** The selected text the discussion is about changing. */
+  selected?: string;
+  /** The part of the discussion you point at (an earlier answer on screen, a piece you quoted). */
+  quote?: string;
+  /** Notes and text files put on this one question. */
+  files?: readonly Attached[];
+  before?: string;
+  after?: string;
+}
+
 /**
- * ";;request" typed on an answer: the next version of it. Only the version on screen goes along (not the earlier
- * ones, not the requests before), so a long back-and-forth never grows.
+ * Going on with a discussion (typed in its box, or ";;…" right after its request): one prompt whether the answer
+ * before was put into the note or not. Its rounds so far go along (withEarlier); AI tells from them and from what
+ * is said now whether a question is asked (answer only that) or a change (the new version in full).
  */
-export function revisePrompt(a: ChangeAsk, rules: string[], styleNote = ""): string {
-  return `The user asked for a piece of text for their note in Obsidian (Markdown + LaTeX) and got the version below. Now they ask for a change to it.${a.deep ? " Think it through and check every step before you answer." : ""}
-Reply with the new version in full: it takes the place of the version below, so keep everything the request does not ask to change. ${FORMULAS}
-Reply with ONLY that text. ${ONLY}${a.math ? " It stands INSIDE a formula: LaTeX only, no $ signs." : ""}${own(rules, styleNote)}
+export function followPrompt(a: FollowAsk, rules: string[], styleNote = ""): string {
+  const note = a.before || a.after ? `\n\nThe note (the discussion is about the place marked ⟨HERE⟩):\n"""${(a.before ?? "").slice(a.deep ? -DEEP_BEFORE : -QUICK_BEFORE)}⟨HERE⟩${(a.after ?? "").slice(0, a.deep ? DEEP_AFTER : QUICK_AFTER)}"""` : "";
+  const sel = a.selected !== undefined ? `\n\nThe text the user selected in the note (the discussion is about changing it):\n"""${a.selected}"""` : "";
+  const quote = a.quote ? `\n\nThe part of the discussion the user points at (what they say now is about it):\n"""${a.quote}"""` : "";
+  return `The user is writing a note in Obsidian (Markdown + LaTeX) and goes on with a discussion they have with you about one place in it. The rounds so far are below; the last line is what they say now.${a.deep ? " Think it through and check every step before you answer." : ""}
+Tell from the discussion and from what they say now which of the two they want:
+- A question about an answer, or something more (why, how, what a step means, an example, a check, a comparison): answer only that, as briefly as it can be answered well. Do not repeat the earlier answer and do not rewrite it.
+- A change to an earlier answer (shorter, longer, another language or form, a step corrected, "改成…", "换成…"): reply with the new version of that answer in full, keeping everything they did not ask to change.
+When it is not clear which, answer the question and leave the earlier answer as it is.
+Reply with ONLY text that can go into the note as it is. ${ONLY} ${FORMULAS}${a.math ? " The discussion stands INSIDE a formula: LaTeX only, no $ signs." : a.deep ? " " + PICKABLE : ""}${own(rules, styleNote)}${sel}${quote}${note}${attachedBlock(a.files)}
 
-The version now:
-"""${a.text}"""${around(a, "⟨HERE⟩")}
-
-Change asked for: ${a.request}`;
+Request: ${a.request}`;
 }
 
 const WHERE: Record<Where, string> = {
@@ -149,7 +177,7 @@ export const withAbout = (prompt: string, about: string) => (about ? beforeReque
 
 /** A block put right before the request line of a prompt (at its end when it has none). */
 function beforeRequest(prompt: string, block: string): string {
-  const at = Math.max(prompt.lastIndexOf("\nRequest: "), prompt.lastIndexOf("\nChange asked for: "));
+  const at = prompt.lastIndexOf("\nRequest: ");
   const text = "\n\n" + block + "\n";
   return at < 0 ? prompt + text : prompt.slice(0, at) + text + prompt.slice(at);
 }

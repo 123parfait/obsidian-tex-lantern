@@ -3,9 +3,6 @@
 // takes its mark away: the task is cancelled then, and its answer can never land on text you have changed.
 import { StateEffect, StateField, Transaction } from "@codemirror/state";
 
-/** A piece of an answer that was put into the note on its own (it stands right before the request). n = which take. */
-export interface Took { from: number; to: number; text: string; n: number }
-
 /** One task's request in the text: [from, to). */
 export interface TaskMark {
   id: number; from: number; to: number;
@@ -16,16 +13,12 @@ export interface TaskMark {
   base?: number;
   /** The request is about selected text: where that text starts (it ends where the request starts). */
   sel?: number;
-  /** Pieces of the answer already in the note, in the order they were taken. */
-  took?: Took[];
 }
 
 /** Put a task's mark here (a new task, one found again in a reopened note, or a change just sent). */
 export const markTask = StateEffect.define<TaskMark>();
 /** Take a task's mark away (answer taken, cancelled). */
 export const unmarkTask = StateEffect.define<number>();
-/** A piece of a task's answer went into the note at [from, to). */
-export const tookPiece = StateEffect.define<{ id: number; from: number; to: number; text: string }>();
 
 /** A task changed (its state, its answer so far): what is drawn for it is worked out again. */
 export const taskChanged = StateEffect.define<number>();
@@ -63,20 +56,9 @@ function moved(tr: Transaction, m: TaskMark): TaskMark | null {
   const from = tr.changes.mapPos(m.from, 1), to = tr.changes.mapPos(m.to, grows ? 1 : -1), nb = tr.changes.mapPos(base, -1);
   if (to <= from || nb <= from) return null;
   if (to > nb && !rules.follows(tr.newDoc.sliceString(nb, to))) return null;
-  let took = m.took;
-  if (took) {
-    // A piece that was taken out of the note again (undone, deleted) is not counted as taken any more
-    const next = took.map(p => ({ from: tr.changes.mapPos(p.from, 1), to: tr.changes.mapPos(p.to, -1), text: p.text, n: p.n })).filter(p => p.to > p.from);
-    took = next.length ? next : undefined;
-  }
   const sel = m.sel === undefined ? undefined : tr.changes.mapPos(m.sel, 1);
-  if (from === m.from && to === m.to && nb === base && sel === m.sel && sameTook(took, m.took)) return m;
-  return { id: m.id, from, to, ...(nb < to ? { base: nb } : {}), ...(sel === undefined ? {} : { sel }), ...(took ? { took } : {}) };
-}
-
-function sameTook(a: Took[] | undefined, b: Took[] | undefined): boolean {
-  if (!a || !b) return a === b;
-  return a.length === b.length && a.every((p, i) => p.from === b[i].from && p.to === b[i].to);
+  if (from === m.from && to === m.to && nb === base && sel === m.sel) return m;
+  return { id: m.id, from, to, ...(nb < to ? { base: nb } : {}), ...(sel === undefined ? {} : { sel }) };
 }
 
 export const taskMarks = StateField.define<readonly TaskMark[]>({
@@ -99,10 +81,6 @@ export const taskMarks = StateField.define<readonly TaskMark[]>({
         if (m.from < 0 || m.to > len || m.to <= m.from) continue;
         out = [...out.filter(x => x.id !== m.id), m].sort((a, b) => a.from - b.from);
       } else if (e.is(unmarkTask)) out = out.filter(x => x.id !== e.value);
-      else if (e.is(tookPiece)) {
-        const p = e.value;
-        out = out.map(x => x.id === p.id ? { ...x, took: [...(x.took ?? []), { from: p.from, to: p.to, text: p.text, n: (x.took?.[x.took.length - 1]?.n ?? 0) + 1 }] } : x);
-      }
     }
     return out;
   },
@@ -113,18 +91,6 @@ export function lostMarks(before: readonly TaskMark[], after: readonly TaskMark[
   if (before === after) return [];
   const still = new Set(after.map(m => m.id));
   return before.filter(m => !still.has(m.id)).map(m => m.id);
-}
-
-/** The pieces of each task that were in the note before and are gone now (taken out again), last taken first. */
-export function untaken(before: readonly TaskMark[], after: readonly TaskMark[]): { id: number; text: string }[] {
-  if (before === after) return [];
-  const out: { id: number; text: string }[] = [];
-  for (const b of before) {
-    const a = after.find(m => m.id === b.id);
-    if (!a || !b.took || a.took === b.took) continue;
-    for (const p of [...b.took].reverse()) if (!a.took?.some(q => q.n === p.n)) out.push({ id: b.id, text: p.text });
-  }
-  return out;
 }
 
 /** The task whose request the cursor is on: inside it or at its end (where you stand after writing it). */

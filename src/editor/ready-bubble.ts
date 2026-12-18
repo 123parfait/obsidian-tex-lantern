@@ -2,15 +2,28 @@
 // sits at the top (or bottom) edge of the editor, pointing the way: "↑ ✓ <request> ready ✕". A click goes there
 // (and the bubble then offers the way back); ✕ closes it for that answer; left alone it just stays there quietly.
 // While the request is on screen its green mark at the line end says it all, and no bubble shows.
+// An answer to a question asked in the box of an answer you took has no request line: it counts the same way, by
+// the place of that answer, and a click opens its box there.
 import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import { T } from "../i18n";
 import type { Task } from "../tasks/types";
+import { talkAnchors } from "./talk-anchors";
+import { openTalk } from "./talk-ui";
 import { openTask, taskMarks, taskRev } from "./task-marks";
 
 /** Out of sight: above the visible part, or below it. */
 type Side = "up" | "down";
-interface Ready { id: number; request: string; to: number; side: Side; asks?: boolean }
+interface Ready { key: string; request: string; to: number; side: Side; asks?: boolean; talk?: number }
+
+/** What the bubble needs of the task service. */
+export interface BubbleHost {
+  get(id: number): Task | undefined;
+  /** The discussion whose box a click opens at that request (undefined = a quick answer: its gray text shows). */
+  boxOf(id: number): number | undefined;
+  /** A new answer nobody looked at yet, in the box of an answer you took (undefined = none). */
+  unread(talk: number): { request: string; asks: boolean } | undefined;
+}
 
 /** The bubble's words: one answer by its request, several by how many. */
 export function bubbleText(ready: readonly Pick<Ready, "request" | "side" | "asks">[]): string {
@@ -26,36 +39,54 @@ export function bubbleText(ready: readonly Pick<Ready, "request" | "side" | "ask
 
 class Bubble {
   private el: HTMLElement | null = null;
-  private closed = new Set<number>();
+  private closed = new Set<string>();
   /** Where you were before a click took you to an answer (the bubble offers the way back until you move on). */
   private back: number | null = null;
   private ready: Ready[] = [];
+  /** Where the visible part of the editor is on screen: the bubble floats above everything in the note (tables too). */
+  private box: { left: number; top: number; bottom: number; width: number } | null = null;
+  /** The editor is out of sight (another tab, a closed pane): the bubble hides with it. */
+  private seen = true;
+  private watch?: IntersectionObserver;
 
   /** Scrolling moves requests in and out of sight (it does not always redraw the editor). Nothing to do with no ready answer. */
   private onScroll = () => this.measure();
-  constructor(private view: EditorView, private get: (id: number) => Task | undefined) {
+  constructor(private view: EditorView, private host: BubbleHost) {
     view.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
+    if (typeof IntersectionObserver !== "undefined") {
+      this.watch = new IntersectionObserver(list => { this.seen = list.some(x => x.isIntersecting); this.place(); });
+      this.watch.observe(view.dom);
+    }
     this.measure();
   }
 
   update(u: ViewUpdate) {
     if (this.back !== null && (u.docChanged || (u.selectionSet && !u.transactions.some(t => t.isUserEvent("select.bubble"))))) { this.back = null; this.draw(); }
-    if (u.viewportChanged || u.geometryChanged || u.docChanged || u.startState.field(taskRev, false) !== u.state.field(taskRev, false) || u.startState.field(taskMarks, false) !== u.state.field(taskMarks, false)) this.measure();
+    if (u.viewportChanged || u.geometryChanged || u.docChanged || u.startState.field(taskRev, false) !== u.state.field(taskRev, false) || u.startState.field(taskMarks, false) !== u.state.field(taskMarks, false) || u.startState.field(talkAnchors, false) !== u.state.field(talkAnchors, false)) this.measure();
   }
 
   /** Which ready answers are out of sight: read from the layout, at the editor's own time for that. */
   private measure() {
-    const marks = this.view.state.field(taskMarks, false) ?? [];
-    const candidates = marks.filter(m => this.get(m.id)?.state === "ready" && !this.closed.has(m.id));
+    const { host } = this, state = this.view.state, candidates: Omit<Ready, "side">[] = [];
+    for (const m of state.field(taskMarks, false) ?? []) {
+      const t = host.get(m.id);
+      if (t?.state === "ready" && !this.closed.has("t" + m.id)) candidates.push({ key: "t" + m.id, request: t.request, to: m.to, asks: !!t.asked, talk: host.boxOf(m.id) });
+    }
+    for (const a of state.field(talkAnchors, false) ?? []) {
+      const u = host.unread(a.talk);
+      if (u && !this.closed.has("d" + a.talk)) candidates.push({ key: "d" + a.talk, request: u.request, to: a.to, asks: u.asks, talk: a.talk });
+    }
     if (!candidates.length && !this.ready.length && this.back === null) return;
     this.view.requestMeasure({
       read: view => {
         const top = view.scrollDOM.scrollTop, bottom = top + view.scrollDOM.clientHeight, out: Ready[] = [];
-        for (const m of candidates) {
-          if (m.to > view.state.doc.length) continue;
-          const b = view.lineBlockAt(m.to);
+        const r = view.scrollDOM.getBoundingClientRect();
+        this.box = r.width && r.height ? { left: r.left, top: r.top, bottom: r.top + view.scrollDOM.clientHeight, width: view.scrollDOM.clientWidth } : null;
+        for (const c of candidates) {
+          if (c.to > view.state.doc.length) continue;
+          const b = view.lineBlockAt(c.to);
           const side: Side | null = b.bottom < top + 4 ? "up" : b.top > bottom - 4 ? "down" : null;
-          if (side) out.push({ id: m.id, request: this.get(m.id)?.request ?? "", to: m.to, side, asks: !!this.get(m.id)?.asked });
+          if (side) out.push({ ...c, side });
         }
         return out;
       },
@@ -65,7 +96,8 @@ class Bubble {
 
   private draw() {
     if (!this.ready.length && this.back === null) { this.el?.remove(); this.el = null; return; }
-    if (!this.el) { this.el = createDiv({ cls: "tl-bubble" }); this.view.dom.appendChild(this.el); }
+    // On its own layer over the page, not inside the note: nothing drawn in the note (a table, its scroll bar) covers it
+    if (!this.el) { this.el = this.view.dom.ownerDocument.body.createDiv({ cls: "tl-bubble" }); }
     const el = this.el;
     el.empty();
     el.toggleClass("is-down", this.back === null && this.ready.every(r => r.side === "down"));
@@ -73,15 +105,16 @@ class Bubble {
     go.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); this.jump(); });
     const x = el.createSpan({ cls: "tl-bubble-x", text: "✕" });
     x.setAttribute("aria-label", T("不用提醒这个", "No reminder for this"));
+    this.place();
     x.addEventListener("pointerdown", e => {
       e.preventDefault(); e.stopPropagation();
-      if (this.back !== null) this.back = null; else for (const r of this.ready) this.closed.add(r.id);
+      if (this.back !== null) this.back = null; else for (const r of this.ready) this.closed.add(r.key);
       this.ready = this.back === null ? [] : this.ready;
       this.draw();
     });
   }
 
-  /** To the newest ready answer (its request: the answer opens there), or back to where you were. */
+  /** To the newest ready answer (its request: the answer shows there, a discussion opens its box), or back to where you were. */
   private jump() {
     const view = this.view;
     if (this.back !== null) {
@@ -92,15 +125,25 @@ class Bubble {
       const r = this.ready[this.ready.length - 1];
       if (!r) return;
       this.back = view.state.selection.main.head;
-      view.dispatch({ selection: { anchor: r.to }, effects: [openTask.of(null), EditorView.scrollIntoView(r.to, { y: "center" })], userEvent: "select.bubble" });
+      view.dispatch({ selection: { anchor: r.to }, effects: [openTask.of(null), ...(r.talk === undefined ? [] : [openTalk.of(r.talk)]), EditorView.scrollIntoView(r.to, { y: "center" })], userEvent: "select.bubble" });
     }
     view.focus();
     this.draw();
   }
 
-  destroy() { this.view.scrollDOM.removeEventListener("scroll", this.onScroll); this.el?.remove(); }
+  /** Over the visible part of its editor, at the top or bottom edge (above the editor's own scroll bar). */
+  private place() {
+    const el = this.el, b = this.box;
+    if (!el) return;
+    el.toggleClass("is-hidden", !b || !this.seen || !this.view.dom.isConnected);
+    if (!b) return;
+    const win = this.view.dom.ownerDocument.defaultView, h = win?.innerHeight ?? 0;
+    el.setCssProps({ "--tl-bubble-x": `${Math.round(b.left + b.width / 2)}px`, "--tl-bubble-top": `${Math.round(b.top + 8)}px`, "--tl-bubble-bottom": `${Math.round(h - b.bottom + 8)}px` });
+  }
+
+  destroy() { this.view.scrollDOM.removeEventListener("scroll", this.onScroll); this.watch?.disconnect(); this.el?.remove(); }
 }
 
-export function makeReadyBubble(get: (id: number) => Task | undefined): Extension {
-  return ViewPlugin.define(view => new Bubble(view, get));
+export function makeReadyBubble(host: BubbleHost): Extension {
+  return ViewPlugin.define(view => new Bubble(view, host));
 }

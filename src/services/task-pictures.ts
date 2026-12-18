@@ -63,8 +63,8 @@ export class TaskPictures {
     this.waiting.set(id, { plan, load });
   }
 
-  /** Pictures pasted into a discussion box go with the next answer of request `id`. */
-  attach(id: number, pics?: AskImage[]) { if (pics?.length) this.pasted.set(id, pics); }
+  /** Pictures pasted into a discussion box go with the next answer of request `id` (none = that round has no pictures). */
+  attach(id: number, pics?: AskImage[]) { if (pics?.length) this.pasted.set(id, pics); else this.pasted.delete(id); }
 
   forget(id: number) { this.waiting.delete(id); this.pasted.delete(id); }
   clear() { this.waiting.clear(); this.pasted.clear(); }
@@ -86,7 +86,8 @@ export class TaskPictures {
    */
   async run(id: number, round: number, prompt: string, go: (prompt: string, images?: AskImage[]) => Promise<string>): Promise<string> {
     const pasted = this.pasted.get(id);
-    if (pasted) { this.pasted.delete(id); this.waiting.delete(id); return this.withPasted(prompt, pasted, go); }
+    // They are let go once the answer is back: a round that failed is tried again with them
+    if (pasted) { this.waiting.delete(id); const answer = await this.withPasted(prompt, pasted, go); this.pasted.delete(id); return answer; }
     const w = this.waiting.get(id);
     if (!w || round > 0) { this.waiting.delete(id); return go(prompt); }
     const images = await w.load, got = new Set(images.map(i => i.name));

@@ -32,8 +32,8 @@ export interface GhostCtx extends SettingsCtx {
   acceptNow: (view: EditorView) => boolean;
   /** What Esc does now (set by the keymap; used by the ✕ button on phones). */
   dismissNow: (view: EditorView) => boolean;
-  /** What the keys of an AI task's answer do (one piece, piece back, version before / after); buttons on phones. */
-  taskDo: (view: EditorView, what: "piece" | "back" | "prev" | "next") => boolean;
+  /** What the keys of an AI task's answer do (the version before / after); buttons on phones. */
+  taskDo: (view: EditorView, what: "prev" | "next") => boolean;
   /** The gray text of the AI task whose request the cursor is on, or null (services/task-service.ts). */
   taskGhost?(state: EditorState): Ghost | null;
   readonly suggestions: SuggestionService;

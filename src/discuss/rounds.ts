@@ -1,5 +1,5 @@
 // The discussion layer: the rounds of one request. Each answer that comes back is one more version (one more round
-// of the discussion); you can look at an earlier one and take it, or take an answer piece by piece. The queue
+// of the discussion); you can look at an earlier one and take it. The queue
 // (tasks/board.ts) only says when a request runs; what the answers are is kept here. No Obsidian, no editor here.
 import type { Task } from "../tasks/types";
 
@@ -24,25 +24,5 @@ export function step(t: Task, by: number): boolean {
   const to = t.shown + by;
   if (to < 0 || to >= t.versions.length) return false;
   t.shown = to;
-  return true;
-}
-
-/**
- * The first piece of the shown answer went into the note: what is left is the answer now. The other versions go
- * (you chose this one by taking from it).
- */
-export function took(t: Task, rest: string): boolean {
-  if (t.state !== "ready" || !rest) return false;
-  if (t.cut) t.cut = t.cut === t.versions[t.shown] ? rest : "";
-  t.versions = [rest]; t.shown = 0;
-  return true;
-}
-
-/** A piece taken before came out of the note again (undone): it is the start of the answer again. */
-export function gaveBack(t: Task, piece: string): boolean {
-  if (!t.versions.length) return false;
-  const whole = piece + t.versions[t.shown];
-  if (t.cut === t.versions[t.shown]) t.cut = whole;
-  t.versions[t.shown] = whole;
   return true;
 }

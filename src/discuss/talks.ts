@@ -13,7 +13,12 @@ export interface Round {
   taken: boolean;
   /** AI asked back instead of answering (`answer` is its question). */
   asked?: boolean;
+  /** The part of the discussion that was pointed at with this question. */
+  quote?: string;
 }
+
+/** More about a round that came back. */
+export interface RoundMore { asked?: boolean; deep?: boolean; quote?: string }
 
 export interface Talk {
   readonly id: number;
@@ -21,6 +26,12 @@ export interface Talk {
   rounds: Round[];
   /** What AI read in the pictures of its last deep request (reused by later rounds; the pictures are not sent again). */
   seen: string;
+  /** Its last request was a deep one (";;;"): going on with it from its box is deep as well. */
+  deep: boolean;
+  /** An answer came back in its box and you have not opened it since. */
+  unread: boolean;
+  /** The round you chose (the one "put into note" takes); left out = the newest answer. */
+  pick?: number;
   /** Last time something happened in it (for letting the oldest go first). */
   usedAt: number;
 }
@@ -57,10 +68,12 @@ export class Talks {
   get size(): number { return this.talks.size; }
 
   /** A round came back (task = who asked it). The discussion is opened when it is its first round. */
-  answered(id: number, note: string, task: number, request: string, answer: string, asked = false) {
+  answered(id: number, note: string, task: number, request: string, answer: string, more: RoundMore = {}) {
     let t = this.talks.get(id);
-    if (!t) { t = { id, note, rounds: [], seen: "", usedAt: 0 }; this.talks.set(id, t); }
-    t.rounds.push({ task, request, answer, taken: false, ...(asked ? { asked } : {}) });
+    if (!t) { t = { id, note, rounds: [], seen: "", deep: false, unread: false, usedAt: 0 }; this.talks.set(id, t); }
+    t.deep = !!more.deep;
+    t.pick = undefined; // a new round: it is the one chosen again
+    t.rounds.push({ task, request, answer, taken: false, ...(more.asked ? { asked: true } : {}), ...(more.quote ? { quote: more.quote } : {}) });
     // Too many rounds: the second oldest goes (the first one says what the discussion is about)
     if (t.rounds.length > MAX_ROUNDS) t.rounds.splice(1, 1);
     t.usedAt = this.now();
@@ -105,6 +118,25 @@ export class Talks {
     if (size() > RECALL_TOTAL) out[0] = { ...out[0], answer: clip(out[0].answer, Math.max(200, RECALL_TOTAL - size() + out[0].answer.length)) };
     return out;
   }
+
+  /** Which round is chosen: the one you picked, else the newest answer (-1 = it has no answer yet). */
+  picked(id: number): number {
+    const t = this.talks.get(id);
+    if (!t) return -1;
+    if (t.pick !== undefined && t.rounds[t.pick] && !t.rounds[t.pick].asked) return t.pick;
+    for (let i = t.rounds.length - 1; i >= 0; i--) if (!t.rounds[i].asked) return i;
+    return -1;
+  }
+  /** Choose a round (an answer, never a question of AI's). */
+  pick(id: number, index: number): boolean {
+    const t = this.talks.get(id);
+    if (!t || !t.rounds[index] || t.rounds[index].asked) return false;
+    t.pick = index;
+    return true;
+  }
+
+  /** An answer came back in the box of a discussion (not at a request line): said on its line until you open it. */
+  unread(id: number, on: boolean) { const t = this.talks.get(id); if (t) t.unread = on; }
 
   /** AI read pictures for a deep request of this discussion: kept for its later rounds (the newest reading replaces the older). */
   saw(id: number, seen: string) { const t = this.talks.get(id); if (t && seen) t.seen = clip(seen, RECALL_ANSWER); }

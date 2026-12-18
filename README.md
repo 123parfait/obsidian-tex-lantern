@@ -47,7 +47,7 @@ Select a sentence, type `;;Make it shorter.` and press <kbd>Tab</kbd>. Your orig
 
 ![A sentence is shortened, rewritten in active voice and compared with the earlier version before replacement.](docs/gifs/revisions-en.gif)
 
-Compare versions with <kbd>Alt</kbd> + `[` or `]` (Control on Mac). Press <kbd>Tab</kbd> to accept the one you prefer. One undo restores the original. You can also [accept long answers one piece at a time](INSTALL.md#ai-tasks).
+Compare versions with <kbd>Alt</kbd> + `[` or `]` (Control on Mac). Press <kbd>Tab</kbd> to accept the one you prefer. One undo restores the original. In a discussion box you can also [put in only the part you selected](INSTALL.md#ai-tasks).
 
 ## Teach it your shortcuts
 

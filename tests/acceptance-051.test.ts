@@ -45,7 +45,7 @@ await (async () => {
   eq("1 sent: nothing from outside the note (no folder, no earlier discussion)", [p1.includes("实验/阅读"), p1.includes("Earlier in this discussion")], [false, false]);
   sent[0].ok(`<seen>\nRead: 速度分布图横轴 200–400 字/分，两条曲线；正确率图两根柱 0.86 / 0.83\nInferred: 甲组分布整体略偏右 [?]\n</seen>\n${A1}`); await tick();
   const t1 = tasks.board.list()[0], talk = t1.talk;
-  eq("1 answer: only the answer waits at the request; what was read in the pictures is kept apart", [e.ghost?.insert, tasks.desk.view(talk).seen.includes("正确率图两根柱"), e.doc.includes("Read:")], [A1, true, false]);
+  eq("1 answer: only the answer waits at the request; what was read in the pictures is kept apart", [e.answer, tasks.desk.view(talk).seen.includes("正确率图两根柱"), e.doc.includes("Read:")], [A1, true, false]);
   e.tab();
   eq("1 taken: the request is replaced by the answer, in one step", [e.doc.endsWith(A1), e.doc.includes(S1), tasks.board.size, e.anchors.length], [true, false, 0, 1]);
 
@@ -66,7 +66,7 @@ await (async () => {
   eq("2 meanwhile: another request runs next to it and knows nothing of this discussion", [sent.length, tasks.board.load().running, sent[2].prompt.includes("benchmark"), sent[2].prompt.includes("Earlier in this discussion")], [3, 2, false, false]);
   sent[2].ok("短句。"); await tick();
   sent[1].ok(A2); await tick();
-  eq("2 answer: ready at its request", e.ghost?.insert, A2);
+  eq("2 answer: ready at its request", e.answer, A2);
   e.tab();
   eq("2 taken", [e.doc.endsWith(A2), tasks.talks.get(talk)?.rounds.length], [true, 2]);
 

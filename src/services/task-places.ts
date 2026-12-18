@@ -5,6 +5,8 @@
 import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { setEffect } from "../editor/state";
+import { talkAnchors } from "../editor/talk-anchors";
+import { talkUi } from "../editor/talk-ui";
 import { TaskMark, markAt, markTask, taskChanged, taskMarks, unmarkTask } from "../editor/task-marks";
 import type { TaskBoard } from "../tasks/board";
 import { AROUND, Around, locate } from "../tasks/locate";
@@ -68,7 +70,8 @@ export class TaskPlaces {
     if (!board.size || !this.views.has(view)) return;
     const state = view.state, note = this.noteOf(state), marks = state.field(taskMarks, false);
     if (!note || !marks) return;
-    const mine = board.inNote(note).filter(t => !marks.some(m => m.id === t.id));
+    // A request asked in a discussion box has no line of its own: it is found through the answer of its discussion
+    const mine = board.inNote(note).filter(t => !t.loose && !marks.some(m => m.id === t.id));
     if (!mine.length) return;
     const doc = state.doc.toString(), taken = marks.map(m => ({ from: m.from, to: m.to }));
     const effects = [];
@@ -103,13 +106,23 @@ export class TaskPlaces {
     }
     const was = this.states.get(t.id);
     if (removed) { this.states.delete(t.id); this.where.delete(t.id); this.around.delete(t.id); } else this.states.set(t.id, t.state);
-    // Only the answer so far grew: that shows nowhere but under the cursor
+    // Only the answer so far grew: that shows nowhere but under the cursor, or in the open box of its discussion
     const onlyPartial = !removed && was === "running" && t.state === "running";
     for (const v of [...this.views]) {
       const m = v.state.field(taskMarks, false)?.find(x => x.id === t.id);
-      if (!m) continue;
-      if (onlyPartial && markAt([m], v.state.selection.main.head) === null) continue;
+      // A request asked in a discussion box shows in that box, under the answer of its discussion
+      if (!m && !(t.loose && v.state.field(talkAnchors, false)?.some(a => a.talk === t.talk))) continue;
+      if (m && onlyPartial && markAt([m], v.state.selection.main.head) === null && !v.state.field(talkUi, false)?.open.includes(t.talk)) continue;
       try { v.dispatch({ effects: removed ? [unmarkTask.of(t.id), taskChanged.of(t.id)] : taskChanged.of(t.id) }); } catch { /* that editor is closing */ }
+    }
+  }
+
+  /** Something a discussion shows changed without its task changing: the editors that show it draw it again. */
+  redraw(talk: number) {
+    const board = this.board();
+    for (const v of [...this.views]) {
+      if (!v.state.field(taskMarks, false)?.some(m => board.get(m.id)?.talk === talk) && !v.state.field(talkAnchors, false)?.some(a => a.talk === talk)) continue;
+      try { v.dispatch({ effects: taskChanged.of(0) }); } catch { /* that editor is closing */ }
     }
   }
 

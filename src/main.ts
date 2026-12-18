@@ -2,6 +2,7 @@
 // This file only wires the parts together. The work lives in src/services/ (see ARCHITECTURE.md):
 // suggestions (text → gray text), AI, practice note, learning from your notes.
 import { aiOffFor } from "./context/privacy";
+import { bodyStart } from "./context/identity";
 import { MarkdownView, Platform, Plugin, editorInfoField, TAbstractFile, TFile, getLanguage } from "obsidian";
 import type { ChangeDesc, EditorState, Extension, StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
@@ -41,7 +42,8 @@ import { TaskService } from "./services/task-service";
 import { makeTaskView } from "./editor/task-view";
 import { makeTalkBlocks } from "./editor/talk-block";
 import { makeReadyBubble } from "./editor/ready-bubble";
-import { talkBlockHost, taskViewHost } from "./services/task-hosts";
+import { notesHost } from "./services/attach-notes";
+import { bubbleHost, talkBlockHost, taskViewHost } from "./services/task-hosts";
 import { makeSelGuard } from "./editor/sel-guard";
 import { AiProblem, checkAi } from "./services/ai-health";
 import { getApiKey, setApiKey } from "./settings/api-key";
@@ -92,6 +94,7 @@ export default class TexLantern extends Plugin implements PluginContext {
     styleNote: () => this.styleNote(),
     noteOf: state => this.noteOf(state),
     preview: (state, items) => attachPreview(state, items),
+    took: kind => this.aiService.client.usage.accepted(kind),
     ...pictureHost(() => this.app, () => this.settings, () => this.saveSoon()),
   });
   readonly practice = new PracticeService(this);
@@ -136,7 +139,7 @@ export default class TexLantern extends Plugin implements PluginContext {
   /** ";;request" at the cursor, sent with the AI key. */
   sendTask(view: EditorView, from: number, request: string, deep: boolean) { this.tasks.send(view, from, request, deep); }
   taskGhost(state: EditorState) { return this.tasks.ghost(state); }
-  aiOffAt(state: EditorState): boolean { return aiOffFor(this.noteOf(state), this.settings.aiOffPaths); }
+  aiOffAt(state: EditorState): boolean { return aiOffFor(this.noteOf(state), this.settings.aiOffPaths) || state.selection.main.head < bodyStart(state.doc); }
   private noteOf(state: EditorState): string { return state.field(editorInfoField, false)?.file?.path ?? ""; }
   modelList(provider: AiProvider): ModelChoice[] { return this.aiService.modelList(provider); }
   refreshModels(provider: AiProvider, exe: string, version: string | null) { return this.aiService.refreshModels(provider, exe, version); }
@@ -250,7 +253,7 @@ export default class TexLantern extends Plugin implements PluginContext {
     const field = makeGhostField(this);
     this.ghostField = field;
     this.keymapSlot.push(makeKeymap(this, field));
-    this.registerEditorExtension([contextCarry, field, slotField, makeWatcher(this, field), makeTaskView(taskViewHost(this.tasks, st => this.noteOf(st)), field), makeTalkBlocks(talkBlockHost(this.tasks, v => this.acceptNow(v))), makeReadyBubble(id => this.tasks.board.get(id)),
+    this.registerEditorExtension([contextCarry, field, slotField, makeWatcher(this, field), makeTaskView(taskViewHost(this.tasks, st => this.noteOf(st)), field), makeTalkBlocks(talkBlockHost(this.tasks, () => this.settings.aiPet, notesHost(this.app, () => this.settings.aiOffPaths), v => this.noteOf(v.state))), makeReadyBubble(bubbleHost(this.tasks)),
       makeSelGuard({ on: () => this.settings.enabled && this.aiService.askOn(), trigger: () => this.settings.askTrigger, warm: () => this.aiWarm() }), this.keymapSlot, pairDeleteKeymap(this), makeMathView(this, field), makeSelectionWatcher(this, field), makeLineCheck(this, field), makeLineLeave(this), makePracticeCards(this.practice, field, () => this.settings.enabled)]);
     this.applyKeys(false);
     registerCommands(this);

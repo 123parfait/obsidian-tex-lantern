@@ -4,6 +4,7 @@
 import { eq } from "./harness";
 import { taskDecorations, markLabel } from "../src/editor/task-view";
 import { Decoration } from "@codemirror/view";
+import { talkStatus } from "../src/editor/talk-block";
 import { setup, tick } from "./task-kit";
 
 await (async () => {
@@ -124,7 +125,7 @@ await (async () => {
   }
   // ";;;": deep. Sent only by Tab, with the note around it, more time, harder thinking, its own model if you chose one
   {
-    const { tasks, sent, editor, s, taken } = setup();
+    const { tasks, sent, editor, s } = setup();
     s.aiModelDeep = "opus";
     const doc = "# 机器学习\n\n梯度下降的更新是 $w \\leftarrow w - \\eta \\nabla L$。\n\n;;;分析梯度下降算法的收敛条件\n\n后面的笔记";
     const from = doc.indexOf(";;;"), to = from + ";;;分析梯度下降算法的收敛条件".length;
@@ -136,21 +137,23 @@ await (async () => {
     eq("deep: thinks harder, more time, its own model", [how.kind, how.effort, how.timeoutMs, how.model, how.parallel], ["deep", "high", 180000, "opus", true]);
     eq("deep: the note around it goes along, the place is marked, the request is not repeated in it", [sent[0].prompt.includes("梯度下降的更新是"), sent[0].prompt.includes("⟨HERE⟩\n\n后面的笔记"), sent[0].prompt.split("分析梯度下降算法的收敛条件").length], [true, true, 2]);
     eq("deep: the whole request with its three signs is marked", e.doc.slice(e.marks[0].from, e.marks[0].to), ";;;分析梯度下降算法的收敛条件");
-    eq("deep: at the cursor", /仔细想/.test(e.ghost?.hint ?? ""), true);
+    e.fold(); e.moveTo(e.v.state.selection.main.head);
+    eq("deep: box folded, at the request: one short line, never the old gray text", [e.ghost?.id, e.ghost?.hint, e.ghost?.insert], ["task-fold", "AI 在想 · Tab 打开", ""]);
     e.moveTo(0);
-    eq("deep: the mark counts the seconds", /^分析中 \d+s$/.test(e.decos()[0]), true);
+    eq("deep: its line counts the seconds, so there is no second mark at the line end", [/^正在想 · \d+s$/.test(talkStatus(tasks.desk.view(tasks.board.list()[0].talk))), e.decos()], [true, []]);
     sent[0].ok("**收敛条件**\n\n$$\n0 < \\eta < \\frac{2}{L}\n$$"); await tick();
     e.moveTo(e.marks[0].to);
-    eq("deep: ready", [e.ghost?.id, e.ghost?.aiKind, e.ghost?.learnAs], ["task", "deep", undefined]);
+    eq("deep: ready, folded: the line says so, nothing gray to take", [e.ghost?.id, e.ghost?.hint, e.ghost?.preview], ["task-fold", "讨论好了 · Tab 打开", undefined]);
+    eq("deep: Tab opens the box first, nothing goes in unseen", [e.tab(), e.ghost?.id, e.doc.includes(";;;")], [true, "task-box", true]);
     e.tab();
-    eq("deep: taken in place of the request, the rest of the note as it was", [e.doc.includes(";;;"), e.doc.includes("\\frac{2}{L}"), e.doc.endsWith("后面的笔记"), taken[0]?.aiKind], [false, true, true, "deep"]);
+    eq("deep: taken in place of the request, the rest of the note as it was", [e.doc.includes(";;;"), e.doc.includes("\\frac{2}{L}"), e.doc.endsWith("后面的笔记"), tasks.board.size], [false, true, true, 0]);
     // one deep at a time, a quick one still goes (three discussions: an empty line between them)
     const f = editor(";;;证明一\n\n;;;证明二\n\n;;三阶矩阵", 6);
     tasks.send(f.view, 0, "证明一", true);
     f.moveTo(14); tasks.send(f.view, 8, "证明二", true);
     f.moveTo(22); tasks.send(f.view, 16, "三阶矩阵");
     f.moveTo(0);
-    eq("deep: the second deep waits, the quick one runs", [f.decos().map(l => l.replace(/ \d+s$/, "")), sent.slice(1).map(x => x.how.kind)], [["分析中", "排队中", "生成中"], ["deep", "quick"]]);
+    eq("deep: the second deep waits, the quick one runs", [tasks.board.list().filter(t => t.mode === "deep").map(t => talkStatus(tasks.desk.view(t.talk)).replace(/ · \d+s$/, "")), f.decos(), sent.slice(1).map(x => x.how.kind)], [["正在想", "排队中"], ["生成中"], ["deep", "quick"]]);
     eq("deep: a deep request has no model of its own unless you chose one", (s.aiModelDeep = null, tasks.send(editor(";;;x y", 6).view, 0, "x y", true), sent.length), 3);
   }
   // Another note: the task goes on; when its note is opened again the request is found by its text

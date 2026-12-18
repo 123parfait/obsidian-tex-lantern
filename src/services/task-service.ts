@@ -15,36 +15,35 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { AskImage } from "../ai/provider";
 import { Suggestion, contextAt } from "../core";
-import { T } from "../i18n";
-import { aboutNote, aboutText } from "../context/identity";
+import { aboutAll, aboutFor, aboutText, bodyStart } from "../context/identity";
 import { aiOffFor } from "../context/privacy";
-import { withBlock, withEarlier } from "../context/prompts";
-import { buildChange, buildNew } from "../context/request";
+import { withAbout, withEarlier } from "../context/prompts";
+import { buildFollow, buildNew, readPartly } from "../context/request";
 import { whereOf } from "../context/where";
-import { addAnswer, addQuestion, gaveBack, step, took } from "../discuss/rounds";
+import { addAnswer, addQuestion, step } from "../discuss/rounds";
 import { Talks } from "../discuss/talks";
 import { selTarget, targetEffect } from "../editor/sel-guard";
 import type { Ghost } from "../editor/state";
 import { setEffect } from "../editor/state";
-import { anchorTalk, talkAnchors } from "../editor/talk-anchors";
-import { settleTalk } from "../editor/talk-block";
-import { TaskMark, markTask, setMarkRules, taskMarks, tookPiece } from "../editor/task-marks";
+import { anchorTalk } from "../editor/talk-anchors";
+import { foldTalk, openTalk } from "../editor/talk-ui";
+import { TaskMark, markTask, setMarkRules, taskMarks } from "../editor/task-marks";
 import { TaskBoard } from "../tasks/board";
 import { parallelFor } from "../settings/settings";
-import { Task, answerOf, limitsFor } from "../tasks/types";
+import { Task, TaskSpec, answerOf, limitsFor, settled } from "../tasks/types";
 import { changeIn, placeOf, startsRequest } from "./ask";
 import { SENDS } from "./send-line";
-import { taskGhostAt } from "./task-ghost";
+import { FollowUps, Followed } from "./task-follow";
+import { foldHint, taskGhostAt } from "./task-ghost";
 import { keptItems } from "./task-kept";
 import { TaskPlaces } from "./task-places";
 import { PictureHost, PicsChoice, PicturePlan, TaskPictures } from "./task-pictures";
 import { DeskHost, TalkDesk } from "./task-talks";
 import { RunnerHost, runTask } from "./task-runner";
+import type { Attached } from "../context/attached";
 
 /** What the tasks need from the app. */
 export interface TaskHost extends RunnerHost, PictureHost, DeskHost {
-  /** AI may be asked now: you turned it on and the mode allows it (auto = sent by itself after a pause). */
-  mayAsk(auto: boolean): boolean;
   /** The same question without saying anything when the answer is no (for the gray hints). */
   aiOn(): boolean;
   styleNote(): string;
@@ -64,29 +63,37 @@ export class TaskService {
   private fresh: PicturePlan | null = null;
   /** Pictures pasted into a discussion box, for the request being sent right now. */
   private pasted?: AskImage[];
+  /** Going on with a discussion from its box (task-follow.ts). */
+  readonly follow: FollowUps;
 
   constructor(private host: TaskHost) {
     this.places = new TaskPlaces(() => this.board, state => host.noteOf(state));
-    // A discussion still at work, or with a follow-up typed and not sent, is never let go
-    this.talks = new Talks({ busy: talk => this.board.busy(talk) || !!this.drafts.get(talk)?.trim() });
-    this.desk = new TalkDesk(() => this.board, this.talks, host);
+    // A discussion still at work, with a follow-up typed and not sent, or with an answer not looked at, is never let go
+    this.talks = new Talks({ busy: talk => this.board.busy(talk) || this.follow.holds(talk) || !!this.talks.get(talk)?.unread });
+    this.desk = new TalkDesk(() => this.board, this.talks, host, () => this.follow);
     this.pictures = new TaskPictures(host);
+    this.follow = new FollowUps({ settings: () => host.settings(), noteOf: st => host.noteOf(st), mayAsk: auto => host.mayAsk(auto), styleNote: () => host.styleNote(),
+      board: () => this.board, talks: this.talks, liveOf: talk => this.desk.liveOf(talk), views: () => this.places.views,
+      add: (spec, pics) => this.add(spec, pics), attach: (id, pics) => this.pictures.attach(id, pics), redraw: talk => this.places.redraw(talk) });
     this.board = new TaskBoard({
       limits: () => limitsFor(parallelFor(host.settings())),
       run: (t, h) => this.pictures.run(t.id, t.round, this.promptOf(t), (prompt, images) => runTask(host, t, h, prompt, images)),
       settle: (t, answer, short, more) => {
         // AI asked back: its question waits for your reply (never an answer to take)
         if (more.asked) addQuestion(t, answer); else addAnswer(t, answer, short);
-        this.talks.answered(t.talk, t.note, t.id, t.asking, answer, !!more.asked);
+        this.talks.answered(t.talk, t.note, t.id, t.asking, answer, { asked: !!more.asked, deep: t.mode === "deep", quote: t.quote });
         if (more.seen) this.talks.saw(t.talk, more.seen);
+        this.follow.answered(t);
+        // Asked in the box of an answer you took: the discussion keeps the round (said on its line until you look)
+        if (t.loose) { this.talks.unread(t.talk, true); queueMicrotask(() => this.board.remove(t.id)); }
       },
       // A task that ends without its answer going in: what it was told is not remembered
       changed: (t, removed) => {
         // A request just sent: its pictures are read from now, before it runs (the queue tells of it first)
         if (this.fresh) { this.pictures.start(t.id, t.note, this.fresh); this.fresh = null; }
         if (this.pasted) { this.pictures.attach(t.id, this.pasted); this.pasted = undefined; }
-        if (removed) { this.talks.ended(t.talk, t.id); this.pictures.forget(t.id); }
-        this.places.changed(t, removed); this.sendAhead(t, removed);
+        if (removed) { if (!(t.loose && settled(t))) this.talks.ended(t.talk, t.id); this.pictures.forget(t.id); }
+        this.places.changed(t, removed); this.follow.changed(t, removed);
       },
     });
     // A change may be typed right after the request of a task that has an answer (";;换成标幺值")
@@ -102,7 +109,9 @@ export class TaskService {
    * change is asked for on is in the prompt already, so it is not sent twice.
    */
   private promptOf(t: Task): string {
-    return withEarlier(t.prompt, this.talks.recall(t.talk, r => t.prompt.includes(`"""${r.answer}"""`)), this.talks.seenIn(t.talk));
+    // What is said about the note is chosen now, by the settings as they are when it is really sent
+    const prompt = withAbout(t.prompt, t.about ? aboutText(aboutFor(t.about, this.host.settings().aiContext)) : "");
+    return withEarlier(prompt, this.talks.recall(t.talk, r => t.prompt.includes(`"""${r.answer}"""`)), this.talks.seenIn(t.talk));
   }
 
   // ---- sending ---------------------------------------------------------------------------------------------------
@@ -125,21 +134,29 @@ export class TaskService {
     }
     request = request.trim();
     const at = sel ? sel.from : from, math = contextAt(doc, at).mode !== "none", note = host.noteOf(state);
-    if (aiOffFor(note, s.aiOffPaths)) return null; // AI is off here (settings › AI context): nothing leaves
+    if (aiOffFor(note, s.aiOffPaths) || at < bodyStart(doc)) return null; // AI is off here, or this is inside the properties: nothing leaves
     if (to <= from || (!request && (!!sel || deep || !this.goesOn(state, from, to, math))) || !host.mayAsk(auto)) return null;
     // Asked again at the same place: the older task there is replaced
     for (const m of marks) if (m.from < to && from < m.to) this.board.remove(m.id);
     const selected = sel ? doc.sliceString(sel.from, sel.to) : undefined;
-    const built = buildNew(doc, { request, deep, math, at, to, selected, where: whereOf(doc.lineAt(at).text, math), rules: s.aiRules, style: host.styleNote(),
-      about: aboutText(aboutNote(note, doc, at, s.aiContext)) });
-    const talk = sel ? undefined : this.desk.talkAbove(state, from);
+    const talk = sel ? undefined : this.desk.talkAbove(state, from), rules = s.aiRules, style = host.styleNote();
+    // A request written right below a discussion goes on with it: the same prompt as one typed in its box
+    const built = talk !== undefined && request ? { prompt: buildFollow(doc, { request, deep, math, at, to, rules, style }), partly: readPartly(doc, deep, at, to) }
+      : buildNew(doc, { request, deep, math, at, to, selected, where: whereOf(doc.lineAt(at).text, math), rules, style });
     // Pictures near a deep request go with it (not with one about selected text)
     this.fresh = deep && !sel ? this.pictures.plan(doc, from, to, pics) : null;
-    const t = this.board.add({ mode: deep ? "deep" : "quick", note, source: doc.sliceString(from, to), request, prompt: built.prompt, math, auto, selected,
+    const t = this.add({ mode: deep ? "deep" : "quick", note, source: doc.sliceString(from, to), request, prompt: built.prompt, math, auto, selected, about: aboutAll(note, doc, at),
       ...(built.partly ? { partly: true } : {}), ...(talk === undefined ? {} : { talk }) });
     this.places.placed(t.id, from);
-    view.dispatch({ effects: sel ? [markTask.of({ id: t.id, from, to, sel: sel.from }), targetEffect.of(null)] : markTask.of({ id: t.id, from, to }) });
+    // A deep request opens its discussion box as it is sent (it folds when you go on writing somewhere else)
+    view.dispatch({ effects: [markTask.of({ id: t.id, from, to, ...(sel ? { sel: sel.from } : {}) }), ...(sel ? [targetEffect.of(null)] : []), ...(deep ? [openTalk.of(t.talk)] : [])] });
     return t;
+  }
+
+  /** A new task on the board; pictures pasted for it go with its first answer. */
+  private add(spec: TaskSpec, pics?: AskImage[]): Task {
+    this.pasted = pics?.length ? pics : undefined;
+    try { return this.board.add(spec); } finally { this.pasted = undefined; }
   }
 
   /** ";;" alone goes on writing only right after text you wrote (not on an empty spot, not inside a formula). */
@@ -149,75 +166,25 @@ export class TaskService {
   }
 
   /**
-   * Tab on a change typed right after a finished answer (";;换成标幺值", ";;;为什么"): the next version is asked
-   * for. Only the version on screen goes along; the answers the task already has stay, whatever comes back.
+   * Tab on what you typed right after a finished answer (";;换成标幺值", ";;;为什么"): the next round of its
+   * discussion. The answers the task already has stay, whatever comes back.
    */
   revise(view: EditorView, id: number): boolean {
     const m = view.state.field(taskMarks, false)?.find(x => x.id === id);
     if (!m || m.base === undefined) return false;
     const c = changeIn(view.state.doc.sliceString(m.base, m.to), this.host.settings().askTrigger);
-    if (!c || !c.request || !this.changeOn(view, id, c.request, c.deep)) return false;
+    if (!c || !c.request || !this.follow.changeOn(view, id, c.request, c.deep)) return false;
     // What you typed is part of the request now
-    view.dispatch({ effects: markTask.of({ id, from: m.from, to: m.to, sel: m.sel, took: m.took }) });
+    view.dispatch({ effects: markTask.of({ id, from: m.from, to: m.to, sel: m.sel }) });
     return true;
   }
 
-  /** The next round of a task with an answer: `request` asked about the version on screen. */
-  private changeOn(view: EditorView, id: number, request: string, deep: boolean, pics?: AskImage[]): boolean {
-    const state = view.state, doc = state.doc, m = state.field(taskMarks, false)?.find(x => x.id === id), t = this.board.get(id);
-    if (!m || !t || t.state !== "ready") return false;
-    const s = this.host.settings(), note = this.host.noteOf(state);
-    if (aiOffFor(note, s.aiOffPaths) || !this.host.mayAsk(false)) return false;
-    this.pictures.attach(id, pics);
-    // AI asked you something: what you type is your reply, and the request it asked about goes again with it
-    if (t.asked) return this.board.again(id, { mode: deep ? "deep" : t.mode, source: doc.sliceString(m.from, m.to), request,
-      prompt: withBlock(t.prompt, `You asked the user before answering:\n"""${t.asked}"""\nTheir reply: ${request}\nNow answer the request with this in mind.`) });
-    const prompt = buildChange(doc, { request, deep, math: t.math, answer: answerOf(t), at: m.sel ?? m.from, to: m.to, rules: s.aiRules, style: this.host.styleNote(),
-      about: aboutText(aboutNote(note, doc, m.sel ?? m.from, s.aiContext)) });
-    return this.board.again(id, { mode: deep ? "deep" : "quick", prompt, source: doc.sliceString(m.from, m.to), request });
-  }
+  /** Enter in a discussion box: its next round (task-follow.ts). Nothing is written into the note. */
+  followUp(view: EditorView, talk: number, text: string, pics?: AskImage[], quote?: string, files?: Attached[]): Followed { return this.follow.followUp(view, talk, text, pics, quote, files); }
 
-  /** What you typed in a discussion box and did not send yet (kept when you go back to the note). */
-  readonly drafts = new Map<number, string>();
-  /** Follow-ups typed in a discussion box while its request was still at work: sent as soon as its answer is there. */
-  readonly ahead = new Map<number, { text: string; pics?: AskImage[] }>();
-
-  /**
-   * Enter in a discussion box. A request still on the board gets its next round (typed while it works: sent once
-   * its answer is back). A discussion whose answer you took goes on with a new request on the line right below that
-   * answer, the same as typing it there.
-   */
-  followUp(view: EditorView, talk: number, text: string, pics?: AskImage[]): boolean {
-    text = text.trim() || (pics?.length ? T("看看图", "Look at the picture" + (pics.length > 1 ? "s" : "")) : "");
-    if (!text) return false;
-    const live = this.desk.liveOf(talk);
-    if (live) {
-      if (live.state === "ready") return this.changeOn(view, live.id, text, live.mode === "deep", pics);
-      if (live.state === "failed") this.board.again(live.id);
-      this.ahead.set(live.id, { text, pics });
-      return true;
-    }
-    const a = view.state.field(talkAnchors, false)?.find(x => x.talk === talk);
-    if (!a) return false;
-    const line = view.state.doc.lineAt(a.to), request = this.host.settings().askTrigger + text.replace(/\s*\n\s*/g, " ");
-    view.dispatch({ changes: { from: line.to, insert: "\n" + request }, selection: { anchor: line.to + 1 + request.length }, userEvent: "input" });
-    this.pasted = pics?.length ? pics : undefined;
-    const sent = !!this.send(view, line.to + 1, text);
-    this.pasted = undefined;
-    return sent;
-  }
-
-  /** A task whose follow-up was typed ahead got its answer: the follow-up goes now (from an editor that shows it). */
-  private sendAhead(t: Task, removed: boolean) {
-    const next = this.ahead.get(t.id);
-    if (next === undefined || (!removed && t.state !== "ready")) return;
-    this.ahead.delete(t.id);
-    if (removed) return;
-    queueMicrotask(() => {
-      const view = [...this.places.views].find(v => v.state.field(taskMarks, false)?.some(m => m.id === t.id));
-      if (view) this.changeOn(view, t.id, next.text, t.mode === "deep", next.pics);
-    });
-  }
+  /** "Put into note" in a discussion, and choosing one of its rounds (task-talks.ts). */
+  put(view: EditorView, talk: number, index?: number, text?: string): boolean { return this.desk.put(view, talk, index, text); }
+  pick(talk: number, to: number | "prev" | "next"): boolean { return this.desk.pick(talk, to, t => this.places.redraw(t)); }
 
   // ---- what you do with a task -----------------------------------------------------------------------------------
 
@@ -230,25 +197,20 @@ export class TaskService {
     if (!t) return;
     this.talks.taken(t.talk, id, answerOf(t));
     this.board.remove(id);
-    if (view && from !== undefined && to !== undefined && to > from && this.talks.get(t.talk)) view.dispatch({ effects: [anchorTalk.of({ talk: t.talk, from, to }), settleTalk.of(t.talk)] });
+    if (view && from !== undefined && to !== undefined && to > from && this.talks.get(t.talk)) view.dispatch({ effects: [anchorTalk.of({ talk: t.talk, from, to }), foldTalk.of(t.talk)] });
   }
   /**
    * Esc on a task that is waiting, working or failed. A change being made to an answer only stops that change (the
    * answer it had is back); otherwise the task is gone.
    */
   cancel(id: number) { if (!this.board.back(id)) this.board.remove(id); }
-  /** Alt+[ / Alt+]: show the version before (-1) or after (+1). */
-  step(id: number, dir: number) { return this.edit(id, t => step(t, dir)); }
-  /** The first piece of the answer went into the note: what is left is the answer now. */
-  took(id: number, rest: string) { return this.edit(id, t => took(t, rest)); }
-  /** A piece taken before came out of the note again (undone): it is the start of the answer again. */
-  gaveBack(id: number, piece: string) { this.edit(id, t => gaveBack(t, piece)); }
-  /** Redo put a piece back into the note at [from, to): it counts as taken again (else it would be there twice). */
-  retook(view: EditorView, id: number, from: number, to: number) {
-    const t = this.board.get(id), text = view.state.doc.sliceString(from, to), m = view.state.field(taskMarks, false)?.find(x => x.id === id);
-    if (!t || !m || m.from !== to || t.state !== "ready" || !text || answerOf(t).length <= text.length || !answerOf(t).startsWith(text)) return;
-    this.took(id, answerOf(t).slice(text.length));
-    view.dispatch({ effects: tookPiece.of({ id, from, to, text }) });
+  /** Alt+[ / Alt+] on the answer at a request: the round before (-1) or after (+1) is the chosen one. */
+  step(id: number, dir: number) {
+    const t = this.board.get(id);
+    if (!t || !this.edit(id, x => step(x, dir))) return false;
+    const rounds = this.talks.get(t.talk)?.rounds ?? [];
+    for (let i = rounds.length - 1; i >= 0; i--) if (rounds[i].task === id && !rounds[i].asked && rounds[i].answer === answerOf(t)) { this.talks.pick(t.talk, i); break; }
+    return true;
   }
   /** A change to a task's answers (the discussion layer), then the editors that show it are told. */
   private edit(id: number, change: (t: Task) => boolean): boolean {
@@ -263,14 +225,13 @@ export class TaskService {
   renamed(from: string, to: string) { this.board.moved(from, to); this.talks.moved(from, to); }
   deleted(note: string) { for (const t of this.board.inNote(note)) this.board.remove(t.id); this.talks.deleted(note); }
   /** Plugin off: every request is stopped, every task and discussion forgotten. */
-  stop() { this.board.stop(); this.places.clear(); this.talks.clear(); this.pictures.clear(); }
+  stop() { this.board.stop(); this.places.clear(); this.talks.clear(); this.pictures.clear(); this.follow.clear(); }
   /** The command "Bring back the latest AI answer": the kept answers at the cursor, Tab puts one in. */
   bringBack(view: EditorView) {
     const items = keptItems(this.kept.all(), view.state.selection.main.head);
     this.host.preview?.(view.state, items);
     view.dispatch({ effects: setEffect.of({ items, index: 0 }) });
   }
-
   // ---- editors (task-places.ts) ----------------------------------------------------------------------------------
 
   attach(view: EditorView) { this.places.attach(view); }
@@ -287,6 +248,10 @@ export class TaskService {
   /** The gray text for the task whose request the cursor is on, or for a request about selected text; else null. */
   ghost(state: EditorState): Ghost | null {
     const g = this.taskGhost(state);
+    // It has a discussion: never the old gray answer there. Open: the box says it all (Tab and Esc act on the box,
+    // editor/task-keys.ts). Folded: one short line, and Tab opens the box first, so nothing goes in unseen
+    const box = g ? this.desk.boxOf(state, g.items[g.index]) : undefined;
+    if (g && box) return { ...g, items: g.items.map(x => ({ ...x, id: box === "open" ? "task-box" : "task-fold", insert: "", hint: box === "open" ? "" : foldHint(x.id, x.task !== undefined && !!this.board.get(x.task)?.partly), preview: undefined, learnAs: undefined, taskUi: undefined })) };
     if (!g || !SENDS.includes(g.items[g.index]?.id ?? "")) return g;
     return { ...g, items: this.desk.sendLine(state, g.items) };
   }

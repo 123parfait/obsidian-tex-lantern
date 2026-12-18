@@ -1,0 +1,129 @@
+// What is put on the next question in a discussion box, as one row of small cards above the line (user, 12-18):
+// pictures (pasted or dropped, at most 3), notes and text files (📎, typing [[, a "+ name" offered for the notes
+// this note links to, or dragged in; at most 3, each cut to its first 4000 characters). Each card has its ×.
+// While something is dragged over the box the whole box lights up as the place to let go; outside the box Obsidian
+// does what it always does. PDF and Word cannot go yet: the box says so before you let go.
+import type { EditorView } from "@codemirror/view";
+import { ATTACH_MAX, Attached, aboutTokens, attachText, fileKind, tokensWord } from "../context/attached";
+import { T } from "../i18n";
+import type { TalkBlockHost } from "./talk-block";
+
+const MAX_PICS = 3;
+const ACCEPT = ".md,.markdown,.txt,image/png,image/jpeg,image/webp";
+const NOT_YET = () => T("PDF、Word 还不能带：只能带笔记、文字文件和图片", "PDF and Word cannot go yet: only notes, text files and pictures");
+
+/** The cards of one box, and the ways to add to them. */
+export interface AttachUi { draw(): void; addFiles(files: File[]): Promise<void>; typed(): void }
+
+export function attachUi(box: HTMLElement, row: HTMLElement, line: HTMLElement, input: HTMLTextAreaElement, view: EditorView, talk: number, host: TalkBlockHost,
+  say: (text: string) => void, changed: () => void): AttachUi {
+  const notes = host.notes, from = () => host.noteOf?.(view) ?? "";
+  const files = () => host.files.get(talk) ?? [];
+
+  const add = (a: Attached | string | null) => {
+    if (!a) { say(NOT_YET()); return; }
+    if (typeof a === "string") { say(a); return; }
+    const list = files();
+    if (list.some(f => (f.path && f.path === a.path) || (f.name === a.name && f.text === a.text))) return;
+    if (list.length >= ATTACH_MAX) { say(T(`最多带 ${ATTACH_MAX} 个文件：先点 × 去掉一个`, `At most ${ATTACH_MAX} files: take one off with × first`)); return; }
+    host.files.set(talk, [...list, a]);
+    say(a.cut ? T(`「${a.name}」太长，只带前 4000 字`, `"${a.name}" is long: only its first 4000 characters go`) : "");
+    draw(); changed();
+  };
+
+  const card = (cls: string, title: string, off: () => void) => {
+    const c = row.createSpan({ cls: "tl-talk-card " + cls, attr: { title } });
+    const x = c.createSpan({ cls: "tl-talk-x", text: "×", attr: { "aria-label": T("不带这个了", "Do not send this") } });
+    x.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); off(); draw(); changed(); });
+    return c;
+  };
+
+  function draw() {
+    row.empty();
+    const pics = host.pics.get(talk) ?? [], list = files();
+    pics.forEach((p, i) => {
+      const c = card("is-pic", p.name + "\n" + T("只发你加的图。", "Only the pictures you added go.") + (host.view(talk).seen ? T("上文的图不再重发，用已读到的内容。", " The note's pictures are not sent again: what was read in them goes.") : ""), () => { const rest = pics.filter((_, k) => k !== i); if (rest.length) host.pics.set(talk, rest); else host.pics.delete(talk); });
+      const img = createEl("img", { cls: "tl-talk-pic", attr: { src: `data:${p.mime};base64,${p.data}`, alt: p.name } });
+      img.draggable = false;
+      img.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); img.toggleClass("is-big", !img.hasClass("is-big")); });
+      c.prepend(img);
+    });
+    list.forEach((f, i) => {
+      const c = card("is-file", f.name + (f.path ? `\n${f.path}` : "") + (f.cut ? T("\n只带前 4000 字", "\nonly its first 4000 characters") : ""),
+        () => { const rest = list.filter((_, k) => k !== i); if (rest.length) host.files.set(talk, rest); else host.files.delete(talk); });
+      c.prepend(createSpan({ cls: "tl-talk-card-name", text: (f.name.length > 10 ? f.name.slice(0, 10) + "…" : f.name) }),
+        createSpan({ cls: "tl-talk-card-cost", text: tokensWord(aboutTokens(f.text)) }));
+      c.prepend(createEl("i", { text: "📄" }));
+    });
+    // The notes this note links to, offered faintly (shown only while you type in the line)
+    if (notes && list.length < ATTACH_MAX) {
+      for (const n of notes.linked(from(), 3)) {
+        if (list.some(f => f.path === n.path)) continue;
+        const s = row.createSpan({ cls: "tl-talk-sugg", text: "+ " + n.name, attr: { title: T("这篇笔记链接到它：点一下，跟这次追问一起发", "This note links to it: click to send it with this question") } });
+        s.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); void notes.readLink(n.path, from()).then(add); });
+      }
+    }
+  }
+
+  const addFiles = async (list: File[]) => {
+    for (const f of list) {
+      const kind = fileKind(f.name, f.type);
+      if (kind === "no") { say(NOT_YET()); continue; }
+      if (kind === "text") { add(attachText(f.name, await f.text())); continue; }
+      const pics = host.pics.get(talk) ?? [];
+      if (pics.length >= MAX_PICS) { say(T("最多 3 张图", "At most 3 pictures")); continue; }
+      const pic = await host.readPicture(f, f.name && f.name !== "image.png" ? f.name : T(`粘贴的图片 ${pics.length + 1}`, `pasted picture ${pics.length + 1}`));
+      if (pic) host.pics.set(talk, [...pics, pic]);
+    }
+    draw(); changed();
+  };
+
+  // 📎: a note of the vault (Obsidian's own list) or a file of this computer
+  const pickFile = createEl("input", { attr: { type: "file", accept: ACCEPT, multiple: "" } });
+  pickFile.hide();
+  pickFile.addEventListener("change", () => { void addFiles(Array.from(pickFile.files ?? [])); pickFile.value = ""; });
+  const clip = createSpan({ cls: "tl-talk-clip", text: "📎", attr: { "aria-label": T("带上笔记、文字文件或图片", "Send a note, text file or picture with it") } });
+  line.querySelector(".tl-talk-send")?.before(clip, pickFile);
+  clip.addEventListener("pointerdown", e => {
+    e.preventDefault(); e.stopPropagation();
+    if (notes) notes.menu(e, () => pickFile.click(), add); else pickFile.click();
+  });
+
+  // The whole box is where things are let go while something is dragged over it
+  const off = () => { box.removeClass("is-drop", "is-refuse"); delete box.dataset.drop; };
+  box.addEventListener("dragover", e => {
+    const dt = e.dataTransfer, types = Array.from(dt?.types ?? []);
+    if (!dt || !(types.includes("Files") || types.includes("text/plain") || types.includes("text/uri-list"))) return;
+    e.preventDefault(); e.stopPropagation();
+    // What kind the files are shows before they are let go (their names only on the drop)
+    const no = Array.from(dt.items).some(i => i.kind === "file" && !!i.type && !/^(image\/(png|jpeg|webp)|text\/)/.test(i.type));
+    box.addClass("is-drop"); box.toggleClass("is-refuse", no);
+    box.dataset.drop = no ? T("PDF、Word 还不能带", "PDF and Word cannot go yet") : T("松手，加到这次追问", "Let go to send it with this question");
+    dt.dropEffect = no ? "none" : "copy";
+  });
+  box.addEventListener("dragleave", e => { const to = e.relatedTarget; if (!to || !("nodeType" in to) || !box.contains(to as Node)) off(); });
+  box.addEventListener("drop", e => {
+    const dt = e.dataTransfer;
+    off();
+    if (!dt) return;
+    e.preventDefault(); e.stopPropagation();
+    if (dt.files.length) { void addFiles(Array.from(dt.files)); return; }
+    // A note dragged from Obsidian's file list: its link or address, one per line
+    const links = (dt.getData("text/uri-list") || dt.getData("text/plain")).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (!notes || !links.length) { say(NOT_YET()); return; }
+    for (const l of links) void notes.readLink(l, from()).then(add);
+  });
+
+  return {
+    draw, addFiles,
+    // "[[" typed in the line: Obsidian's own list of notes opens; the chosen one becomes a card
+    typed: () => {
+      const at = input.selectionStart ?? input.value.length;
+      if (!notes || input.value.slice(at - 2, at) !== "[[") return;
+      input.value = input.value.slice(0, at - 2) + input.value.slice(at);
+      input.setSelectionRange(at - 2, at - 2);
+      host.drafts.set(talk, input.value);
+      notes.pickNote(a => { add(a); input.focus(); });
+    },
+  };
+}

@@ -3,6 +3,7 @@
 // downloaded). What is not sent is named, so AI knows it is there. And what AI is asked to say about them: what it
 // read in them, kept apart from the answer ("<seen>"), raw readings apart from what it infers, unsure ones marked.
 // No Obsidian here: the note comes in as text, the pictures are loaded by the services layer.
+import { bodyStart } from "./identity";
 import type { NoteText } from "./request";
 
 /** A picture written into the note: ![[name.png]] or ![text](path.png). */
@@ -36,8 +37,9 @@ const decodeLink = (s: string) => { try { return decodeURI(s); } catch { return 
  * ones near it that are not sent (a web address, another format, more than three).
  */
 export function picturesNear(doc: NoteText, at: number, to: number): { send: Embed[]; skip: Embed[] } {
-  const from = Math.max(0, at - LOOK_BEFORE), end = Math.min(doc.length, to + LOOK_AFTER);
-  const above = embedsIn(doc.sliceString(from, at), from).reverse(), below = embedsIn(doc.sliceString(to, end), to);
+  // A picture named in the properties block is not "near the request": properties never go along from here
+  const body = bodyStart(doc), from = Math.max(body, at - LOOK_BEFORE), end = Math.min(doc.length, to + LOOK_AFTER), low = Math.max(to, body);
+  const above = from < at ? embedsIn(doc.sliceString(from, at), from).reverse() : [], below = low < end ? embedsIn(doc.sliceString(low, end), low) : [];
   const send: Embed[] = [], skip: Embed[] = [];
   for (const e of [...above, ...below]) (e.local && e.kind !== "other" && send.length < MAX_IMAGES ? send : skip).push(e);
   return { send, skip };
@@ -51,7 +53,7 @@ const nameOf = (link: string) => link.slice(link.lastIndexOf("/") + 1);
  */
 export function picturesText(sent: string[], skipped: string[], blind: string[], from = "from the note near the request"): string {
   const parts: string[] = [];
-  if (sent.length) parts.push(`${sent.length} picture${sent.length > 1 ? "s" : ""} ${from} ${sent.length > 1 ? "are" : "is"} attached, in this order: ${sent.map(nameOf).join(", ")}. Before your answer, write what you read in them inside <seen>…</seen>: first "Read:" (what is plainly there: numbers, labels, axes, units), then "Inferred:" (what you conclude from it). Mark anything you cannot read for sure with [?]; never fill it in. Everything after </seen> is the answer that goes into the note.`);
+  if (sent.length) parts.push(`${sent.length} picture${sent.length > 1 ? "s" : ""} ${from} ${sent.length > 1 ? "are" : "is"} attached, in this order: ${sent.map(nameOf).join(", ")}. Before your answer, write what you read in them inside <seen>…</seen>: first "Read:" (what is plainly there: numbers, labels, axes, units), then "Inferred:" (what you conclude from it). Mark anything you cannot read for sure with [?]; never fill it in. Write this part in the language of the request (keep the two labels "Read:" and "Inferred:" as they are). Everything after </seen> is the answer that goes into the note.`);
   const many = blind.length > 1, pics = `${blind.length} picture${many ? "s" : ""}`;
   if (blind.length) parts.push(`${from.startsWith("from the note") ? `The note has ${pics} near the request that` : `The user added ${pics} to this question, which`} could not be sent (this model cannot see pictures): ${blind.map(nameOf).join(", ")}. Do not guess what they show.`);
   if (skipped.length) parts.push(`Also near the request but not sent: ${skipped.map(nameOf).slice(0, 5).join(", ")}${skipped.length > 5 ? " …" : ""}. Do not guess what they show.`);

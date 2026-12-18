@@ -99,7 +99,10 @@ function budgetRows(tab: RowsHost): Row[] {
   if (b.cap) rows.push({ name: T("每天自己发的请求不设上限", "No daily cap on requests sent by itself"),
     desc: T(`默认每天最多 ${b.cap} 次，到了就只用本地补全。打开后不限次数，额度用得更快。你自己按 Tab 发的请求本来就不计数。`, `By default at most ${b.cap} a day, then only local suggestions. Turned on, there is no limit and quota goes faster. Requests you send with Tab never counted.`),
     build: st => void st.addToggle(x => x.setValue(s.aiNoCap).onChange(v => { s.aiNoCap = v; save(); tab.refresh(); })) });
-  if (s.aiBackend !== "off" && s.aiBudget !== "local") rows.push(parallelRow(tab));
+  if (s.aiBackend !== "off" && s.aiBudget !== "local") rows.push(parallelRow(tab), { name: T("提灯小兔", "Lantern bunny"),
+    desc: T("讨论框里提着灯的小兔：你用按键挑句子时它跟着亮着的那一句，AI 在写时它在角落踏步。关掉后只是不显示它，挑句子的按键和高亮完全一样。系统设了「减少动态效果」时它也不出现。",
+      "The bunny with the lantern in the discussion boxes: it follows the lit sentence while you pick with the keys, and steps in its corner while AI writes. Switched off, it is just not shown: the picking keys and the highlight stay exactly the same. It also stays away when your system is set to reduce motion."),
+    build: st => void st.addToggle(x => x.setValue(s.aiPet).onChange(v => { s.aiPet = v; save(); })) });
   if (b.prose) rows.push({ name: T("停顿多久再问（毫秒）", "Pause before asking (ms)"), build: st => void st.addText(t => t.setValue(String(s.aiDelay))
     .onChange(v => { const n = parseInt(v); if (n >= 500) { s.aiDelay = n; save(); } })) });
   // Today's numbers

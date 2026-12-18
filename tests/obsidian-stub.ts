@@ -56,3 +56,11 @@ export class MarkdownView {}
 export const editorLivePreviewField = StateField.define<boolean>({ create: () => true, update: v => v });
 /** Web requests: tests replace the provider's transport (setPost in ai/providers/openai.ts); a real request is an error. */
 export const requestUrl = () => { throw new Error("no network in tests"); };
+export class TFile { path = ""; name = ""; basename = ""; }
+export class FuzzySuggestModal<T> extends Modal {
+  constructor(public app: unknown) { super(app); }
+  setPlaceholder(_p: string) {}
+  open() {}
+  /** Only so that the type parameter is used. */
+  chosen?: T;
+}

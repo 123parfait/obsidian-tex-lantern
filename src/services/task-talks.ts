@@ -1,7 +1,8 @@
 // Discussions in the editors: which discussion a request goes on with (the line right above it), the answers you took
 // found again in a reopened note, the line said before a request is sent, and what a discussion box shows.
 // The editors and the discussion memory only: nothing is sent from here.
-import type { EditorState } from "@codemirror/state";
+import { EditorState, Transaction } from "@codemirror/state";
+import { isolateHistory } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import type { Suggestion } from "../core";
 import { aboutNote } from "../context/identity";
@@ -9,23 +10,43 @@ import { Embed, picturesNear } from "../context/images";
 import { aiOffFor } from "../context/privacy";
 import type { Talks } from "../discuss/talks";
 import { selTarget } from "../editor/sel-guard";
+import { clearEffect } from "../editor/state";
 import { anchorTalk, talkAnchors } from "../editor/talk-anchors";
+import { foldTalk, talkBlocks } from "../editor/talk-ui";
 import { taskMarks } from "../editor/task-marks";
 import type { TaskBoard } from "../tasks/board";
-import { Task, answerOf } from "../tasks/types";
+import type { Task } from "../tasks/types";
 import type { CoachSettings } from "../settings/settings";
+import { changeIn } from "./ask";
 import { PicsLine, SENDS, offHere, picturesLine, sendsLine } from "./send-line";
 
-/** What a discussion box shows (editor/talk-block.ts). */
+/**
+ * Everything a discussion box is drawn from: the one state of a discussion. Its parts do not depend on each other:
+ * the rounds (history), the request at work (task), what waits or was not sent (input; the line being typed is in
+ * task-follow.ts), and whether it is open is the editor's (editor/talk-ui.ts).
+ */
 export interface TalkView {
   talk: number;
-  /** Its rounds so far, oldest first; `shown` marks the one its live request shows now. */
-  rounds: { request: string; answer: string; taken: boolean; shown: boolean; asked: boolean }[];
+  /** Its rounds so far, oldest first; `shown` marks the chosen one (the one "put into note" takes); `own` = asked by the request that still stands in the note. */
+  rounds: { request: string; answer: string; taken: boolean; shown: boolean; asked: boolean; quote: string; own: boolean }[];
   /** What AI read in the pictures of this discussion ("" = none): shown folded, never put into the note. */
   seen: string;
   /** The request of it still at work or waiting to be taken (none once its answer went in). */
-  live?: Pick<Task, "id" | "state" | "mode" | "partial" | "error" | "startedAt" | "asked">;
+  live?: Pick<Task, "id" | "state" | "mode" | "partial" | "error" | "startedAt" | "asked" | "partly" | "asking" | "round" | "loose" | "quote">;
+  /** An answer came back in its box and the box was not opened since. */
+  unread: boolean;
+  /** AI asked you something and waits for your reply. */
+  asks: boolean;
+  /** The follow-up that waits for the round at work. */
+  queued?: string;
+  /** Follow-ups that were not sent or got no answer. */
+  held: readonly { id: number; text: string; why: string; quote?: string }[];
+  /** Something is typed in its line and not sent. */
+  draft: boolean;
 }
+
+/** The input side of the discussions (task-follow.ts). */
+export interface TalkInput { queued(talk: number): string | undefined; heldIn(talk: number): TalkView["held"]; drafts: Map<number, string> }
 
 /** What the discussions need from the app. */
 export interface DeskHost {
@@ -35,10 +56,12 @@ export interface DeskHost {
   seesPictures?(): boolean | undefined;
   /** About how many tokens these pictures cost with the AI in use (null = it does not say, or not known yet). */
   pictureTokens?(note: string, embeds: readonly Embed[]): number | null;
+  /** An answer was put into the note from a discussion box (counted like Tab on a gray answer). */
+  took?(kind: "quick" | "deep"): void;
 }
 
 export class TalkDesk {
-  constructor(private board: () => TaskBoard, private talks: Talks, private host: DeskHost) {}
+  constructor(private board: () => TaskBoard, private talks: Talks, private host: DeskHost, private input?: () => TalkInput) {}
 
   /**
    * The discussion a request at `at` goes on with: the line right above it (no empty line between) holds a request
@@ -105,15 +128,81 @@ export class TalkDesk {
     return live;
   }
 
-  /** What the box of a discussion shows. */
+  /**
+   * This request has a discussion drawn at it, open or folded: then the discussion says how it is going and shows its
+   * answers, and the old gray answer is never drawn there. What you are typing after an answer keeps its own hint.
+   */
+  boxOf(state: EditorState, s?: Suggestion): "open" | "folded" | undefined {
+    const t = s?.task === undefined || !["task", "task-run", "task-queue", "task-ask", "task-error"].includes(s.id) ? undefined : this.board().get(s.task);
+    const b = t === undefined ? undefined : talkBlocks(state, { talkOf: id => this.board().get(id)?.talk, view: x => this.view(x) }).find(x => x.talk === t.talk);
+    if (!b || !t) return undefined;
+    if (b.open) return "open";
+    // Folded: a discussion written as a deep ";;;" request never falls back to the old gray answer (user, 12-18).
+    // A quick ";;" keeps its compact gray text and version keys, as before
+    const m = state.field(taskMarks, false)?.find(x => x.id === t.id);
+    return m && changeIn(state.doc.sliceString(m.from, m.to), this.host.settings().askTrigger)?.deep ? "folded" : undefined;
+  }
+
+  /**
+   * "Put into note": a round (the chosen one when none is named), or only `text` out of it. While its request still
+   * stands in the note, the answer takes the place of that request, as with Tab on it. Once an answer of the
+   * discussion is in the note, more goes in below that answer, as its own paragraph: nothing you wrote is ever
+   * replaced. Either way it is one step to undo, and the box folds.
+   */
+  put(view: EditorView, talk: number, index?: number, text?: string): boolean {
+    const tk = this.talks.get(talk), i = index ?? this.talks.picked(talk), r = tk?.rounds[i], insert = (text ?? r?.answer ?? "").trim();
+    if (!tk || !r || r.asked || !insert) return false;
+    // AI asked you something and no round was chosen: there is no answer to take yet
+    if (index === undefined && tk.pick === undefined && tk.rounds[tk.rounds.length - 1]?.asked) return false;
+    // The request this round answered: while it still stands in the note with its answer ready, the answer takes its place
+    const live = this.board().get(r.task), m = live && view.state.field(taskMarks, false)?.find(x => x.id === live.id);
+    if (!live || !m || live.loose || live.state !== "ready") return this.putBelow(view, talk, r, insert);
+    const from = m.sel ?? m.from;
+    // Selected text: the request typed after it goes first, outside undo (one undo then gives back the text alone)
+    if (m.sel !== undefined) view.dispatch({ changes: { from: m.from, to: m.to }, annotations: Transaction.addToHistory.of(false) });
+    view.dispatch({ changes: { from, to: m.sel !== undefined ? m.from : m.to, insert }, selection: { anchor: from + insert.length }, effects: clearEffect.of(null),
+      userEvent: "input.complete", annotations: isolateHistory.of("full"), scrollIntoView: true });
+    r.taken = true;
+    this.host.took?.(live.mode);
+    this.board().remove(live.id);
+    view.dispatch({ effects: [anchorTalk.of({ talk, from, to: from + insert.length }), foldTalk.of(talk)] });
+    view.focus();
+    return true;
+  }
+
+  private putBelow(view: EditorView, talk: number, r: { taken: boolean; task: number }, insert: string): boolean {
+    const doc = view.state.doc, a = view.state.field(talkAnchors, false)?.find(x => x.talk === talk);
+    if (!a) return false;
+    const line = doc.lineAt(a.to), next = line.number < doc.lines ? doc.line(line.number + 1).text.trim() : "";
+    const from = line.to + 2, to = from + insert.length;
+    view.dispatch({ changes: { from: line.to, insert: "\n\n" + insert + (next ? "\n" : "") }, selection: { anchor: to }, scrollIntoView: true, userEvent: "input.complete",
+      annotations: isolateHistory.of("full"), effects: [anchorTalk.of({ talk, from: a.from, to }), foldTalk.of(talk)] });
+    r.taken = true;
+    this.host.took?.("deep");
+    view.focus();
+    return true;
+  }
+
+  /** Another round is the chosen one (to = its place, or one step: the answer before or after). */
+  pick(talk: number, to: number | "prev" | "next", redraw: (talk: number) => void): boolean {
+    const tk = this.talks.get(talk);
+    if (!tk) return false;
+    let i = typeof to === "number" ? to : this.talks.picked(talk);
+    if (typeof to !== "number") do { i += to === "prev" ? -1 : 1; } while (tk.rounds[i]?.asked);
+    if (!this.talks.pick(talk, i)) return false;
+    // A round of the request still in the note: that is the answer Tab takes there
+    const live = this.liveOf(talk), r = tk.rounds[i], v = live && r.task === live.id ? live.versions.lastIndexOf(r.answer) : -1;
+    if (live && v >= 0) live.shown = v;
+    if (live) this.board().touch(live.id); else redraw(talk);
+    return true;
+  }
+
   view(talk: number): TalkView {
-    const live = this.liveOf(talk), shown = live ? answerOf(live) : "";
-    const rounds = (this.talks.get(talk)?.rounds ?? []).map(r => ({ request: r.request, answer: r.answer, taken: r.taken, asked: !!r.asked,
-      shown: !!live && r.task === live.id && !r.asked && r.answer === shown }));
-    // Several rounds with the same answer: only the newest is the one shown
-    let seen = false;
-    for (let i = rounds.length - 1; i >= 0; i--) { if (rounds[i].shown) { if (seen) rounds[i].shown = false; seen = true; } }
-    return { talk, rounds, seen: this.talks.seenIn(talk),
-      ...(live ? { live: { id: live.id, state: live.state, mode: live.mode, partial: live.partial, error: live.error, startedAt: live.startedAt, asked: live.asked } } : {}) };
+    const live = this.liveOf(talk), at = this.talks.picked(talk), input = this.input?.();
+    const rounds = (this.talks.get(talk)?.rounds ?? []).map((r, i) => ({ request: r.request, answer: r.answer, taken: r.taken, asked: !!r.asked, quote: r.quote ?? "", shown: i === at, own: !!live && !live.loose && r.task === live.id }));
+    return { talk, rounds, seen: this.talks.seenIn(talk), unread: !!this.talks.get(talk)?.unread, asks: live ? !!live.asked : !!rounds[rounds.length - 1]?.asked,
+      queued: input?.queued(talk), held: [...(input?.heldIn(talk) ?? [])], draft: !!input?.drafts.get(talk)?.trim(),
+      ...(live ? { live: { id: live.id, state: live.state, mode: live.mode, partial: live.partial, error: live.error, startedAt: live.startedAt, asked: live.asked, partly: live.partly,
+        asking: live.asking, round: live.round, loose: live.loose, quote: live.quote } } : {}) };
   }
 }

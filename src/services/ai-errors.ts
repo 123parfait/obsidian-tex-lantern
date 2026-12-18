@@ -20,8 +20,29 @@ export function aiErrorText(code: string): string {
     case "TOO_LONG": return T("TeX Lantern：回答太长，没写完。把要求写小一点，或分几次要", "TeX Lantern: the answer got too long to finish — ask for less, or in parts");
     case "EMPTY": return T("TeX Lantern：AI 这次什么都没写出来，再试一次", "TeX Lantern: AI wrote nothing this time — try again");
     case "MODEL_UNAVAILABLE": return T("TeX Lantern：AI 程序说你的账号用不了它的模型，多半是程序太旧了。点右下角的 ⚠ AI 更新它，或在设置 → AI 补全里换一个模型", "TeX Lantern: the AI program says your account cannot use its model — it is most likely out of date. Click ⚠ AI at the bottom right to update it, or pick another model under Settings → AI completion");
+    case "AI_OFF": return T("TeX Lantern：这里已经关了 AI，这条没有发出去（设置 → AI 上下文）", "TeX Lantern: AI is off here, so this was not sent (Settings → AI context)");
+    case "NO_NOTE": return T("TeX Lantern：没发出去，找不到它属于哪篇笔记", "TeX Lantern: not sent, it is not clear which note it belongs to");
     case "timeout": return T("TeX Lantern：AI 40 秒都没写完，先停下了。可以在设置 → AI 补全里点「检测」看它回答一句要多久", "TeX Lantern: AI did not finish within 40 seconds, so it was stopped. Click Check under Settings → AI completion to see how long one answer takes");
     default: return T("TeX Lantern AI 出错：", "TeX Lantern AI error: ") + code.slice(0, 150);
+  }
+}
+
+/** Why it was not asked, in a word or two (said muted in a discussion box; the whole reason is aiHintText). */
+export function aiShortText(code: string): string {
+  switch (code) {
+    case "timeout": return T("超时", "timed out");
+    case "NO_NETWORK": case "BAD_ADDRESS": case "SERVER_BUSY": case "NOT_FOUND": case "NO_ADDRESS": return T("连接失败", "connection failed");
+    case "AI_OFF": return T("这里已关闭 AI", "AI is off here");
+    case "NO_NOTE": return T("不知道属于哪篇笔记", "note not known");
+    case "NOT_SIGNED_IN": return T("AI 未登录", "AI not signed in");
+    case "BAD_KEY": return T("密钥没通过", "key not accepted");
+    case "NO_CREDIT": return T("余额不足", "no credit left");
+    case "TOO_FAST": return T("问得太频繁", "too many requests");
+    case "FILTERED": return T("被 AI 拦下了", "refused by AI");
+    case "empty": case "EMPTY": return T("没有回答", "no answer");
+    case "TOO_LONG": return T("内容太长", "too long");
+    case "busy": return T("AI 正忙", "AI is busy");
+    default: return T("没问成", "failed");
   }
 }
 
@@ -31,6 +52,8 @@ export function aiHintText(code: string): string {
     case "timeout": return T("⚠ AI 40 秒没写完，先停了（设置 → AI 补全 → 检测，看看它多慢）", "⚠ AI did not finish in 40 s (Settings → AI completion → Check shows how slow it is)");
     case "MODEL_UNAVAILABLE": return T("⚠ AI 程序太旧，用不了它的模型：点右下角 ⚠ AI 更新", "⚠ The AI program is out of date and cannot use its model: click ⚠ AI at the bottom right to update");
     case "NOT_SIGNED_IN": return T("⚠ AI 还没登录：点右下角 ⚠ AI 登录", "⚠ AI is not signed in: click ⚠ AI at the bottom right");
+    case "AI_OFF": return T("⚠ 这里已经关了 AI，没有发出去", "⚠ AI is off here: not sent");
+    case "NO_NOTE": return T("⚠ 没发出去：找不到它属于哪篇笔记", "⚠ Not sent: it is not clear which note it belongs to");
     case "busy": return T("⚠ AI 还在回答上一个", "⚠ AI is still answering the last one");
     case "BAD_KEY": case "NO_ADDRESS": case "NO_CREDIT": case "TOO_FAST": case "NOT_FOUND":
     case "NO_MODEL": case "BAD_ADDRESS": case "NO_NETWORK": case "SERVER_BUSY": case "FILTERED": case "EMPTY": case "TOO_LONG":

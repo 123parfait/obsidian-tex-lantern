@@ -205,7 +205,7 @@ await (async () => {
     sent[0].ok("<seen>\nRead: 图一纵轴 0–100\nInferred: 两组差别不大[?]\n</seen>\n两张图说明两组结果接近。"); await tick();
     const t = tasks.board.list()[0];
     eq("answer: what was read is kept apart, the answer is only the answer", [t.versions, tasks.talks.seenIn(t.talk), tasks.desk.view(t.talk).seen.startsWith("Read: 图一")], [["两张图说明两组结果接近。"], "Read: 图一纵轴 0–100\nInferred: 两组差别不大[?]", true]);
-    eq("answer: Tab would put in only the answer", e.ghost?.insert, "两张图说明两组结果接近。");
+    eq("answer: Tab would put in only the answer", e.answer, "两张图说明两组结果接近。");
     e.type(";;再短一点"); e.tab(); await tick(); await tick();
     eq("next round: pictures are not sent again; what was read in them goes along", [sent.length, sent[1]?.how.images, sent[1]?.prompt.includes("Read: 图一纵轴 0–100"), sent[1]?.prompt.includes("not sent again"), pic.loads.length], [2, undefined, true, true, 1]);
     sent[1].ok("两组接近。"); await tick();
@@ -273,20 +273,21 @@ await (async () => {
     const { tasks, sent, editor } = setup();
     const e = editor("# 周报\n\n;;;帮我写给负责人的说明");
     tasks.send(e.view, e.doc.indexOf(";;;"), "帮我写给负责人的说明", true);
+    e.fold();
     sent[0].ok("<ask>是要说明进度，还是要申请延期？</ask>"); await tick();
     const t = tasks.board.list()[0];
     eq("ask back: the question waits, it is no answer", [t.state, t.asked, t.versions], ["ready", "是要说明进度，还是要申请延期？", []]);
-    eq("ask back: shown at the request, with nothing to take", [e.ghost?.id, e.ghost?.insert, e.ghost?.hint.includes("AI 想先问你：是要说明进度")], ["task-ask", "", true]);
+    eq("ask back: a folded ;;; says so in one line at the request, with nothing to take", [e.ghost?.id, e.ghost?.insert, e.ghost?.hint], ["task-fold", "", "AI 想先问你 · Tab 打开"]);
     const before = e.doc;
     e.tab();
-    eq("ask back: Tab puts nothing into the note and the task stays", [e.doc === before, tasks.board.size], [true, 1]);
+    eq("ask back: Tab opens the box (the question is read there), puts nothing into the note, the task stays", [e.doc === before, tasks.board.size, e.ghost?.id], [true, 1, "task-box"]);
     const v = tasks.desk.view(t.talk);
-    eq("ask back: the box and the bubble say AI is asking", [talkStatus(v), v.rounds.map(r => [r.asked, r.shown]), bubbleText([{ request: "帮我写给负责人的说明", side: "up", asks: true }])], ["💬 AI 在问你", [[true, false]], "↑ 💬 帮我写给负责人的说明 AI 在问你"]);
+    eq("ask back: the box and the bubble say AI is asking", [talkStatus(v), v.rounds.map(r => [r.asked, r.shown]), bubbleText([{ request: "帮我写给负责人的说明", side: "up", asks: true }])], ["AI 在问你", [[true, false]], "↑ 💬 帮我写给负责人的说明 AI 在问你"]);
     e.type(";;申请延期一周"); e.tab(); await tick(); await tick();
     eq("reply: the request goes again with the question and your reply", [sent.length, sent[1]?.prompt.includes("帮我写给负责人的说明"), sent[1]?.prompt.includes('"""是要说明进度，还是要申请延期？"""'), sent[1]?.prompt.includes("Their reply: 申请延期一周"), sent[1]?.how.kind], [2, true, true, true, "deep"]);
     eq("reply: the question is not sent twice", sent[1].prompt.split("是要说明进度，还是要申请延期？").length - 1, 1);
     sent[1].ok("负责人您好：因数据复核，申请延期一周。"); await tick();
-    eq("reply: now the answer is there to take", [t.asked, t.versions, e.ghost?.id], ["", ["负责人您好：因数据复核，申请延期一周。"], "task"]);
+    eq("reply: now the answer is there to take, in the box", [t.asked, t.versions, e.ghost?.id], ["", ["负责人您好：因数据复核，申请延期一周。"], "task-box"]);
     eq("reply: the discussion remembers both rounds", tasks.talks.get(t.talk)?.rounds.map(r => [r.request, !!r.asked]), [["帮我写给负责人的说明", true], ["申请延期一周", false]]);
   }
 })();

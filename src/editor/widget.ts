@@ -100,20 +100,18 @@ export function ghostLabel(text: string, replace: boolean, hasPreview: boolean):
 
 /**
  * For the gray text of an AI task: which state it shows, and what the keys do there, as buttons on phones (Esc;
- * one piece and the piece back for an answer in pieces; the version before and after when there are several).
+ * the version before and after when there are several).
  */
 export interface TaskBox {
   dismiss: (view: EditorView) => void;
-  run?: (view: EditorView, what: "piece" | "back" | "prev" | "next") => void;
+  run?: (view: EditorView, what: "prev" | "next") => void;
   state: string;
   /** [the one shown, how many]. */
   versions?: [number, number];
-  pieces?: number;
-  took?: number;
   /** A request about to be sent has other choices (what to do with pictures nearby): a button steps through them. */
   choices?: boolean;
 }
-const boxKey = (t?: TaskBox) => (t ? `${t.state}|${t.versions?.join("/") ?? ""}|${t.pieces ?? 1}|${t.took ?? 0}|${t.choices ? 1 : 0}` : "");
+const boxKey = (t?: TaskBox) => (t ? `${t.state}|${t.versions?.join("/") ?? ""}|${t.choices ? 1 : 0}` : "");
 
 export class GhostWidget extends WidgetType {
   constructor(readonly text: string, readonly replace: boolean, readonly hint: string, readonly more: string, readonly preview?: Preview,
@@ -124,7 +122,7 @@ export class GhostWidget extends WidgetType {
     readonly sends = "") { super(); }
   eq(o: GhostWidget) {
     return (o.at === this.at || !!this.preview) && o.text === this.text && o.hint === this.hint && o.replace === this.replace && o.more === this.more
-      && o.preview?.tex === this.preview?.tex && o.preview?.md === this.preview?.md && o.preview?.rest === this.preview?.rest && o.busy === this.busy && boxKey(o.task) === boxKey(this.task) && o.sends === this.sends;
+      && o.preview?.tex === this.preview?.tex && o.preview?.md === this.preview?.md && o.busy === this.busy && boxKey(o.task) === boxKey(this.task) && o.sends === this.sends;
   }
   toDOM(view: EditorView) {
     const wrap = createSpan({ cls: "tl-ghost-wrap" });
@@ -145,14 +143,12 @@ export class GhostWidget extends WidgetType {
           b.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); run(view); });
         };
         const send = !!task && ["ask", "ask-deep", "ask-go", "task-change-go"].includes(task.state);
-        if (tap) button("tl-accept", retry ? T("↻ 再试一次", "↻ Try again") : (task?.pieces ?? 1) > 1 ? T("✓ 全收", "✓ Use all") : T("✓ 用它", "✓ Use it"), v => { this.onAccept!(v); });
+        if (tap) button("tl-accept", retry ? T("↻ 再试一次", "↻ Try again") : T("✓ 用它", "✓ Use it"), v => { this.onAccept!(v); });
         else if (send && this.onAccept) button("tl-accept", T("✓ 发给 AI", "✓ Ask AI"), v => { this.onAccept!(v); });
         const run = task?.run;
         if (send && run && task?.choices) button("tl-tap", T("换一种 ›", "Other choice ›"), v => run(v, "next"));
         if (task && run && task.state === "task") {
-          // An answer in pieces: take just the lit one, or put the last one back; several versions: step through them
-          if ((task.pieces ?? 1) > 1) button("tl-tap", T("↓ 收一段", "↓ One piece"), v => run(v, "piece"));
-          if (task.took) button("tl-tap", T("↶ 撤一段", "↶ Piece back"), v => run(v, "back"));
+          // Several versions: step through them
           if (task.versions) {
             button("tl-tap" + (task.versions[0] > 1 ? "" : " is-off"), T("‹ 上一版", "‹ Older"), v => run(v, "prev"));
             button("tl-tap" + (task.versions[0] < task.versions[1] ? "" : " is-off"), T("下一版 ›", "Newer ›"), v => run(v, "next"));

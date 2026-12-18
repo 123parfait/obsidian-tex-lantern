@@ -5,11 +5,11 @@ import type { EditorView } from "@codemirror/view";
 import { history, undo } from "@codemirror/commands";
 import { fakeApp } from "./fake-app";
 import { makeGhostField } from "../src/editor/ghost-field";
+import { foldTalk, talkBlocks, talkUi, talkUiExt } from "../src/editor/talk-ui";
 import { makeKeymap } from "../src/editor/keys";
 import { attachPreview } from "../src/editor/widget";
 import { closedTask, taskMarks, taskRev } from "../src/editor/task-marks";
 import { talkAnchors } from "../src/editor/talk-anchors";
-import { talkUi } from "../src/editor/talk-block";
 import { TaskWatch, taskDecorations } from "../src/editor/task-view";
 import { makeSelGuard, selHold, selTarget } from "../src/editor/sel-guard";
 import { EditorView as RealView, keymap } from "@codemirror/view";
@@ -34,6 +34,8 @@ export function setup() {
   (app.service as unknown as { d: { aiAskOn: () => boolean } }).d.aiAskOn = () => true;
   const sent: Sent[] = [];
   const failures: string[] = [];
+  /** AI may be asked (a test turns it off to stand for "AI switched off in the settings meanwhile"). */
+  const may = { ask: true };
   const paths = new Map<object, string>();
   /** Pictures as the tests want them: whether the AI sees them, which files can be read, what was loaded. */
   const pic = { sees: undefined as boolean | undefined, tokens: null as number | null, loads: [] as string[][], refused: 0 };
@@ -43,7 +45,7 @@ export function setup() {
       return embeds.filter(x => !x.link.includes("missing") && x.kind !== "other").map(x => ({ name: x.link, mime: `image/${x.kind}` as AskImage["mime"], data: "AAAA" }));
     },
     seesPictures: () => pic.sees, cannotSee: () => { pic.sees = false; pic.refused++; }, pictureTokens: () => pic.tokens,
-    settings: () => s, saveSoon() {}, styleNote: () => "", mayAsk: () => true, aiOn: () => true, failure: c => { failures.push(c); },
+    settings: () => s, saveSoon() {}, styleNote: () => "", mayAsk: () => may.ask, aiOn: () => true, failure: c => { failures.push(c); },
     ask: (prompt, how) => new Promise<string>((ok, no) => { const x: Sent = { prompt, how, ok, no, stopped: 0 }; how.onStop?.(() => { x.stopped++; no(new Error("cancelled")); }); sent.push(x); }),
     noteOf: state => paths.get(state.facet(noteKey)) ?? "",
     preview: (state, items) => attachPreview(state, items),
@@ -58,15 +60,14 @@ export function setup() {
     },
     taskGhost: (st: EditorState) => tasks.ghost(st),
     aiAsk: (v: EditorView, from: number, request: string, auto = false, deep = false, pics?: "once" | "always" | "none") => { tasks.send(v, from, request, deep, auto, pics); },
-    acceptNow: (_v: EditorView) => false, dismissNow: (_v: EditorView) => false, taskDo: (_v: EditorView, _what: "piece" | "back" | "prev" | "next") => false,
+    acceptNow: (_v: EditorView) => false, dismissNow: (_v: EditorView) => false, taskDo: (_v: EditorView, _what: "prev" | "next") => false,
     habits: { pick() {}, skip: () => false, d: { short: {} } }, sceneOf: () => "", noteAccepted: (x: Suggestion) => { taken.push(x); }, watchEdit() {}, saveNow: async () => {},
     cancelAi() {}, aiSuggest: async () => {}, aiAcceptedAt: 0,
   };
   const field = makeGhostField(plugin as never);
   const keys = makeKeymap(plugin as never, field); // sets acceptNow (Tab) and dismissNow (Esc)
   const host = { get: (id: number) => tasks.board.get(id), attach: (v: EditorView) => tasks.attach(v), detach: (v: EditorView) => tasks.detach(v), seen: (m: Parameters<TaskService["seen"]>[0], d: Parameters<TaskService["seen"]>[1]) => tasks.seen(m, d),
-    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "",
-    gaveBack: (id: number, piece: string) => tasks.gaveBack(id, piece), retook: (v: EditorView, id: number, from: number, to: number) => tasks.retook(v, id, from, to) };
+    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "" };
   const guard = makeSelGuard({ on: () => guardOn.value, trigger: () => s.askTrigger });
   const guardOn = { value: true };
 
@@ -75,14 +76,14 @@ export function setup() {
     const key = {};
     paths.set(key, note);
     const v = {
-      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, talkUi, guard, keys] }),
+      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, talkUiExt(id => tasks.board.get(id)?.talk), guard, keys] }),
       composing: false, dom: { isConnected: true, closest: () => null }, dispatches: 0, key,
       dispatch(...specs: (TransactionSpec | Transaction)[]) {
         v.dispatches++;
         const start = v.state;
         const tr = specs.length === 1 && specs[0] instanceof Transaction ? specs[0] : v.state.update(...(specs as TransactionSpec[]));
         v.state = tr.state;
-        watch.update({ startState: start, state: v.state, docChanged: tr.docChanged, changes: tr.changes, transactions: [tr] });
+        watch.update({ startState: start, state: v.state, docChanged: tr.docChanged });
       },
       focus() {},
     };
@@ -91,16 +92,22 @@ export function setup() {
     const e = {
       v, view, watch,
       get ghost() { const g = v.state.field(field); return g ? g.items[g.index] : null; },
+      /** The answer Tab would take here: the gray text, or the chosen round when the discussion box is open. */
+      get answer() { const g = e.ghost, t = g?.id === "task-box" && g.task !== undefined ? tasks.board.get(g.task) : undefined; return t ? tasks.desk.view(t.talk).rounds.find(r => r.shown)?.answer : g?.insert; },
       get doc() { return v.state.doc.toString(); },
       get marks() { return v.state.field(taskMarks); },
       get anchors() { return v.state.field(talkAnchors); },
+      /** The discussions whose box is open in this editor. */
+      get open() { return v.state.field(talkUi).open; },
       moveTo(pos: number) { v.dispatch({ selection: { anchor: pos } }); },
+      /** Folds every discussion box (then the gray text at a request says how it is going, as before 0.5.1). */
+      fold() { v.dispatch({ effects: tasks.board.list().map(t => foldTalk.of(t.talk)) }); },
       type(text: string) { const h = v.state.selection.main.head; v.dispatch({ changes: { from: h, insert: text }, selection: { anchor: h + text.length }, userEvent: "input.type" }); },
       tab: () => plugin.acceptNow(view), esc: () => plugin.dismissNow(view),
       undo: () => undo({ state: v.state, dispatch: tr => v.dispatch(tr) }),
       redo: () => redo({ state: v.state, dispatch: tr => v.dispatch(tr) }),
-      /** Ctrl+→, Ctrl+←, Alt+[ and Alt+] on an answer (the same handlers the keys and the phone buttons run). */
-      key: (what: "piece" | "back" | "prev" | "next") => plugin.taskDo(view, what),
+      /** Alt+[ and Alt+] on an answer (the same handlers the keys and the phone buttons run). */
+      key: (what: "prev" | "next") => plugin.taskDo(view, what),
       select(from: number, to: number) { v.dispatch({ selection: EditorSelection.range(from, to) }); },
       /** A key typed in the real editor: the input handlers get it first (the selection guard), else it goes in. */
       press(text: string) {
@@ -117,11 +124,12 @@ export function setup() {
       get sel() { const m = v.state.selection.main; return [m.from, m.to]; },
       get hold() { return v.state.field(selHold); },
       get target() { return v.state.field(selTarget); },
-      decos() { const g = v.state.field(field); const out: string[] = []; const set = taskDecorations(v.state.field(taskMarks), g?.items[g.index]?.task, id => tasks.board.get(id)); const it = set.iter(); while (it.value) { const w = (it.value.spec as { widget?: { label: string } }).widget; if (w) out.push(w.label); it.next(); } return out; },
+      decos() { const g = v.state.field(field); const out: string[] = []; const lined = new Set(talkBlocks(v.state, { talkOf: id => tasks.board.get(id)?.talk, view: t => tasks.desk.view(t) }).map(b => b.talk));
+        const set = taskDecorations(v.state.field(taskMarks), g?.items[g.index]?.task, id => tasks.board.get(id), lined); const it = set.iter(); while (it.value) { const w = (it.value.spec as { widget?: { label: string } }).widget; if (w) out.push(w.label); it.next(); } return out; },
     };
     return e;
   }
-  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn, pic };
+  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn, pic, may };
 }
 import { Facet } from "@codemirror/state";
 export const noteKey = Facet.define<object, object>({ combine: v => v[0] ?? {} });

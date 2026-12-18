@@ -1,8 +1,10 @@
 // The context layer: what goes along with a request, built from the note as it is at the moment it is sent (a
 // snapshot: what you write afterwards changes nothing). Which part of the note goes along depends on the kind of
 // request; the prompts themselves are in prompts.ts. No Obsidian, no editor here: the note comes in as a slicer.
-import { DEEP_AFTER, DEEP_BEFORE, QUICK_AFTER, QUICK_BEFORE, askPrompt, continuePrompt, deepPrompt, revisePrompt, rewritePrompt, withAbout } from "./prompts";
+import { DEEP_AFTER, DEEP_BEFORE, QUICK_AFTER, QUICK_BEFORE, askPrompt, continuePrompt, deepPrompt, followPrompt, needsContext, rewritePrompt } from "./prompts";
+import { bodyStart } from "./identity";
 import { Where } from "./where";
+import type { Attached } from "./attached";
 
 /** The note's text, read piece by piece (CodeMirror's Text has the same two members). */
 export interface NoteText { readonly length: number; sliceString(from: number, to?: number): string }
@@ -22,15 +24,18 @@ export interface NewAsk {
   where: Where;
   rules: string[];
   style: string;
-  /** What the note is (identity.ts aboutText; "" = nothing goes along). */
-  about?: string;
 }
 
 /** What a request sends: the prompt, and whether a deep one could read only the part of the note around it. */
 export interface Built { prompt: string; partly: boolean }
 
-const before = (doc: NoteText, at: number, n: number) => doc.sliceString(Math.max(0, at - n), at);
-const after = (doc: NoteText, to: number, n: number) => doc.sliceString(to, Math.min(doc.length, to + n));
+/**
+ * The note's text around a request. The properties block at the top of the note is never part of it: what a request
+ * says about the note's properties is decided in identity.ts (settings › AI context), nowhere else.
+ */
+export const textBefore = (doc: NoteText, at: number, n: number) => { const body = bodyStart(doc); return at <= body ? "" : doc.sliceString(Math.max(body, at - n), at); };
+export const textAfter = (doc: NoteText, to: number, n: number) => { const from = Math.max(to, bodyStart(doc)); return doc.sliceString(from, Math.min(doc.length, Math.max(from, to + n))); };
+const before = textBefore, after = textAfter;
 
 /** The prompt of a new request: the right part of the note for its kind. */
 export function buildNew(doc: NoteText, a: NewAsk): Built {
@@ -40,13 +45,20 @@ export function buildNew(doc: NoteText, a: NewAsk): Built {
     : !request ? continuePrompt(before(doc, at, QUICK_BEFORE), after(doc, to, QUICK_AFTER), rules, style)
       : deep ? deepPrompt(request, before(doc, at, DEEP_BEFORE), after(doc, to, DEEP_AFTER), math, rules, style)
         : askPrompt(request, before(doc, at, QUICK_BEFORE), math, rules, style);
-  return { prompt: withAbout(prompt, a.about ?? ""), partly: deep && (at > DEEP_BEFORE || doc.length - to > DEEP_AFTER) };
+  return { prompt, partly: readPartly(doc, deep, at, to) };
 }
 
-/** A change asked for on an answer: the version on screen goes along (and the note around it for a deep one). */
-export interface ChangeOn { request: string; deep: boolean; math: boolean; answer: string; at: number; to: number; rules: string[]; style: string; about?: string }
+/** A deep request on a long note reads only the part around it. */
+export const readPartly = (doc: NoteText, deep: boolean, at: number, to: number) => deep && (at - bodyStart(doc) > DEEP_BEFORE || doc.length - to > DEEP_AFTER);
 
-export function buildChange(doc: NoteText, c: ChangeOn): string {
-  return withAbout(revisePrompt({ request: c.request, text: c.answer, deep: c.deep, math: c.math,
-    before: c.deep ? before(doc, c.at, DEEP_BEFORE) : undefined, after: c.deep ? after(doc, c.to, DEEP_AFTER) : undefined }, c.rules, c.style), c.about ?? "");
+/**
+ * Going on with a discussion at [at, to) (its request line, or the end of the answer you took): a deep one takes the
+ * note around it along, a quick one only when what is said leans on the note.
+ */
+export interface FollowOn { request: string; deep: boolean; math: boolean; selected?: string; quote?: string; files?: readonly Attached[]; at: number; to: number; rules: string[]; style: string }
+
+export function buildFollow(doc: NoteText, c: FollowOn): string {
+  const along = c.deep || needsContext(c.request), n = c.deep ? [DEEP_BEFORE, DEEP_AFTER] : [QUICK_BEFORE, QUICK_AFTER];
+  return followPrompt({ request: c.request, deep: c.deep, math: c.math, selected: c.selected, quote: c.quote, files: c.files,
+    before: along ? before(doc, c.at, n[0]) : undefined, after: along ? after(doc, c.to, n[1]) : undefined }, c.rules, c.style);
 }

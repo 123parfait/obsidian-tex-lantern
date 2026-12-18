@@ -19,8 +19,8 @@ export interface Suggestion {
   task?: number;
   /** A kept answer brought back (its place was lost): which one. */
   kept?: number;
-  /** An answer of an AI task: which version shows ([this one, how many]), how many pieces it has, how many were taken. */
-  taskUi?: { versions?: [number, number]; pieces?: number; took?: number };
+  /** An answer of an AI task: which version shows ([this one, how many]). */
+  taskUi?: { versions?: [number, number] };
   /** Text taken away first, outside undo, when this is accepted: the request typed for selected text (undo then gives back the text alone). */
   drop?: { from: number; to: number };
   /** Its hint is the only answer there is (the ";;" input box): never faded, never muted, shown even with hints off. */
@@ -44,8 +44,7 @@ export interface Suggestion {
 /** The name habits learn a suggestion by: the candidate itself when the rule says, else the rule. */
 export const habitId = (s: Suggestion) => s.cand ?? s.id;
 
-/** rest = an answer in pieces: md is the piece that is taken next (lit), rest what comes after it. */
-export interface Preview { tex?: string; display?: boolean; md?: string; rest?: string }
+export interface Preview { tex?: string; display?: boolean; md?: string }
 
 
 export const ins = (id: string, pos: number, insert: string, hint: string, label?: string): Suggestion =>

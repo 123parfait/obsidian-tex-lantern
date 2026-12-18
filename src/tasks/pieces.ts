@@ -1,7 +1,7 @@
-// A long answer can be taken piece by piece. The pieces are its paragraphs, formulas, tables, lists and code
-// blocks, cut where an empty line stands between them; a heading stays with the first piece under it.
-// Put together again the pieces are exactly the answer (every empty line belongs to the piece before it).
-// No Obsidian, no editor.
+// The pieces of an answer: its paragraphs, formulas, tables, lists and code blocks, cut where an empty line stands
+// between them; a heading stays with the first piece under it. Put together again the pieces are exactly the
+// answer (every empty line belongs to the piece before it). Used to keep only whole pieces of an answer that
+// broke off or got too long; picking single sentences is tasks/pick.ts. No Obsidian, no editor.
 
 const HEADING = /^#{1,6}\s/;
 const blank = (l: string) => !l.trim();

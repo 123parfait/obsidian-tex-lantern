@@ -1,6 +1,6 @@
 // ";;request" + Tab: the editor as an input box (services/ask.ts).
 import { eq } from "./harness";
-import { addRule, askItems, askPrompt, askedOn, bareItems, bareOn, changeIn, continuePrompt, countChars, needsContext, placeOf, readAskAnswer, revisePrompt, rewritePrompt, ruleIn, selectionItems, startsRequest } from "../src/services/ask";
+import { addRule, askItems, askPrompt, askedOn, bareItems, bareOn, changeIn, continuePrompt, countChars, followPrompt, needsContext, placeOf, readAskAnswer, rewritePrompt, ruleIn, selectionItems, startsRequest } from "../src/services/ask";
 import { AiMemory } from "../src/learning/ai-memory";
 import { fakeApp } from "./fake-app";
 import { migrateSettings, triggerProblem } from "../src/settings/settings";
@@ -98,7 +98,8 @@ eq("asked: a space after ;; is the same request", askedOn(";; dq方程", ";;")?.
   eq("deep: nothing local answers it; the hint says what Tab does and that it costs more", [it.map(x => x.id), /Tab/.test(it[0].hint), /额度/.test(it[0].hint), it[0].keepHint], [["ask-deep"], true, true, true]);
   eq("deep: AI off → says so", items({ start: 0, request: "证明它", deep: true }, 0, 6, { words: {}, memory: mem, aiOn: false }).map(x => x.id), ["ask-off"]);
   const p = deepPrompt("证明它收敛", "前文" + "x".repeat(20000), "后文" + "y".repeat(20000), false, ["电角度用 θ"], "");
-  eq("deep prompt: the note around the place, capped on both sides; the rules go along", [p.includes("⟨HERE⟩后文"), p.includes("前文"), p.length < 13500, p.includes("电角度用 θ"), p.endsWith("Request: 证明它收敛")], [true, false, true, true, true]);
+  eq("deep prompt: the note around the place, capped on both sides; the rules go along", [p.includes("⟨HERE⟩后文"), p.includes("前文"), p.length < 13800, p.includes("电角度用 θ"), p.endsWith("Request: 证明它收敛")], [true, false, true, true, true]);
+  eq("deep prompt: asks for sentences and paragraphs that can be kept on their own (not inside a formula)", [p.includes("read well on its own"), deepPrompt("化简", "$a", "$", true, []).includes("read well on its own")], [true, false]);
   eq("deep prompt: inside a formula → LaTeX only", deepPrompt("化简", "$a", "$", true, []).includes("no $ signs"), true);
 }
 
@@ -133,10 +134,11 @@ eq("count: spaces and line breaks are not counted", countChars("你 好\nab"), 4
 {
   const c = continuePrompt("远".repeat(5000) + "近处的话", "后面" + "尾".repeat(2000), ["电角度用 θ"]);
   eq("continue: only the last lines, the place marked, rules along", [c.includes("近处的话⟨HERE⟩后面"), c.length < 3200, c.includes("- 电角度用 θ")], [true, true, true]);
-  const r = revisePrompt({ request: "换成标幺值", text: "$P = UI$", deep: false, math: false, before: "整篇笔记", after: "后文" }, []);
-  eq("revise: the version now and the change, nothing else (quick)", [r.includes('"""$P = UI$"""'), r.includes("换成标幺值"), r.includes("整篇笔记")], [true, true, false]);
-  const d = revisePrompt({ request: "详细解释", text: "$P = UI$", deep: true, math: false, before: "整篇笔记", after: "后文" }, []);
-  eq("revise: a deep one takes the note along and thinks", [d.includes("整篇笔记⟨HERE⟩后文"), /Think it through/.test(d)], [true, true]);
+  const r = followPrompt({ request: "换成标幺值", deep: false, math: false }, ["术语不翻"]);
+  eq("follow-up: one prompt for a question and for a change; AI tells which", [/answer only that/.test(r), /new version of that answer in full/.test(r), /not clear which, answer the question/.test(r), r.endsWith("Request: 换成标幺值"), r.includes("- 术语不翻")], [true, true, true, true, true]);
+  eq("follow-up (quick): no part of the note unless it is handed over", [r.includes("⟨HERE⟩"), followPrompt({ request: "x", deep: false, math: false, before: "前文", after: "后文" }, []).includes("前文⟨HERE⟩后文")], [false, true]);
+  const d = followPrompt({ request: "详细解释", deep: true, math: false, before: "整篇笔记", after: "后文", selected: "选中的字", quote: "指着的那句" }, []);
+  eq("follow-up (deep): the note around, the selected text and the part pointed at go along, and it thinks", [d.includes("整篇笔记⟨HERE⟩后文"), /Think it through/.test(d), d.includes('"""选中的字"""'), d.includes('"""指着的那句"""')], [true, true, true, true]);
   const w = rewritePrompt({ request: "翻译成英文", text: "今天天气很好", deep: false, math: false, before: "别的段落" }, "text", ["术语不翻"]);
   eq("rewrite: only the selection goes along", [w.includes('"""今天天气很好"""'), w.includes("翻译成英文"), w.includes("别的段落"), w.includes("- 术语不翻")], [true, true, false, true]);
   eq("rewrite: in a formula → LaTeX only; in a table → rows", [/no \$ signs/.test(rewritePrompt({ request: "化简", text: "a+a", deep: false, math: true }, "math", [])), /table rows/.test(rewritePrompt({ request: "x", text: "| a |", deep: false, math: false }, "table", []))], [true, true]);

@@ -2,20 +2,15 @@
 // default the note's title, the headings the request stands under and the note's tags; the folder and the other
 // properties only when you turn them on (settings › AI context). Read from the note's own text when the request is
 // sent; nothing else of the vault is looked at. No Obsidian, no editor here.
+import type { NoteFacts } from "../tasks/types";
 import type { NoteText } from "./request";
 
 /** Which parts go along (settings.aiContext). */
 export interface AboutOpts { title: boolean; headings: boolean; tags: boolean; folder: boolean; props: boolean }
 export const ABOUT_DEFAULTS: AboutOpts = { title: true, headings: true, tags: true, folder: false, props: false };
 
-export interface About {
-  title: string;
-  /** The headings the request stands under, outermost first. */
-  headings: string[];
-  tags: string[];
-  folder: string;
-  props: [string, string][];
-}
+/** What is said about a note (headings: the ones the request stands under, outermost first). */
+export type About = NoteFacts;
 
 /** The note's text by lines (CodeMirror's Text has these). */
 export interface Lines extends NoteText { lineAt(pos: number): { number: number; text: string }; line(n: number): { text: string } }
@@ -30,11 +25,26 @@ const NOT_PROPS = new Set(["tags", "tag", "aliases", "alias", "cssclasses", "css
 /** The properties block at the top of a note: [where it ends, its lines] (null = none). */
 function propsBlock(head: string): { end: number; lines: string[] } | null {
   if (!head.startsWith("---\n") && !head.startsWith("---\r\n")) return null;
-  const close = head.search(/\r?\n---[ \t]*(\r?\n|$)/);
-  if (close < 0) return null;
-  const end = head.indexOf("\n", close + 1);
-  return { end: end < 0 ? head.length : end + 1, lines: head.slice(head.indexOf("\n") + 1, close).split(/\r?\n/) };
+  const close = /\r?\n---[ \t]*(\r?\n|$)/.exec(head);
+  if (!close) return null;
+  return { end: close.index + close[0].length, lines: head.slice(head.indexOf("\n") + 1, close.index).split(/\r?\n/) };
 }
+
+/** The first part of a note that is read for its properties block (a longer block is looked for in the whole note). */
+const PROPS_HEAD = 5000;
+function propsOf(doc: NoteText): { end: number; lines: string[] } | null {
+  if (doc.sliceString(0, Math.min(doc.length, 3)) !== "---") return null; // nearly every note: decided from three characters
+  const head = doc.sliceString(0, Math.min(doc.length, PROPS_HEAD));
+  if (!head.startsWith("---\n") && !head.startsWith("---\r\n")) return null;
+  return propsBlock(head) ?? (doc.length > PROPS_HEAD ? propsBlock(doc.sliceString(0)) : null);
+}
+
+/**
+ * Where the note's own text begins: right after the properties block at its top (0 = it has none). Text that goes
+ * along with a request is never read from before this place: properties only go along through aboutNote, and only
+ * the ones the settings allow.
+ */
+export function bodyStart(doc: NoteText): number { return propsOf(doc)?.end ?? 0; }
 
 /** key → values of a simple properties block (lists written either way: "[a, b]", "a, b" or "- a" lines). */
 function readProps(lines: string[]): Map<string, string[]> {
@@ -87,24 +97,28 @@ function inlineTags(text: string): string[] {
   return out;
 }
 
-/** What a request at `at` says about its note (path = where the note is in the vault). */
-export function aboutNote(path: string, doc: Lines, at: number, o: AboutOpts): About {
-  const slash = path.lastIndexOf("/"), file = path.slice(slash + 1);
-  const head = doc.sliceString(0, Math.min(doc.length, 5000)), block = o.tags || o.props ? propsBlock(head) : null;
+/** Everything that could be said about the note of a request at `at`; what really goes along is chosen by aboutFor. */
+export function aboutAll(path: string, doc: Lines, at: number): About {
+  const slash = path.lastIndexOf("/"), file = path.slice(slash + 1), block = propsOf(doc), body = block?.end ?? 0;
   const props = block ? readProps(block.lines) : new Map<string, string[]>();
-  const about: About = { title: o.title ? file.replace(/\.md$/i, "") : "", headings: [], tags: [], folder: o.folder && slash > 0 ? path.slice(0, slash) : "", props: [] };
-  const body = block?.end ?? 0;
-  if (o.headings && at > body) about.headings = headingsAt(doc, at, body);
-  // A first heading that only repeats the title is said once
-  if (about.title && about.headings[0]?.trim() === about.title.trim()) about.headings = about.headings.slice(1);
-  if (o.tags) {
-    const read = doc.length - body <= TAGS_HEAD + TAGS_TAIL ? doc.sliceString(body) : doc.sliceString(body, body + TAGS_HEAD) + "\n" + doc.sliceString(doc.length - TAGS_TAIL);
-    const all = [...(props.get("tags") ?? props.get("tag") ?? []).flatMap(v => v.split(/[\s,]+/)), ...inlineTags(read)];
-    about.tags = [...new Set(all.map(t => t.replace(/^#/, "")).filter(Boolean))].slice(0, MAX_TAGS);
-  }
-  if (o.props) for (const [k, v] of props) if (!NOT_PROPS.has(k.toLowerCase()) && about.props.length < MAX_PROPS) about.props.push([k, v.join(", ").slice(0, MAX_VALUE)]);
+  const about: About = { title: file.replace(/\.md$/i, ""), headings: at > body ? headingsAt(doc, at, body) : [], tags: [], folder: slash > 0 ? path.slice(0, slash) : "", props: [] };
+  const read = doc.length - body <= TAGS_HEAD + TAGS_TAIL ? doc.sliceString(body) : doc.sliceString(body, body + TAGS_HEAD) + "\n" + doc.sliceString(doc.length - TAGS_TAIL);
+  const all = [...(props.get("tags") ?? props.get("tag") ?? []).flatMap(v => v.split(/[\s,]+/)), ...inlineTags(read)];
+  about.tags = [...new Set(all.map(t => t.replace(/^#/, "")).filter(Boolean))].slice(0, MAX_TAGS);
+  for (const [k, v] of props) if (!NOT_PROPS.has(k.toLowerCase()) && about.props.length < MAX_PROPS) about.props.push([k, v.join(", ").slice(0, MAX_VALUE)]);
   return about;
 }
+
+/** The parts of it the settings let go along (asked again right before a request is sent). */
+export function aboutFor(a: About, o: AboutOpts): About {
+  const title = o.title ? a.title : "";
+  // A first heading that only repeats the title is said once
+  const headings = !o.headings ? [] : title && a.headings[0]?.trim() === title.trim() ? a.headings.slice(1) : a.headings;
+  return { title, headings, tags: o.tags ? a.tags : [], folder: o.folder ? a.folder : "", props: o.props ? a.props : [] };
+}
+
+/** What a request at `at` says about its note (path = where the note is in the vault). */
+export const aboutNote = (path: string, doc: Lines, at: number, o: AboutOpts): About => aboutFor(aboutAll(path, doc, at), o);
 
 /** Nothing to say about the note. */
 export const aboutEmpty = (a: About) => !a.title && !a.headings.length && !a.tags.length && !a.folder && !a.props.length;

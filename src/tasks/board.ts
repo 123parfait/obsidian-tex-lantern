@@ -63,7 +63,7 @@ export class TaskBoard {
   /** A new task: it starts at once when a place is free, else it waits in line. */
   add(spec: TaskSpec): Task {
     const id = this.nextId++;
-    const t: Task = { ...spec, id, talk: spec.talk ?? id, asking: spec.request, asked: "", state: "queued", partial: "", versions: [], shown: 0, cut: "", error: "", round: 0, askedAt: this.now(), startedAt: 0 };
+    const t: Task = { ...spec, paths: [spec.note], id, talk: spec.talk ?? id, asking: spec.request, asked: "", state: "queued", partial: "", versions: [], shown: 0, cut: "", error: "", round: 0, askedAt: this.now(), startedAt: 0 };
     this.tasks.set(t.id, t);
     this.tell(t);
     this.pump();
@@ -77,7 +77,7 @@ export class TaskBoard {
   again(id: number, next?: NextRound): boolean {
     const t = this.tasks.get(id);
     if (!t || t.state === "queued" || t.state === "running") return false;
-    if (next) { t.mode = next.mode; t.prompt = next.prompt; t.source = next.source; t.asking = next.request; t.round++; }
+    if (next) { t.mode = next.mode; t.prompt = next.prompt; t.source = next.source; t.asking = next.request; t.quote = next.quote; t.round++; }
     t.state = "queued"; t.error = ""; t.partial = "";
     this.tell(t);
     this.pump();
@@ -127,7 +127,12 @@ export class TaskBoard {
   touch(id: number) { const t = this.tasks.get(id); if (t) this.tell(t); }
 
   /** The note was renamed: its tasks go with it. */
-  moved(from: string, to: string) { for (const t of this.tasks.values()) if (t.note === from) t.note = to; }
+  moved(from: string, to: string) {
+    for (const t of this.tasks.values()) {
+      if (t.note === from) t.note = to;
+      if (t.paths.includes(from) && !t.paths.includes(to)) t.paths.push(to);
+    }
+  }
 
   /** How many requests run now, and how many of them are deep. */
   load(): { running: number; deep: number; queued: number } {

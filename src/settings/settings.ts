@@ -52,6 +52,7 @@ export interface CoachSettings {
   aiContext: AboutOpts;           // what a request says about its note: title, headings, tags (on); folder, other properties (off)
   aiOffPaths: string[];           // folders / notes / patterns where AI is off (one rule each, see context/privacy.ts)
   aiNoCap: boolean;                 // no daily limit on requests TeX Lantern sends by itself (off by default; modes that send none are not changed)
+  aiPet: boolean;                   // the lantern bunny in the discussion boxes (on by default; picking works the same without it)
   aiParallelApi: number;            // AI requests at the same time with a web service (1–5, default 3)
   aiParallelCli: number;            // … and with a program on this computer (1–3, default 2): each one is a process
   aiImages: "ask" | "always" | "never"; // pictures near a ";;;" request: ask each time (default), always send, never send
@@ -68,7 +69,7 @@ export const parallelFor = (s: Pick<CoachSettings, "aiBackend" | "aiParallelApi"
 /** Fresh default settings (new objects each time, so nothing is shared between two loads). */
 export const defaults = (): CoachSettings => ({
   version: 5, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, learnHabits: true, showPreview: true, previewSize: null, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
-  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], aiNoCap: false, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
+  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], aiNoCap: false, aiPet: true, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
 });
 export const DEFAULTS: CoachSettings = defaults();
 
@@ -102,6 +103,7 @@ export function migrateSettings(raw: unknown): CoachSettings {
   s.aiOffPaths = Array.isArray(s.aiOffPaths) ? s.aiOffPaths.filter(r => typeof r === "string" && r.trim()) : [];
   if (!["ask", "always", "never"].includes(s.aiImages)) s.aiImages = "ask";
   s.aiNoCap = s.aiNoCap === true;
+  s.aiPet = s.aiPet !== false;
   s.aiParallelApi = within(s.aiParallelApi, 1, PARALLEL_API_MAX, 3);
   s.aiParallelCli = within(s.aiParallelCli, 1, PARALLEL_CLI_MAX, 2);
   s.aiVision = Object.fromEntries(Object.entries(Object.assign({}, s.aiVision)).filter(([, v]) => typeof v === "boolean"));
