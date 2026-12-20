@@ -9,7 +9,8 @@ import type { Task } from "../tasks/types";
 import type { Ghost } from "./state";
 import { talkAnchors } from "./talk-anchors";
 import { talkUi } from "./talk-ui";
-import { TaskMark, closedTask, lostMarks, taskMarks, taskRev } from "./task-marks";
+import { TaskMark, closedTask, lostMarks, taskMarks, taskRev, unmarkTask } from "./task-marks";
+import { takeUndo, undoneTakes } from "./task-undo";
 
 /** What this part needs of the task service. */
 export interface TaskViewHost {
@@ -23,6 +24,12 @@ export interface TaskViewHost {
   noteOf(state: EditorView["state"]): string;
   /** The discussions that show their own line or box in this editor now (their requests get no mark at the line end). */
   lined?(state: EditorView["state"]): Set<number>;
+  /** true: a ready request gets no "✓ ready" at its line end either (settings: 讨论好了怎么告诉你 → nothing). */
+  quiet?(): boolean;
+  /** Ctrl+Z gave back the request of an answer that was taken: its task is ready there again (task-undo.ts). */
+  untake?(id: number): boolean;
+  /** Ctrl+Y took it again. */
+  retake?(id: number): void;
 }
 
 /** The words of a mark. A deep request also shows how long it has been thinking. */
@@ -66,7 +73,7 @@ const requestMark = Decoration.mark({ class: "tl-task-req" });
 const targetMark = Decoration.mark({ class: "tl-sel-target" });
 
 /** The decorations for the tasks of this editor (none at all when it has no tasks). */
-export function taskDecorations(marks: readonly TaskMark[], showing: number | undefined, get: (id: number) => Task | undefined, lined?: Set<number>): DecorationSet {
+export function taskDecorations(marks: readonly TaskMark[], showing: number | undefined, get: (id: number) => Task | undefined, lined?: Set<number>, quiet = false): DecorationSet {
   if (!marks.length) return Decoration.none;
   const out = [];
   for (const m of marks) {
@@ -75,7 +82,7 @@ export function taskDecorations(marks: readonly TaskMark[], showing: number | un
     if (m.sel !== undefined && m.sel < m.from) out.push(targetMark.range(m.sel, m.from));
     out.push(requestMark.range(m.from, m.to));
     // While its own gray text shows at the cursor, or its discussion has a line or box of its own, that says it all
-    if (m.id !== showing && !lined?.has(t.talk)) out.push(Decoration.widget({ widget: new TaskMarker(m.id, { state: t.state, mode: t.mode, startedAt: t.startedAt }, markLabel(t)), side: 1 }).range(m.to));
+    if (m.id !== showing && !lined?.has(t.talk) && !(quiet && t.state === "ready")) out.push(Decoration.widget({ widget: new TaskMarker(m.id, { state: t.state, mode: t.mode, startedAt: t.startedAt }, markLabel(t)), side: 1 }).range(m.to));
   }
   return Decoration.set(out, true);
 }
@@ -87,6 +94,19 @@ const later = (fn: () => void) => { void Promise.resolve().then(fn); };
  * Follows one editor: tells the task service when a request was changed or deleted (its mark is gone), where the
  * requests are now, and when the editor shows another note. Its own class so tests can run it without a real editor.
  */
+/**
+ * Keeps the cursor's line at the same height on screen while what comes back after an undo is drawn (it used to
+ * move the view by about a line, user 12-18). Reads where it is now, and puts it back after the next drawings.
+ */
+export function holdCursor(view: EditorView) {
+  if (typeof view.coordsAtPos !== "function" || !view.scrollDOM) return;
+  const top = () => { try { return view.coordsAtPos(view.state.selection.main.head)?.top ?? null; } catch { return null; } };
+  const was = top();
+  if (was === null) return;
+  const fix = () => view.requestMeasure({ key: "tl-hold-cursor", read: top, write: now => { if (now !== null && Math.abs(now - was) > 1) view.scrollDOM.scrollTop += now - was; } });
+  for (const ms of [0, 50, 200]) window.setTimeout(fix, ms);
+}
+
 export class TaskWatch {
   private note: string;
   private dead = false;
@@ -96,6 +116,16 @@ export class TaskWatch {
     later(() => { if (!this.dead) host.restore(view); });
   }
   update(u: Pick<ViewUpdate, "startState" | "state" | "docChanged">) {
+    const undone = u.state.field(undoneTakes, false);
+    if (undone && undone !== u.startState.field(undoneTakes, false)) later(() => {
+      if (this.dead) return;
+      // The request and its answer come back above or at the cursor: the cursor's line stays where it is on screen
+      holdCursor(this.view);
+      // Too long ago (or not known any more): the request is back as a line not sent yet, with no mark
+      const gone = undone.untook.filter(t => !this.host.untake?.(t.id)).map(t => unmarkTask.of(t.id));
+      if (gone.length) this.view.dispatch({ effects: gone });
+      for (const t of undone.retook) this.host.retake?.(t.id);
+    });
     const before = u.startState.field(taskMarks, false) ?? [], after = u.state.field(taskMarks, false) ?? [];
     if (before !== after || (u.docChanged && after.length)) this.host.seen(after, u.state.doc);
     if (before !== after) {
@@ -111,10 +141,10 @@ export class TaskWatch {
 }
 
 export function makeTaskView(host: TaskViewHost, ghost: StateField<Ghost | null>): Extension {
-  return [taskMarks, closedTask, taskRev, talkAnchors,
+  return [taskMarks, closedTask, taskRev, talkAnchors, takeUndo,
     EditorView.decorations.compute([taskMarks, taskRev, ghost, talkUi, "selection"], state => {
       const g = state.field(ghost, false), marks = state.field(taskMarks);
-      return taskDecorations(marks, g?.items[g.index]?.task, id => host.get(id), marks.length ? host.lined?.(state) : undefined);
+      return taskDecorations(marks, g?.items[g.index]?.task, id => host.get(id), marks.length ? host.lined?.(state) : undefined, host.quiet?.());
     }),
     ViewPlugin.define(view => new TaskWatch(host, view))];
 }

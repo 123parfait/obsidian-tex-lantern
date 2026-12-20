@@ -84,8 +84,8 @@ export class AiService {
     const s = this.host.settings;
     if (aiMay(s, "manual", 0)) return true;
     new Notice(!s.aiConsent
-      ? T("AI 还没打开：在设置里打开“允许 TeX Lantern 用 AI”，或在「AI 引导」里点「用这个」", "AI is not on yet: turn on “Let TeX Lantern use AI” in the settings, or click “Use this” in AI setup")
-      : T("现在是「纯本地」模式，不用 AI：可以在设置 → AI 里换一档", "Local-only mode is on, so no AI: pick another mode under Settings → AI"), 8000);
+      ? T("AI 还没打开：在设置 → AI 补全 →「用哪个 AI」里选一个，或在「AI 引导」里点「用这个」", "AI is not on yet: pick one under Settings → AI completion → “Which AI”, or click “Use this” in AI setup")
+      : T("现在是「纯本地」模式，不用 AI：可以在设置 → AI 补全 →「AI 用多少」里换一档", "Local-only mode is on, so no AI: pick another mode under Settings → AI completion → “How much AI”"), 8000);
     return false;
   }
 

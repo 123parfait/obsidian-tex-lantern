@@ -30,7 +30,8 @@ export function readHabits(text: string): HabitData | null {
 }
 
 export class HabitsModal extends Modal {
-  constructor(readonly plugin: LearningCtx & AppCtx) { super(plugin.app); }
+  /** changed = the settings page draws again when this closes (counts there may have changed). */
+  constructor(readonly plugin: LearningCtx & AppCtx, readonly changed?: () => void) { super(plugin.app); }
 
   onOpen() { this.draw(); }
 
@@ -48,6 +49,7 @@ export class HabitsModal extends Modal {
     new Setting(el).setName(T("从我的选择里学", "Learn from my choices"))
       .setDesc(T("关掉后不再记新的，下面已经记住的照样用", "Off: nothing new is kept; what is below is still used"))
       .addToggle(t => t.setValue(p.settings.learnHabits).onChange(v => { p.settings.learnHabits = v; this.save(); }));
+    this.moved(el);
 
     const section = (title: string, empty: string, rows: { text: string; forget: () => void }[]) => {
       new Setting(el).setName(title).setHeading();
@@ -130,5 +132,25 @@ export class HabitsModal extends Modal {
       .addButton(b => b.setButtonText(T("清空", "Clear")).setClass("mod-warning").onClick(() => { p.replaceHabits(emptyHabits()); this.draw(); }));
   }
 
-  onClose() { this.contentEl.empty(); }
+  /** The rows that were on the settings page before 0.5.2: progress, Esc count, the whole vault once, rules you taught. */
+  private moved(el: HTMLElement) {
+    const s = this.plugin.settings, p = this.plugin;
+    new Setting(el).setName(T("学习进度", "Progress")).setDesc(T(`已经用过 ${Object.keys(s.learned).length} 种语法`, `${Object.keys(s.learned).length} kinds of syntax used`))
+      .addButton(b => b.setButtonText(T("重置", "Reset")).onClick(() => { s.learned = {}; p.replaceHabits(emptyHabits()); this.save(); this.draw(); }));
+    new Setting(el).setName(T("按 Esc 几次就不再提示", "Stop a hint after this many Esc"))
+      .setDesc(T("同一条提示被你按 Esc 这么多次（而且从没用过），就不再出现（0 = 永不屏蔽）。屏蔽了的在下面「不再提示的」里", "If you dismiss the same hint this many times (and never used it), it stops appearing (0 = never). Hidden ones are listed under “Hints you turned off” below"))
+      .addText(t => t.setValue(String(s.muteAfter)).onChange(v => { const n = parseInt(v); if (n >= 0) { s.muteAfter = n; this.save(); } }));
+    new Setting(el).setName(T("从整个仓库学一次", "Learn from the whole vault once"))
+      .setDesc(T("平时只学你打开过和改过的笔记。点一次会读一遍全部笔记（最多 3000 篇，没变过的跳过），只在你点的时候做", "Normally only notes you open or edit are learned. One click reads every note (up to 3000, unchanged ones skipped), only when you click"))
+      .addButton(b => b.setButtonText(T("开始", "Start")).setDisabled(!s.learnFromVault).onClick(() => {
+        b.setDisabled(true).setButtonText(T("正在读…", "Reading…"));
+        void p.learnAll().then(n => b.setButtonText(T(`读了 ${n} 篇`, `${n} read`)));
+      }));
+    const rules = new Setting(el).setName(T("你教的规则", "Rules you taught"))
+      .setDesc(s.aiRules.length ? s.aiRules.map(r => "· " + r).join("\n") : T(`还没有。打 ${s.askTrigger}以后向量用粗体 再按 Tab，就能教它一条`, `None yet. Type ${s.askTrigger}from now on write vectors in bold and press Tab to teach one`));
+    rules.settingEl.addClass("tl-usage");
+    if (s.aiRules.length) rules.addButton(b => b.setButtonText(T("全部忘掉", "Forget all")).onClick(() => { s.aiRules = []; this.save(); this.draw(); }));
+  }
+
+  onClose() { this.contentEl.empty(); this.changed?.(); }
 }

@@ -47,6 +47,12 @@ import "./discussions.test";
 import "./context.test";
 import "./talk-box.test";
 import "./images.test";
+import "./history.test";
+import "./panel-state.test";
+import "./undo-take.test";
+import "./deep-watch.test";
+import "./quick-box.test";
+import "./acp.test";
 import "./parallel.test";
 import "./privacy-send.test";
 import "./follow-up.test";
@@ -59,7 +65,9 @@ import "./answer-length.test";
 import "./phone-ai.test";
 import "./platforms.test";
 import "./e2e.test";
+import "./talk-stream.test";
 import "./scripts.test";
 
 console.log(result.failed ? `\n${result.failed} failed, ${result.passed} passed` : `\nall ${result.passed} passed`);
-if (result.failed) process.exit(1);
+// Exit now: a request left unanswered by a test still has its timers (a deep one waits minutes before it gives up)
+process.exit(result.failed ? 1 : 0);

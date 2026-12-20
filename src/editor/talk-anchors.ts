@@ -2,6 +2,7 @@
 // right below one (no empty line between) goes on with that discussion. The places follow your edits; deleting the
 // answer takes its place away (the discussion is not reached from there any more).
 import { StateEffect, StateField } from "@codemirror/state";
+import type { EditorState } from "@codemirror/state";
 
 /** An answer that went into the note at [from, to), from discussion `talk`. */
 export interface TalkAnchor { talk: number; from: number; to: number }
@@ -35,3 +36,14 @@ export const talkAnchors = StateField.define<readonly TalkAnchor[]>({
     return out;
   },
 });
+
+/**
+ * Where discussion `talk`'s answer stands in the note, when it is still exactly an answer that was taken (you did not
+ * change it): putting another round in then takes its place instead of going below it. Changed by you: null.
+ */
+export function untouchedAnswer(state: EditorState, talk: number, rounds: readonly { answer: string; taken: boolean }[]): TalkAnchor | null {
+  const a = state.field(talkAnchors, false)?.find(x => x.talk === talk);
+  if (!a) return null;
+  const text = state.doc.sliceString(a.from, a.to);
+  return rounds.some(r => r.taken && r.answer.trim() === text) ? a : null;
+}

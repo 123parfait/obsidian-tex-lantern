@@ -2,7 +2,7 @@
 import { eq } from "./harness";
 import { drawn, setApiVersion, anything } from "./obsidian-stub";
 import { CoachSettingTab } from "../src/settings/tab";
-import { migrateSettings } from "../src/settings/settings";
+import { aiOff, aiShown, migrateSettings } from "../src/settings/settings";
 import { setLang } from "../src/i18n";
 import type { Plugin } from "obsidian";
 import type { PluginContext } from "../src/plugin-context";
@@ -21,6 +21,7 @@ for (const lang of ["zh", "en"] as const) {
   const p = fakePlugin();
   setLang(lang);
   const tab = new CoachSettingTab({} as never, p);
+  tab.advanced = true; // every row, 高级 included
 
   setApiVersion("1.8.7");
   drawn.length = 0;
@@ -53,8 +54,9 @@ function require_setting() { return Setting; }
 for (const lang of ["zh", "en"] as const) {
   setLang(lang);
   const p = fakePlugin();
-  p.settings.aiBackend = "openai"; p.settings.aiBaseUrl = "https://api.deepseek.com";
+  p.settings.aiBackend = "openai"; p.settings.aiBaseUrl = "https://api.deepseek.com"; p.settings.aiConsent = true;
   const tab = new CoachSettingTab({} as never, p);
+  tab.advanced = true;
   drawn.length = 0;
   let err = "";
   try { tab.display(); } catch (e) { err = String(e); }
@@ -64,3 +66,35 @@ for (const lang of ["zh", "en"] as const) {
   eq(`web API: says what is sent where (${lang})`, drawn.some(r => /发出去的是什么|What is sent/.test(r.name ?? "") && /TeX Lantern/.test(r.desc ?? "")), true);
 }
 setLang("zh");
+
+// 0.5.2: the first screen is short; the rest waits under 高级 (folded each time the page opens)
+for (const lang of ["zh", "en"] as const) {
+  setLang(lang);
+  const p = fakePlugin();
+  Object.assign(p.settings, { aiBackend: "claude", aiConsent: true, aiReady: true });
+  const tab = new CoachSettingTab({} as never, p);
+  drawn.length = 0;
+  tab.display();
+  const first = drawn.map(r => r.name ?? "").filter(Boolean);
+  eq(`first screen: at most 12 named rows (${lang})`, [first.length <= 12, first.length], [true, first.length]);
+  eq(`first screen: which AI, how ready discussions tell you, places without AI (${lang})`,
+    [/用哪个 AI|Which AI/, /讨论好了怎么告诉你|When a discussion is ready/, /这些地方不用 AI|No AI in these places/, /我的习惯|My habits/].map(re => first.some(n => re.test(n))), [true, true, true, true]);
+  eq(`first screen: no pause row, no speed test, no separate yes switch (${lang})`,
+    [/停顿多久|Pause before/, /测试速度|Speed test/, /允许 TeX Lantern|Let TeX Lantern/, /程序路径|Program path/].map(re => first.some(n => re.test(n))), [false, false, false, false]);
+  tab.advanced = true;
+  drawn.length = 0;
+  tab.display();
+  const all = drawn.map(r => r.name ?? "");
+  eq(`高级 open: keys, formulas, discussions kept, program path (${lang})`,
+    [/恢复默认按键|Restore default keys/, /Tab 跳出括号|Tab jumps out/, /讨论记录保存多久|Keep discussions for/, /程序路径|Program path/].map(re => all.some(n => re.test(n))), [true, true, true, true]);
+}
+setLang("zh");
+
+// "Off" keeps the AI chosen before: picking it again needs no setting up
+{
+  const s = migrateSettings(null);
+  Object.assign(s, { aiBackend: "codex", aiModel: "gpt-x", aiConsent: true });
+  aiOff(s);
+  eq("AI off: nothing is sent, the choice stays", [s.aiConsent, s.aiBackend, s.aiModel, aiShown(s)], [false, "codex", "gpt-x", "off"]);
+  eq("settings from before keep a ready-discussion choice", [migrateSettings({ readyTell: "mark" }).readyTell, migrateSettings({ readyTell: "x" }).readyTell, migrateSettings(null).readyTell], ["mark", "panel", "panel"]);
+}

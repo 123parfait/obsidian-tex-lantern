@@ -90,6 +90,8 @@ export class PracticeService implements CardHost {
     for (const id of level.rules) s.learned[id] = Math.max(s.learned[id] ?? 0, Math.ceil(s.fadeAfter / 2));
     await this.host.saveNow();
     refreshCards();
+    const p = this.practiceEditor();
+    if (p) leaveTable(p.leaf); // the moment it is right, not after the next level shows
     this.nextTimer = window.setTimeout(() => { this.nextTimer = null; this.passing = false; void this.go(lv + 2); }, 1200);
   }
 
@@ -133,6 +135,8 @@ export class PracticeService implements CardHost {
     if (line > editor.lastLine() || editor.getLine(line).trim() !== "")
       editor.replaceRange("\n", { line: last, ch: editor.getLine(last).length });
     editor.setCursor({ line, ch: 0 });
+    editor.focus();
+    leaveTable(leaf);
     editor.scrollIntoView({ from: { line: Math.max(0, head - 1), ch: 0 }, to: { line: line + 3, ch: 0 } }, true);
   }
 
@@ -192,7 +196,9 @@ export class PracticeService implements CardHost {
     this.host.app.workspace.detachLeavesOfType(OLD_VIEW);
     // levelsShown is new in 0.2.0: people who saw the old practice note still get the levels once
     if (s.levelsShown) return;
-    const aiNext = !s.aiSetupDone && platform.cli;
+    // No AI step at the start (user 12-19): what works locally comes first; the AI window opens the first time you
+    // press Tab on ;; with AI off, or from the settings
+    const aiNext = false;
     new WelcomeModal(this.host.app, aiNext, c => void this.chose(c, aiNext)).open();
   }
 
@@ -211,4 +217,21 @@ export class PracticeService implements CardHost {
     if (aiNext) this.host.openAiSetup(next);
     else next();
   }
+}
+
+/**
+ * A table you just wrote is edited in its own little cell editor inside the note's editor: the keyboard stays there
+ * even when the note's cursor moves, and focusing the note does nothing (it counts as focused already), so the next
+ * level's words went into the old table (user 12-19, twice). The keys go to the note's own text, checked again two
+ * frames later (the table may take them back as it redraws), at most three times.
+ */
+export function leaveTable(leaf: WorkspaceLeaf, tries = 3) {
+  const cm = (leaf.view as unknown as { editor?: { cm?: { contentDOM: HTMLElement } } }).editor?.cm;
+  const doc = leaf.view.containerEl.ownerDocument, win = doc.defaultView ?? window;
+  const inTable = () => { const el = doc.activeElement as HTMLElement | null; return !!el && leaf.view.containerEl.contains(el) && !!el.closest(".cm-table-widget, .table-cell-wrapper, table"); };
+  if (inTable()) {
+    (doc.activeElement as HTMLElement).blur();
+    cm?.contentDOM.focus({ preventScroll: true });
+  }
+  if (tries > 1) win.requestAnimationFrame(() => win.requestAnimationFrame(() => { if (inTable()) leaveTable(leaf, tries - 1); }));
 }

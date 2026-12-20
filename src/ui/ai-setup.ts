@@ -36,7 +36,7 @@ export class AiSetupModal extends Modal {
 
   async check() {
     const p = this.plugin, s = p.settings;
-    const providers = listProviders().filter(pr => !pr.http); // a web API is set up in the settings (address + key)
+    const providers = listProviders().filter(pr => !pr.http && !pr.advanced); // a web API is set up in the settings (address + key)
     for (const pr of providers) this.states[pr.id] = "checking";
     this.draw();
     await Promise.all(providers.map(async pr => {
@@ -59,9 +59,12 @@ export class AiSetupModal extends Modal {
     el.empty();
     const how = KEYS.ai ? `${KEYS.ai} ${T("或", "or")} ;;` : ";;";
     el.createEl("p", { cls: "tl-setup-why", text: T(
-      `平时的提示不用 AI。AI 用来续写、改写，或把白话变成公式（${how}）。选一种方式开启；跳过的话什么都不会发出去。`,
-      `Hints work without AI. AI continues, rewrites, or turns plain words into formulas (${how}). Pick one way to turn it on; if you skip, nothing is ever sent.`) });
-    const tools = listProviders().filter(x => !x.http);
+      `公式、清单、表格这些提示都在本地，不用 AI。AI 用来回答 ${how} 后面写的要求，比如续写、改写、解释。选一种方式开启；跳过的话笔记内容什么都不会发出去。`,
+      `Formula, list and table hints all work locally, without AI. AI answers what you write after ${how}: go on writing, rewrite, explain. Pick one way to turn it on; if you skip, nothing from your notes is ever sent.`) });
+    el.createEl("p", { cls: "tl-setup-why", text: T(
+      "下面先看看这台电脑上有没有装 Claude Code 或 Codex、有没有登录：可能会让它回答一句很短的测试，不带任何笔记内容。",
+      "Below, it looks whether Claude Code or Codex is installed and signed in on this computer: it may ask one very short test question, with nothing from your notes.") });
+    const tools = listProviders().filter(x => !x.http && !x.advanced);
     if (tools.length) {
       el.createDiv({ cls: "tl-setup-group", text: T("用电脑上的程序（走你的订阅）", "Use a program on this computer (your subscription)") });
       for (const pr of tools) this.row(el, pr);
@@ -85,11 +88,11 @@ export class AiSetupModal extends Modal {
     const info = row.createDiv({ cls: "tl-setup-info" });
     info.createDiv({ cls: "tl-setup-name", text: pr.name });
     const sub = st === "checking" || !st ? T("检测中…（会发一个很小的测试请求）", "Checking… (one tiny test request)")
-      : st instanceof Error ? "✗ " + st.message.slice(0, 120)
+      : st instanceof Error ? plainError(pr.name, st)
       : !st.path ? T("还没安装", "Not installed")
       : `v${st.version ?? "?"} · ` + (st.signedIn ? T("✓ 已就绪", "✓ Ready") : T("还没登录", "Not signed in"));
     info.createDiv({ cls: "tl-setup-sub" + (this.ready(st) ? " is-ok" : ""), text: sub });
-    if (!st || st === "checking" || st instanceof Error) return;
+    if (!st || st === "checking") return;
     const acts = row.createDiv({ cls: "tl-setup-acts" });
     const btn = (text: string, primary: boolean, run: () => void | Promise<void>) => {
       const b = acts.createEl("button", { text, cls: primary ? "mod-cta" : "" });
@@ -97,7 +100,7 @@ export class AiSetupModal extends Modal {
     };
     const term = (cmd: string, hint: string) => { openTerminal(cmd, LANG === "zh"); this.hint = hint; this.draw(); };
     const copy = (cmd: string) => { void navigator.clipboard.writeText(cmd); new Notice(T("已复制：", "Copied: ") + cmd); };
-    if (!st.path) {
+    if (st instanceof Error || !st.path) {
       btn(T("安装", "Install"), true, () => term(pr.command("install", null), T(
         "已打开一个窗口运行官方安装命令。装完回来点「重新检测」。", "A window is running the official install command. When it finishes, click Check again.")));
       btn(T("复制命令", "Copy command"), false, () => copy(pr.command("install", null)));
@@ -111,4 +114,19 @@ export class AiSetupModal extends Modal {
       });
     } else acts.createSpan({ cls: "tl-setup-inuse", text: T("正在用", "In use") });
   }
+}
+
+/**
+ * A check that failed, in plain words with what to do (user 12-19: "no path in a page" told a beginner nothing).
+ * The buttons under it (install, copy the command) stay.
+ */
+export function plainError(name: string, e: Error): string {
+  const m = e.message;
+  if (/ENOENT|not found|no path|找不到|cannot find|is not recognized/i.test(m))
+    return T(`✗ 没在这台电脑上找到 ${name}：点「安装」，装好后点「重新检测」`, `✗ ${name} was not found on this computer: click Install, then Check again`);
+  if (/timed? ?out|超时|ETIMEDOUT/i.test(m))
+    return T(`✗ ${name} 太久没回话（可能正在更新）：等一会儿点「重新检测」`, `✗ ${name} took too long to answer (it may be updating): wait a little, then Check again`);
+  if (/EACCES|permission|权限/i.test(m))
+    return T(`✗ 没有权限运行 ${name}：用你平时的终端运行一次它，再回来点「重新检测」`, `✗ No permission to run ${name}: run it once in your usual terminal, then Check again`);
+  return T(`✗ ${name} 没检测成功：可以先点「安装」或「复制命令」在终端里运行。原因：`, `✗ Checking ${name} did not work: try Install, or Copy command and run it in a terminal. Reason: `) + m.slice(0, 80);
 }

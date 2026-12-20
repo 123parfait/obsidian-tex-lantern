@@ -53,6 +53,8 @@ export const codex: AiProvider = {
   async ask({ command: configured, model, prompt, images, timeoutMs, deadline, onUsage, onRetry, onPartial, queue, onPath, check, onModel, effort, parallel, lanes, onStop }) {
     const command = resolveCommand("codex", configured), key = command + "|" + model;
     const end = deadline ?? Date.now() + timeoutMs;
+    // Deep requests think at medium: at high Codex often writes nothing for minutes (user, 12-18), Claude writes as it thinks
+    effort = effort === "high" ? "medium" : effort;
     // Codex takes how hard to think with each request: quick and deep requests share its processes
     const r = await pool.ask({ command, model, prompt, images, timeoutMs, deadline: end, onUsage, onPartial, queue, effort, parallel, lanes, onStop });
     if (r) { onPath?.(r.warm); if (r.model) onModel?.(r.model); return r.reply; }

@@ -9,7 +9,7 @@ TeX Lantern has no sign-up, telemetry or backend of its own. **AI is off by defa
 - **Learn from my notes** indexes formulas, words and notation in notes you open or edit. The index lives in `.obsidian/plugins/tex-lantern/learned/`. A full scan requires **Learn from the whole vault once**. Turning this learning option off clears its index.
 - **Learn from my choices** controls habit learning. The plugin keeps preferences, accepted patterns, shortcuts and reusable answers in its settings. Review, export or delete them in **My habits**. A shortcut definition such as `;;labx means Experimental methods` is handled locally. A rule such as `;;from now on write vectors in bold` can go to AI with later requests.
 - **Clipboard** access is for actions such as copying an installation command or exporting habits. Paste an export yourself to import it.
-- **Discussions** (the earlier requests and answers of a `;;` / `;;;` discussion, and what AI read in pictures) are kept in memory only. They are not written to disk and are gone when the plugin stops or Obsidian closes.
+- **Discussions**: the requests and answers of a `;;;` discussion (not of `;;`), what AI read in its pictures (never the pictures), and what you kept with the keyboard are saved on this device in `.obsidian/plugins/tex-lantern/talks.json`, so a discussion can go on after Obsidian restarts while its `;;;` line is still in the note. Nothing in this file is sent to AI unless you go on with that same discussion, and it is never sent along with another discussion. Discussions in folders where AI is off are never saved. They are kept 30 days after last use by default (at most 300 discussions); change this or **Clear all** under **Advanced → Keep discussions for** (0 = none are saved).
 - If you sync or share the plugin folder, check which settings, learned files and exported habits are included.
 
 ## Desktop tools and files outside the vault
@@ -17,6 +17,8 @@ TeX Lantern has no sign-up, telemetry or backend of its own. **AI is off by defa
 The setup wizard can look for Claude Code and Codex and run them to check their versions and sign-in status. If a tool cannot report whether you are signed in, the check may send a short test prompt asking for “OK”. That check includes no note text.
 
 TeX Lantern uses the system temporary directory as a working directory for these tools. For Codex, it can write an instructions file and read and delete a temporary answer file. A picture that goes with a `;;;` request is handed to Codex as a file: the one in your vault, or, when it had to be made smaller, a copy in the temporary directory that is deleted when the request ends. It can also read `config.toml` in `CODEX_HOME` (normally `~/.codex`) to find the names of MCP servers to disable for the session.
+
+An **ACP program** (Advanced, desktop only: Gemini CLI, Copilot CLI and others that speak the Agent Client Protocol) is started with the launch line you enter, in a new empty folder in the system temporary directory that is deleted when it stops. TeX Lantern tells it that it can neither read nor write files nor run a terminal, refuses every permission it asks for, and gives it no MCP servers. It uses that program's own signed-in account.
 
 ## What can go to AI?
 

@@ -6,7 +6,7 @@ import type { EditorState } from "@codemirror/state";
 import { MathCtx, Suggestion, bySure, byFit, contextAt, enHint, mathContext, spaceTable, suggest } from "../core";
 import { LEADS_TO_FORMULA, formulaByName, formulaGuesses, formulasNamedIn, guessContext, messySpan, rewriteSuggestion } from "../features/formula-guess";
 import { intentRules } from "../features/intents";
-import { askItems, askedOn, bareItems, bareOn, placeOf } from "./ask";
+import { askItems, askedOn, bareItems, bareOn, lineFormulaItems, lineSpokenItems, placeOf, tooLongItems, tooLongOn } from "./ask";
 import type { Learner } from "../learning/learner";
 import { Habits, contextKey } from "../learning/habits";
 import { ownFor, ownItems } from "../learning/own-words";
@@ -105,6 +105,8 @@ export class SuggestionService {
     if (asked) return { items: askItems(asked, pos - lineBefore.length + asked.start, pos, { words: this.d.settings().habits.words, memory: this.d.memory(), aiOn: this.d.aiAskOn?.() ?? false, ownLine: !lineBefore.slice(0, asked.start).trim() && !lineAfter.trim(), inMath: ctx.zone === "math" }), ctx, fm: false };
     // ";;" alone (nothing asked yet): one line says what it can do right here
     const bare = !fm && (ctx.zone === "text" || ctx.zone === "math") ? bareOn(lineBefore, this.d.settings().askTrigger) : null;
+    const long = !asked && !bare && !fm && (ctx.zone === "text" || ctx.zone === "math") ? tooLongOn(lineBefore, this.d.settings().askTrigger) : null;
+    if (long) return { items: tooLongItems(long, pos, pos), ctx, fm: false };
     if (bare) return { items: bareItems(bare.deep, placeOf(textBefore, lineBefore, bare.start, ctx.zone === "math"), pos - lineBefore.length + bare.start, pos, this.d.aiAskOn?.() ?? false), ctx, fm: false };
     // Code blocks, `inline code`, the ``` line: only what suggest() allows there, nothing learned or guessed
     if (!fm && ctx.zone !== "text" && ctx.zone !== "math") return { items: suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, fm: false };
@@ -114,8 +116,12 @@ export class SuggestionService {
     if (!fm) raw = [...ownItems({ lineBefore, lineAfter, pos, zone: ctx.zone === "math" ? "math" : "text", inFormula: ctx.mode !== "none",
       mine: habits.d.mine, short: habits.d.short, byName: n => formulaByName(n)?.tex ?? null }), ...raw];
     // No symbol typed yet: a short line that names a structure ("表格", "todo") → that structure
+    // A line that is only a formula's name: that formula (your own formula for those words comes first)
+    if (!fm && ctx.mode === "none" && !raw.some(x => x.id.startsWith("own"))) raw = [...lineFormulaItems(lineBefore, lineAfter, pos), ...raw];
     if (!fm && ctx.mode === "none")
       raw = [...intentRules(lineBefore, lineAfter, pos, this.d.settings().habits.words, textBefore.length === lineBefore.length), ...raw];
+    // A line that is only math in words: that formula, when nothing else is offered
+    if (!fm && ctx.mode === "none" && !raw.some(x => x.insert)) raw = [...lineSpokenItems(lineBefore, lineAfter, pos), ...raw];
     // Just opened $ / $$ with nothing inside: guess the whole formula (named formula, your notes, AI)
     const guesses = !fm && ctx.mode !== "none" && pos === ctx.start && (!lineAfter.trim() || lineAfter.startsWith("$")) ? this.guessWhole(textBefore, ctx, lineAfter, pos) : [];
     // Long, messy plain-text math the rules leave alone: the same math you took before (free), else AI's formula

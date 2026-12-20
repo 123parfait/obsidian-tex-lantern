@@ -10,7 +10,8 @@ import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetTy
 import type { AskImage } from "../ai/provider";
 import type { Attached } from "../context/attached";
 import type { NotesHost } from "../services/attach-notes";
-import { T } from "../i18n";
+import { KEYS, T } from "../i18n";
+import { platform } from "../platform";
 import type { Followed } from "../services/task-follow";
 import type { TalkView } from "../services/task-talks";
 import { askLine, askState } from "./talk-ask";
@@ -64,6 +65,9 @@ export function talkStatus(v: TalkView, now = Date.now()): string {
   const l = v.live;
   if (!l) return !v.unread ? "" : v.asks ? T("AI 在问你", "AI asks you") : T("✓ 好了", "✓ ready");
   if (l.state === "queued") return T("排队中", "waiting");
+  // Thinking for a while with nothing written yet (Codex thinks it all through first): said so, it is not stuck
+  // After a minute with nothing yet: what it waits for, and how long (user 12-19)
+  if (l.state === "running" && !l.partial && l.mode === "deep" && now - l.startedAt > 60_000) return T("等第一段回答 · 已等 ", "waiting for the first part · ") + secs(l.startedAt, now);
   if (l.state === "running") return (l.partial ? T("正在写", "writing") : l.mode === "deep" ? T("正在想", "thinking") : T("正在写", "writing")) + " · " + secs(l.startedAt, now);
   if (l.state === "failed") return T("没写成", "failed");
   return l.asked ? T("AI 在问你", "AI asks you") : T("✓ 好了", "✓ ready");
@@ -152,6 +156,8 @@ class TalkBlock extends WidgetType {
     }
     if (busy && l?.partly) head.createSpan({ cls: "tl-talk-note", text: T("笔记较长，只读了这里前后的一部分", "long note: only the part around here was read") });
     const right = head.createSpan({ cls: "tl-talk-right" });
+    // From the line above, the keys into the box (hidden once the cursor is in it); none on a touch screen
+    if (!platform.touch && v.rounds.some(r => !r.asked)) right.createSpan({ cls: "tl-talk-keyhint", text: T(`↓ 挑句子 · ${KEYS.ai} 追问`, `↓ pick sentences · ${KEYS.ai} ask more`) });
     if (busy) tap(right.createEl("button", { cls: "tl-talk-stop", text: T("停止", "Stop") }), () => this.host.stop(talk));
     right.createSpan({ cls: "tl-talk-fold", text: T("⌃ 收起", "⌃ Fold") });
   }
@@ -160,6 +166,8 @@ class TalkBlock extends WidgetType {
     const { talk, open } = this.spec, v = this.v;
     const head = dom.querySelector<HTMLElement>(".tl-talk-head");
     if (!head) return;
+    // The first answer failed: only the reason and Retry, no keys or ask line for a talk that has nothing yet (user 12-19)
+    dom.toggleClass("is-first-failed", !v.rounds.length && v.live?.state === "failed");
     head.empty();
     if (open) this.openHead(head); else this.lineHead(head);
     const fold = head.querySelector<HTMLElement>(".tl-talk-fold");
@@ -183,6 +191,32 @@ class TalkBlock extends WidgetType {
     askState(dom, talk, v, this.host);
     petSync(dom, v.live?.state === "running" || v.live?.state === "queued", v.rounds.length + (v.live?.state === "ready" ? 1 : 0));
   }
+}
+
+/**
+ * A discussion box drawn outside the note (a column of the ready panel, editor/ready-panel.ts): the very same box,
+ * drawn from the same state, so going on asking, picking, quoting and inserting all work the same there.
+ */
+export function boxFor(view: EditorView, talk: number, host: TalkBlockHost, pet: boolean): { dom: HTMLElement; update(pet: boolean): void } {
+  const spec = { talk, at: 0, open: true };
+  let last = new TalkBlock(spec, host.view(talk), host, pet);
+  const dom = last.toDOM(view);
+  dom.querySelector(".tl-talk-after")?.remove(); // under a column there is no note to go on writing in
+  dom.addClass("in-panel");
+  return { dom, update(on: boolean) {
+    const next = new TalkBlock(spec, host.view(talk), host, on);
+    if (next.eq(last)) return;
+    last = next;
+    if (next.updateDOM(dom, view)) return;
+    // Built again (the bunny came to the column you went into): the keys stay where they were, the caret too
+    // Whatever had the keys in this column keeps them (an answer coming back used to leave them nowhere; user 12-19)
+    const act = dom.ownerDocument.activeElement, was = act && dom.contains(act) ? act : null, input = was?.tagName === "TEXTAREA" && dom.contains(was) ? was as HTMLTextAreaElement : null;
+    const inBody = !input && !!was && !!dom.querySelector(".tl-talk-body")?.contains(was), at = input ? [input.selectionStart, input.selectionEnd] : null;
+    const fresh = next.toDOM(view); fresh.querySelector(".tl-talk-after")?.remove(); fresh.addClass("in-panel"); dom.replaceChildren(...Array.from(fresh.childNodes)); dom.className = fresh.className;
+    const line = dom.querySelector<HTMLTextAreaElement>(".tl-talk-input");
+    if (input && line) { if (!line.value && input.value) line.value = input.value; line.focus({ preventScroll: true }); if (at) line.setSelectionRange(at[0], at[1]); }
+    else if (inBody) dom.querySelector<HTMLElement>(".tl-talk-body")?.focus({ preventScroll: true });
+  } };
 }
 
 export function makeTalkBlocks(host: TalkBlockHost): Extension {

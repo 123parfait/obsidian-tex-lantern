@@ -127,7 +127,8 @@ await (async () => {
     box.followUp(e.view, talk, "再正式一点");
     eq("4b taken: while the follow-up is at work Tab takes nothing and does not indent the line", [e.tab(), e.doc], [true, taken]);
     sent[1].ok("第二版。"); await tick(); await tick();
-    eq("4b taken: the new round is back: Tab puts it in under the first, the box folds", [e.tab(), e.doc, open().includes(true)], [true, "上文。\n第一版。\n\n第二版。\n\n下文。", false]);
+    // (0.5.2, user 12-18: the answer taken still stands unchanged, so the new round takes its place)
+    eq("4b taken: the new round is back: Tab puts it in place of the first, the box folds", [e.tab(), e.doc, open().includes(true)], [true, "上文。\n第二版。\n下文。", false]);
     eq("4b taken: one undo takes it out again", [e.undo(), e.doc], [true, taken]);
   }
 

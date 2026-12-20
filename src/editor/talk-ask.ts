@@ -127,7 +127,8 @@ export function askState(dom: HTMLElement, talk: number, v: TalkView, host: Talk
   const input = dom.querySelector<HTMLTextAreaElement>(".tl-talk-input"), ask = dom.querySelector<HTMLElement>(".tl-talk-ask");
   if (!input || !ask) return;
   const busy = v.live?.state === "running" || v.live?.state === "queued";
-  input.placeholder = v.asks ? T("补充信息…", "Tell AI more…") : busy ? T("继续追问…（可以先打下一句，排队发）", "Ask more… (type ahead: it is sent when this answer is back)") : platform.touch ? T("继续追问…", "Ask more…") : T("继续追问…（可粘贴图片、拖入笔记，📎 或 [[ 选笔记）", "Ask more… (paste pictures, drop notes, 📎 or [[ for a note)");
+  // Short (user 12-18): pasting pictures, dropping notes and [[ are said on 📎 and in the list of keys
+  input.placeholder = v.asks ? T("补充信息…", "Tell AI more…") : busy ? T("追问…（可以先打，排队发）", "Ask more… (sent when this answer is back)") : T("追问…", "Ask more…");
   // A question brought back to be edited is in the line now (only ever into an empty one)
   const draft = host.drafts.get(talk) ?? "";
   if (draft !== input.value && draft.trim() !== input.value.trim()) input.value = draft;

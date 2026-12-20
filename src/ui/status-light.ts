@@ -1,3 +1,4 @@
+import { localThisWeek } from "../ai/usage";
 import { Notice } from "obsidian";
 import type { AiCtx, ShellCtx } from "../plugin-context";
 import { LANG, T } from "../i18n";
@@ -13,7 +14,10 @@ export function addStatusLight(plugin: AiCtx & ShellCtx) {
   const paint = () => {
     light.setText(plugin.settings.enabled ? "✦ TeX" : "✧ TeX");
     light.toggleClass("is-off", !plugin.settings.enabled);
-    light.setAttr("aria-label", plugin.settings.enabled ? T("TeX Lantern 提示中，点一下暂停", "TeX Lantern on — click to pause") : T("TeX Lantern 已暂停，点一下继续", "TeX Lantern paused — click to resume"));
+    // What it wrote for you locally this week, with no AI (user 12-19: the local part should be seen)
+    const local = localThisWeek(plugin.ai.usage.days());
+    const week = local ? T(` · 这周本地帮你写了 ${local} 处，不花 AI`, ` · wrote ${local} thing${local === 1 ? "" : "s"} for you locally this week, no AI`) : "";
+    light.setAttr("aria-label", (plugin.settings.enabled ? T("TeX Lantern 提示中，点一下暂停", "TeX Lantern on — click to pause") : T("TeX Lantern 已暂停，点一下继续", "TeX Lantern paused — click to resume")) + week);
     const p = plugin.aiProblem;
     warn.toggleClass("is-hidden", !p);
     if (p) {
@@ -24,6 +28,7 @@ export function addStatusLight(plugin: AiCtx & ShellCtx) {
   };
   paint();
   plugin.paintLight = paint;
+  plugin.registerDomEvent(light, "mouseenter", paint); // the count of the week is fresh when you point at it
   light.onClickEvent(async () => {
     plugin.settings.enabled = !plugin.settings.enabled;
     await plugin.saveNow();

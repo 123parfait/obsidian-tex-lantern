@@ -80,8 +80,8 @@ await (async () => {
     s.aiOffPaths = ["私人/"];
     const e = editor("", 0, "私人/想法.md");
     e.type(";;写一句开场白");
-    eq("off: the ;; line says AI is off here", [e.ghost?.id, /关掉了 AI/.test(e.ghost?.hint ?? "")], ["ask-off", true]);
-    eq("off: Tab sends nothing", [e.tab(), sent.length], [false, 0]);
+    eq("off: the ;; line says AI is off here", [e.ghost?.id, /关掉了 AI/.test(e.ghost?.hint ?? "")], ["ask-off-here", true]);
+    eq("off: Tab sends nothing (and does not indent)", [e.tab(), sent.length], [true, 0]);
     eq("off: sending by hand is refused too", tasks.send(e.view, 0, "写一句开场白"), null);
     const local = editor("", 0, "私人/想法.md");
     local.type(";;三阶单位矩阵");

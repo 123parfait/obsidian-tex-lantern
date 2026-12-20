@@ -24,7 +24,7 @@ export function sendsLine(about: About, rounds: number): string {
 
 /** ";;" where AI is off (settings › AI context): said instead of what Tab would send; nothing is sent. */
 export function offHere(s: Suggestion): Suggestion {
-  return { ...s, id: "ask-off", insert: "", sends: undefined, keepHint: true,
+  return { ...s, id: "ask-off-here", insert: "", sends: undefined, keepHint: true,
     hint: T("这里关掉了 AI（设置 › AI 上下文），本地补全照常", "AI is off here (settings › AI context); local suggestions still work") };
 }
 

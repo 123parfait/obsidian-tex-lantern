@@ -43,11 +43,11 @@ await (async () => {
     eq("taken: its line says an answer waits, wherever the cursor is", [talkBlocks(e.v.state, box).map(b => [b.talk, b.open]), talkStatus(tasks.desk.view(talk))], [[[talk, false]], "✓ 好了"]);
     box.read(talk);
     eq("taken: looked at → the line shows only at the answer again", talkBlocks(e.v.state, box).length, 0);
-    // the round goes in below the answer you took, as one step
-    eq("put below: the newest round goes in under the answer, nothing is replaced", [box.insert(e.view, talk), e.doc.includes("Some text before.\nApples are red.\n\nRed apples.\n\nText after.")], [true, true]);
-    eq("put below: the discussion is reached from both answers now, and both rounds say they are in the note", [e.anchors.length, e.doc.slice(e.anchors[0].from, e.anchors[0].to), tasks.desk.view(talk).rounds.map(r => r.taken)], [1, "Apples are red.\n\nRed apples.", [true, false, true]]);
+    // the round takes the place of the answer you took, as it still stands unchanged (0.5.2, user 12-18), as one step
+    eq("put over: the newest round takes the place of the unchanged answer", [box.insert(e.view, talk), e.doc === taken.replace("Apples are red.", "Red apples.")], [true, true]);
+    eq("put over: the discussion is reached from the new answer, only that round says it is in the note", [e.anchors.length, e.doc.slice(e.anchors[0].from, e.anchors[0].to), tasks.desk.view(talk).rounds.map(r => r.taken)], [1, "Red apples.", [false, false, true]]);
     e.undo();
-    eq("put below: one undo takes it out again, and the discussion is still there", [e.doc === taken, e.anchors.map(a => e.doc.slice(a.from, a.to))], [true, ["Apples are red."]]);
+    eq("put over: one undo gives the old answer back, and the discussion is still there", [e.doc === taken, e.anchors.map(a => e.doc.slice(a.from, a.to))], [true, ["Apples are red."]]);
   }
 
   // A follow-up that fails stays in the discussion as a message of its own; the line you are typing is never touched

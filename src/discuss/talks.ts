@@ -1,7 +1,7 @@
 // The discussion layer: what each discussion remembers. Every request opens a discussion where it stands; a request
 // typed right below it (no empty line between) goes on with it. A discussion remembers only its own back-and-forth
 // (what was asked, what came back): discussions never share memory, the note itself is the only way between them.
-// Kept in memory only, never written to disk: closing Obsidian forgets them. No Obsidian, no editor here.
+// Kept in memory; deep ones are also kept on this device by discuss/history.ts (told through `changed`). No Obsidian, no editor here.
 
 /** One round: what was asked and what came back. */
 export interface Round {
@@ -59,7 +59,8 @@ const sizeOf = (t: Talk) => t.rounds.reduce((n, r) => n + r.request.length + r.a
 
 export class Talks {
   private talks = new Map<number, Talk>();
-  constructor(private opts: { now?: () => number; keep?: number; busy?: (talk: number) => boolean } = {}) {}
+  constructor(private opts: { now?: () => number; keep?: number; busy?: (talk: number) => boolean; changed?: (talk: number) => void } = {}) {}
+  private told(id: number) { this.opts.changed?.(id); }
 
   private now() { return this.opts.now ? this.opts.now() : Date.now(); }
 
@@ -77,7 +78,14 @@ export class Talks {
     // Too many rounds: the second oldest goes (the first one says what the discussion is about)
     if (t.rounds.length > MAX_ROUNDS) t.rounds.splice(1, 1);
     t.usedAt = this.now();
+    this.told(id);
     this.trim();
+  }
+
+  /** A discussion kept on this device comes back as talk `id` (its rounds now belong to task `task`; none = taken). */
+  revive(id: number, note: string, task: number, from: { rounds: readonly Omit<Round, "task">[]; seen: string; pick?: number; deep: boolean }) {
+    const t: Talk = { id, note, rounds: from.rounds.map(r => ({ ...r, task })), seen: from.seen, deep: from.deep, unread: false, usedAt: this.now(), ...(from.pick !== undefined ? { pick: from.pick } : {}) };
+    this.talks.set(id, t);
   }
 
   /** A task's answer went into the note: its last round counts as taken (the answer kept, the request line gone). */
@@ -91,6 +99,16 @@ export class Talks {
       if (answer === undefined || r.answer.endsWith(answer) || r.answer === answer) { r.taken = true; break; }
     }
     t.usedAt = this.now();
+    this.told(id);
+  }
+
+  /** Ctrl+Z gave back a request whose answer was taken: that round is not taken any more. */
+  untaken(id: number, task: number) {
+    const t = this.talks.get(id);
+    const r = t && [...t.rounds].reverse().find(x => x.task === task && x.taken);
+    if (!r) return;
+    r.taken = false;
+    this.told(id);
   }
 
   /**
@@ -102,6 +120,7 @@ export class Talks {
     if (!t) return;
     if (!t.rounds.some(r => r.task === task && r.taken)) t.rounds = t.rounds.filter(r => r.task !== task);
     if (!t.rounds.length) this.talks.delete(id);
+    this.told(id);
   }
 
   /** What a discussion sends back to AI: the first round and the last few, each cut short, all together capped. */
@@ -132,6 +151,7 @@ export class Talks {
     const t = this.talks.get(id);
     if (!t || !t.rounds[index] || t.rounds[index].asked) return false;
     t.pick = index;
+    this.told(id);
     return true;
   }
 
@@ -139,7 +159,7 @@ export class Talks {
   unread(id: number, on: boolean) { const t = this.talks.get(id); if (t) t.unread = on; }
 
   /** AI read pictures for a deep request of this discussion: kept for its later rounds (the newest reading replaces the older). */
-  saw(id: number, seen: string) { const t = this.talks.get(id); if (t && seen) t.seen = clip(seen, RECALL_ANSWER); }
+  saw(id: number, seen: string) { const t = this.talks.get(id); if (t && seen) { t.seen = clip(seen, RECALL_ANSWER); this.told(id); } }
   seenIn(id: number): string { return this.talks.get(id)?.seen ?? ""; }
 
   /** The answer taken last in a discussion (to find it again when its note is opened again), or "". */

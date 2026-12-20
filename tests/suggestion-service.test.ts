@@ -77,9 +77,9 @@ setLang("zh");
 }
 {
   // Inside the properties block: tags you used before
-  const app = fakeApp(["---\ntags: [电机]\n---\n正文"]);
-  const got = app.service.candidates(at("---\ntags: [电"));
-  eq("service: tag from your notes in properties", got.some(s => s.insert.includes("机")), true);
+  const app = fakeApp(["---\ntags: [读书]\n---\n正文"]);
+  const got = app.service.candidates(at("---\ntags: [读"));
+  eq("service: tag from your notes in properties", got.some(s => s.insert.includes("书")), true);
 }
 {
   // What is shown: hint with the user's keys, faded once learned, English text, hint-only counted as seen

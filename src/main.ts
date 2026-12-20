@@ -39,11 +39,13 @@ import { AiService } from "./services/ai-service";
 import { PracticeService } from "./services/practice-service";
 import { pictureHost } from "./services/image-load";
 import { TaskService } from "./services/task-service";
+import { fileIo } from "./services/task-history";
 import { makeTaskView } from "./editor/task-view";
 import { makeTalkBlocks } from "./editor/talk-block";
+import { makeReadyPanel } from "./editor/ready-panel";
 import { makeReadyBubble } from "./editor/ready-bubble";
 import { notesHost } from "./services/attach-notes";
-import { bubbleHost, talkBlockHost, taskViewHost } from "./services/task-hosts";
+import { bubbleHost, panelHost, taskViewHost } from "./services/task-hosts";
 import { makeSelGuard } from "./editor/sel-guard";
 import { AiProblem, checkAi } from "./services/ai-health";
 import { getApiKey, setApiKey } from "./settings/api-key";
@@ -81,7 +83,8 @@ export default class TexLantern extends Plugin implements PluginContext {
       await a.write(p, text);
     },
   });
-  private learnedPath(k: number) { return `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/learned/${k}.json`; }
+  private get ownDir() { return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`; }
+  private learnedPath(k: number) { return `${this.ownDir}/learned/${k}.json`; }
   readonly aiService = new AiService(this);
   /** AI tasks: ";;" and ";;;" requests that work in the background and wait at their place. */
   readonly tasks = new TaskService({
@@ -95,6 +98,7 @@ export default class TexLantern extends Plugin implements PluginContext {
     noteOf: state => this.noteOf(state),
     preview: (state, items) => attachPreview(state, items),
     took: kind => this.aiService.client.usage.accepted(kind),
+    historyIo: fileIo(this.app.vault.adapter, this.ownDir), // deep discussions kept on this device (plugin folder only)
     ...pictureHost(() => this.app, () => this.settings, () => this.saveSoon()),
   });
   readonly practice = new PracticeService(this);
@@ -228,6 +232,7 @@ export default class TexLantern extends Plugin implements PluginContext {
   saveNow(): Promise<void> {
     if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
     if (this.unloaded) return Promise.resolve();
+    this.tasks.history.settingsChanged(); // AI switched off somewhere, or kept for fewer days: those discussions go
     return this.saveData(forFile(this.settings, !platform.cli));
   }
   private unloaded = false;
@@ -253,7 +258,9 @@ export default class TexLantern extends Plugin implements PluginContext {
     const field = makeGhostField(this);
     this.ghostField = field;
     this.keymapSlot.push(makeKeymap(this, field));
-    this.registerEditorExtension([contextCarry, field, slotField, makeWatcher(this, field), makeTaskView(taskViewHost(this.tasks, st => this.noteOf(st)), field), makeTalkBlocks(talkBlockHost(this.tasks, () => this.settings.aiPet, notesHost(this.app, () => this.settings.aiOffPaths), v => this.noteOf(v.state))), makeReadyBubble(bubbleHost(this.tasks)),
+    // The discussion boxes, in place and in the side-by-side panel: one host, one state per discussion
+    const boxes = panelHost(this.tasks, () => this.settings.aiPet, notesHost(this.app, () => this.settings.aiOffPaths), v => this.noteOf(v.state));
+    this.registerEditorExtension([contextCarry, field, slotField, makeWatcher(this, field), makeTaskView(taskViewHost(this.tasks, st => this.noteOf(st), () => this.settings.readyTell === "none"), field), makeTalkBlocks(boxes), makeReadyPanel(boxes), makeReadyBubble(bubbleHost(this.tasks, () => this.settings.readyTell === "panel")),
       makeSelGuard({ on: () => this.settings.enabled && this.aiService.askOn(), trigger: () => this.settings.askTrigger, warm: () => this.aiWarm() }), this.keymapSlot, pairDeleteKeymap(this), makeMathView(this, field), makeSelectionWatcher(this, field), makeLineCheck(this, field), makeLineLeave(this), makePracticeCards(this.practice, field, () => this.settings.enabled)]);
     this.applyKeys(false);
     registerCommands(this);
@@ -267,6 +274,7 @@ export default class TexLantern extends Plugin implements PluginContext {
       // What was learned from your notes before: back from disk, a moment after start-up (no note is read)
       this.registerInterval(window.setTimeout(() => this.learning.start(), 2000));
       this.practice.firstRun();
+      void this.tasks.loadHistory();
       // Once Obsidian has settled: build what the first keystroke would otherwise wait for
       this.registerInterval(window.setTimeout(() => this.suggestions.warmUp(), 1500));
     });

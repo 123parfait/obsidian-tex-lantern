@@ -52,6 +52,8 @@ export interface CoachSettings {
   aiContext: AboutOpts;           // what a request says about its note: title, headings, tags (on); folder, other properties (off)
   aiOffPaths: string[];           // folders / notes / patterns where AI is off (one rule each, see context/privacy.ts)
   aiNoCap: boolean;                 // no daily limit on requests TeX Lantern sends by itself (off by default; modes that send none are not changed)
+  readyTell: ReadyTell;             // how a ready discussion tells you: the bubble + side-by-side panel (default), only the mark at its line, or nothing
+  talkKeepDays: number;             // days a deep discussion is kept on this device after it was last used (0 = none kept; default 30)
   aiPet: boolean;                   // the lantern bunny in the discussion boxes (on by default; picking works the same without it)
   aiParallelApi: number;            // AI requests at the same time with a web service (1–5, default 3)
   aiParallelCli: number;            // … and with a program on this computer (1–3, default 2): each one is a process
@@ -61,6 +63,11 @@ export interface CoachSettings {
 }
 /** The most AI requests at the same time: a web service takes more than programs on this computer (each is a process). */
 export const PARALLEL_API_MAX = 5, PARALLEL_CLI_MAX = 3;
+/** The longest a discussion may be kept on this device (days). */
+export const KEEP_DAYS_MAX = 365;
+/** How a ready discussion tells you: the bubble and the side-by-side panel, only the mark at its line, or nothing (you find it at its request). */
+export type ReadyTell = "panel" | "mark" | "none";
+export const READY_TELLS: ReadyTell[] = ["panel", "mark", "none"];
 const within = (v: unknown, min: number, max: number, or: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : or);
 /** How many AI requests may run at the same time with the AI in use. */
 export const parallelFor = (s: Pick<CoachSettings, "aiBackend" | "aiParallelApi" | "aiParallelCli">): number =>
@@ -69,7 +76,7 @@ export const parallelFor = (s: Pick<CoachSettings, "aiBackend" | "aiParallelApi"
 /** Fresh default settings (new objects each time, so nothing is shared between two loads). */
 export const defaults = (): CoachSettings => ({
   version: 5, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, learnHabits: true, showPreview: true, previewSize: null, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
-  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], aiNoCap: false, aiPet: true, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
+  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], aiNoCap: false, readyTell: "panel", talkKeepDays: 30, aiPet: true, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
 });
 export const DEFAULTS: CoachSettings = defaults();
 
@@ -104,6 +111,8 @@ export function migrateSettings(raw: unknown): CoachSettings {
   if (!["ask", "always", "never"].includes(s.aiImages)) s.aiImages = "ask";
   s.aiNoCap = s.aiNoCap === true;
   s.aiPet = s.aiPet !== false;
+  if (!READY_TELLS.includes(s.readyTell)) s.readyTell = "panel";
+  s.talkKeepDays = within(s.talkKeepDays, 0, KEEP_DAYS_MAX, 30);
   s.aiParallelApi = within(s.aiParallelApi, 1, PARALLEL_API_MAX, 3);
   s.aiParallelCli = within(s.aiParallelCli, 1, PARALLEL_CLI_MAX, 2);
   s.aiVision = Object.fromEntries(Object.entries(Object.assign({}, s.aiVision)).filter(([, v]) => typeof v === "boolean"));
@@ -188,3 +197,8 @@ export function chooseAi(s: CoachSettings, id: string, model: string, ready: boo
   s.aiConsent = id !== "off";
   s.aiReady = id === "off" ? null : ready;
 }
+
+/** "AI off" in the settings: nothing is sent any more, but the AI chosen before (and its model) stays for next time. */
+export function aiOff(s: CoachSettings) { s.aiConsent = false; }
+/** The AI the settings show as chosen: none while you have not said yes to it. */
+export const aiShown = (s: CoachSettings) => (s.aiConsent ? s.aiBackend : "off");

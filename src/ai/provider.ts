@@ -15,7 +15,7 @@ export interface ModelChoice {
 }
 
 /** How hard the AI should think: "low" for quick writing (";;"), "high" for deep requests (";;;"). */
-export type Effort = "low" | "high";
+export type Effort = "low" | "medium" | "high";
 
 /** A picture sent with a request (";;;" only): base64 data, and where it is on disk for programs that read files. */
 export interface AskImage { name: string; mime: "image/png" | "image/jpeg" | "image/webp"; data: string; path?: string }
@@ -82,6 +82,10 @@ export interface AiProvider {
   modelsFromProgram: boolean;
   /** Is it installed, which version, signed in? */
   inspect(configured: string): Promise<ToolState>;
+  /** The same for the model chosen, where the model names the program (ACP: which command-line AI). */
+  inspectFor?(configured: string, model: string): Promise<ToolState>;
+  /** Not offered in the first-run setup (chosen in the settings by those who want it). */
+  advanced?: boolean;
   /** The command a visible terminal runs for install / sign in / update. */
   command(action: "install" | "login" | "update", exe: string | null): string;
   /**

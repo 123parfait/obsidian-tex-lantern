@@ -6,7 +6,9 @@ import { T } from "./i18n";
 import { platform } from "./platform";
 import { AiSetupModal } from "./ui/ai-setup";
 import { HabitsModal } from "./ui/habits-modal";
+import { RecentTalksModal } from "./ui/recent-talks";
 import { checkNext } from "./editor/line-check";
+import { ctlOf, phoneSized } from "./editor/ready-panel";
 
 export function registerCommands(plugin: PluginContext) {
   // On every device (on a phone it can go on the toolbar above the keyboard): it only works once an AI is chosen
@@ -25,6 +27,23 @@ export function registerCommands(plugin: PluginContext) {
     editorCallback: (editor: Editor) => {
       const view = (editor as unknown as { cm?: EditorView }).cm;
       if (view) plugin.tasks.bringBack(view);
+    },
+  });
+  // Deep discussions kept on this device: search, then back to the place of one
+  plugin.addCommand({
+    id: "recent-discussions",
+    name: T("最近的讨论", "Recent discussions"),
+    callback: () => new RecentTalksModal(plugin.app, plugin.tasks).open(),
+  });
+  // The panel of this note's ready discussions, also when none of them is out of sight (the bubble only offers it then)
+  plugin.addCommand({
+    id: "open-ready-panel",
+    name: T("打开讨论好了的面板", "Open the panel of ready discussions"),
+    editorCallback: (editor: Editor) => {
+      const view = (editor as unknown as { cm?: EditorView }).cm, c = view ? ctlOf(view) : undefined;
+      if (view && phoneSized(view)) { new Notice(T("手机上不用并排面板：点「讨论好了」的提醒就会跳过去", "No side-by-side panel on a phone: tap the “ready” reminder to go there")); return; }
+      c?.open();
+      if (!c?.state.open) new Notice(T("这篇笔记里还没有讨论好了", "No discussion of this note is ready yet"));
     },
   });
   // Finding, installing and signing in to the AI programs: computers only

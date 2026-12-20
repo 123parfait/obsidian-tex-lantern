@@ -60,7 +60,7 @@ const anyAi = () => true;
 }
 
 // Which AI a device can use
-eq("computers: programs and web services", [windows, mac, linux].map(p => { usePlatform(p); return listProviders().map(x => x.id); }), [["claude", "codex", "openai"], ["claude", "codex", "openai"], ["claude", "codex", "openai"]]);
+eq("computers: programs and web services", [windows, mac, linux].map(p => { usePlatform(p); return listProviders().map(x => x.id); }), [["claude", "codex", "openai", "acp"], ["claude", "codex", "openai", "acp"], ["claude", "codex", "openai", "acp"]]);
 usePlatform(mobile);
 eq("phone: only web services", [listProviders().map(p => p.id), getProvider("claude"), getProvider("codex"), getProvider("openai")?.http], [["openai"], undefined, undefined, true]);
 
@@ -85,7 +85,7 @@ for (const lang of ["zh", "en"] as const) {
   eq(`phone settings draw, AI off (${lang})`, draw(), "");
   const note = aiRows({ ctx: p, refresh() {} })[0].desc ?? "";
   eq(`phone settings: says what works here and that the choice is this device's own (${lang})`, [/API key/.test(note), /(电脑上的选择不受影响|the computer keeps its own choice)/.test(note), /Alt|⌃/.test(note)], [true, true, false]);
-  settings.aiBackend = "openai"; settings.aiBaseUrl = "https://api.deepseek.com";
+  settings.aiBackend = "openai"; settings.aiBaseUrl = "https://api.deepseek.com"; settings.aiConsent = true;
   eq(`phone settings draw, web service chosen (${lang})`, draw(), "");
   const names = drawn.map(r => r.name ?? "");
   eq(`phone settings: key, check and model rows; no program path (${lang})`, [names.includes("API key"), names.filter(n => /^(检测|Check)$/.test(n)).length, names.some(n => /程序路径|Program path/.test(n))], [true, 1, false]);

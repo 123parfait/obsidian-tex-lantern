@@ -23,6 +23,8 @@ export interface RunnerHost {
   failure(code: string): void;
   /** AI may be asked right now (auto = a request TeX Lantern sends by itself): it is on, set up, and within its limits. */
   mayAsk(auto: boolean): boolean;
+  /** How long a deep request may stay quiet: before its first text, and between texts (ms; tests make them short). */
+  quiet?: { first: number; idle: number };
 }
 
 /** The request was not sent: AI is off for its note (settings › AI context), or AI was turned off meanwhile. */
@@ -44,6 +46,12 @@ export const knownAndOn = (paths: readonly string[], off: readonly string[]) => 
 
 /** The answer so far is passed on at most this often (ms). */
 const PARTIAL_EVERY = 120;
+/**
+ * A deep request is stopped when nothing comes for too long, not after a fixed time: no text yet after DEEP_TIMEOUT
+ * (it thinks first; Codex writes nothing until it has thought), or no new text for DEEP_IDLE once it writes. While text
+ * keeps coming it may go on up to DEEP_MAX. Stopped while writing, what is whole so far is kept (said to be cut short).
+ */
+export const DEEP_IDLE = 90_000, DEEP_MAX = 600_000;
 /** A quick request that hands text back changed (selected text, a change to an answer) may take this long. */
 const CHANGE_TIMEOUT = 90000;
 /**
@@ -68,12 +76,17 @@ export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prom
   const about = t.talk !== t.id || needsContext(t.asking);
   const long = deep || t.selected !== undefined || t.round > 0 || about, max = long ? MAX_DEEP_ANSWER : MAX_ANSWER;
   let shownAt = 0, stopped = false;
+  // Deep: a watch that stops it when nothing comes for too long (see DEEP_IDLE)
+  let stop: (() => void) | undefined, quiet = false, sofar = "", watch = 0;
+  const arm = () => { window.clearTimeout(watch); watch = window.setTimeout(() => { quiet = true; stop?.(); }, sofar ? host.quiet?.idle ?? DEEP_IDLE : host.quiet?.first ?? DEEP_TIMEOUT); };
+  if (deep) arm();
   return host.ask(prompt, {
     kind: t.mode, auto: t.auto, parallel: true, effort: deep ? "high" : "low", model: deep ? s.aiModelDeep ?? undefined : undefined,
-    timeoutMs: deep ? DEEP_TIMEOUT : long ? CHANGE_TIMEOUT : ASK_TIMEOUT, maxTokens: long ? LONG_TOKENS : QUICK_TOKENS,
-    onStop: stop => h.onCancel(stop), ...(images?.length ? { images } : {}), lanes: parallelFor(s),
+    timeoutMs: deep ? DEEP_MAX : long ? CHANGE_TIMEOUT : ASK_TIMEOUT, maxTokens: long ? LONG_TOKENS : QUICK_TOKENS,
+    onStop: fn => { stop = fn; h.onCancel(fn); }, ...(images?.length ? { images } : {}), lanes: parallelFor(s),
     onCut: () => { stopped = true; },
     onPartial: text => {
+      if (deep && text.length > sofar.length) { sofar = text; arm(); }
       const now = Date.now();
       if (now - shownAt < PARTIAL_EVERY) return;
       shownAt = now;
@@ -97,8 +110,14 @@ export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prom
     h.short();
     return kept;
   }).catch((e: unknown) => {
+    // Stopped by the watch: what is whole so far is the answer, said to be cut short; nothing yet = timed out
+    if (quiet && !h.cancelled()) {
+      const part = t.selected !== undefined || t.math ? "" : wholePieces(readAskAnswer(splitSeen(sofar).answer, Infinity) ?? "", max, true);
+      if (part && !askedBack(part)) { h.short(); return part; }
+      e = new Error("timeout");
+    }
     const code = e instanceof Error ? e.message : String(e);
     if (!h.cancelled() && code !== NO_IMAGES) host.failure(code); // pictures it cannot take: sent again without them
     throw e instanceof Error ? e : new Error(code);
-  });
+  }).finally(() => window.clearTimeout(watch));
 }

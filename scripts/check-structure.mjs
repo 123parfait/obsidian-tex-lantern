@@ -60,6 +60,10 @@ for (const f of files) {
       if (t.startsWith("..")) continue; // outside src (tests)
       target = area(t);
     } else target = "packages";
+    // The discussions kept on this device are read and written in one place only, which decides what may be kept
+    // (never sent: no prompt is built there)
+    if (spec.startsWith(".") && rel(resolve(dirname(f), spec)).replace(/\.ts$/, "") === "discuss/history" && !["services/task-history.ts", "discuss/history.ts"].includes(r))
+      problems.push(`${r}: only services/task-history.ts may use discuss/history.ts`);
     if (a === "services" && NO_SHELL.includes(target)) { problems.push(`${r}: services may not import ${target}`); continue; }
     const allowed = a.startsWith("features/") ? ALLOWED.feature(a) : ALLOWED[a];
     if (allowed && !allowed.includes(target) && !(target === "packages" && !NO_PACKAGES.includes(a)))

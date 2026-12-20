@@ -20,9 +20,9 @@ function write(autoPair: boolean) {
 
   // Title
   s.type("#"); see("# → space for a title", "heading"); tab("title", "heading");
-  quiet("the title", "«电机»«控制»实验笔记"); s.enter(); s.enter();
+  quiet("the title", "«读书»«笔记»整理"); s.enter(); s.enter();
   // Ordinary sentence (input method words arrive whole), then bold
-  quiet("a sentence", "今天做了«转速»测试，用的是«直流»«电机»，额定电压«24»V，测了«3»次，每次«10»分钟。"); s.enter();
+  quiet("a sentence", "今天做了«跑步»训练，用的是«新»«跑鞋»，配速«6»分钟，跑了«3»圈，每圈«10»分钟。"); s.enter();
   quiet("numbers in a sentence", "第1次和第2次的结果差不多，第3次稍微高一点，大概高了5%左右。"); s.enter();
   s.type("**重点"); see("**重点 → close bold", "close-bold"); tab("bold", "close-bold"); quiet("after bold", "是闭环。"); s.enter(); s.enter();
   // Numbered list from "1." and Tab through its boxes
@@ -124,7 +124,7 @@ function write(autoPair: boolean) {
   const doc = s.doc;
   eq(`e2e: the note is about 1000 characters (${doc.length})`, doc.length > 900, true);
   const want = [
-    "# 电机控制实验笔记", "**重点**是闭环。", "1. 接线\n2. 上电\n3. 测速", "- [ ] 写报告\n- [ ] 拍照\n- [ ] 整理数据\n\n转速公式",
+    "# 读书笔记整理", "**重点**是闭环。", "1. 接线\n2. 上电\n3. 测速", "- [ ] 写报告\n- [ ] 拍照\n- [ ] 整理数据\n\n转速公式",
     "$n = \\frac{60f}{p}$，其中 $f^{10}$ 是频率。", "$P = U^{10} / R$", "$\\frac{a}{b} + \\left( x+1 \\right)$",
     "所以 $3^{2}+4^{2}=25$。", "误差大约是 $\\sqrt{2}$，或者 $\\sqrt{3}$。", "$S = x^{2}$", "由勾股定理可得 $a^2 + b^2 = c^2$",
     "另外 $c = 5$", "三十除以12，除以16乘以300=200", "$$\n\\sum_{i=1}^{n} x_i^2\n$$", "\\begin{pmatrix}\n1 & 0\\\\\n0 & 1\n\\end{pmatrix}",

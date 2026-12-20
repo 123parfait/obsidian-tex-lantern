@@ -54,7 +54,7 @@ for (const said of ["学习计划", "今天天气", "abc", "x", "12", "做一个
   eq(";; says it is local", ask("二分之一").hint.includes("不花额度"), true);
   eq(";; a named formula still comes from the library", ask("勾股定理").id, "named-formula");
   eq(";; a structure still comes from the structure words", ask("三阶单位矩阵").id, "intent:identity");
-  eq(";; unknown → AI", ask("写一段关于电机的介绍").id, "ask");
+  eq(";; unknown → AI", ask("写一段关于番茄的介绍").id, "ask");
 }
 
 // ── The same reading in running text (no $ yet) and inside a formula; what you meant kept while you type ──

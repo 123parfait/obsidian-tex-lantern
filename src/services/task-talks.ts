@@ -11,7 +11,8 @@ import { aiOffFor } from "../context/privacy";
 import type { Talks } from "../discuss/talks";
 import { selTarget } from "../editor/sel-guard";
 import { clearEffect } from "../editor/state";
-import { anchorTalk, talkAnchors } from "../editor/talk-anchors";
+import { anchorTalk, talkAnchors, untouchedAnswer } from "../editor/talk-anchors";
+import { tookAt } from "../editor/task-undo";
 import { foldTalk, talkBlocks } from "../editor/talk-ui";
 import { taskMarks } from "../editor/task-marks";
 import type { TaskBoard } from "../tasks/board";
@@ -156,16 +157,36 @@ export class TalkDesk {
     if (index === undefined && tk.pick === undefined && tk.rounds[tk.rounds.length - 1]?.asked) return false;
     // The request this round answered: while it still stands in the note with its answer ready, the answer takes its place
     const live = this.board().get(r.task), m = live && view.state.field(taskMarks, false)?.find(x => x.id === live.id);
-    if (!live || !m || live.loose || live.state !== "ready") return this.putBelow(view, talk, r, insert);
+    if (!live || !m || live.loose || live.state !== "ready") return this.putOver(view, talk, tk.rounds, r, insert) || this.putBelow(view, talk, r, insert);
     const from = m.sel ?? m.from;
+    // Put in from somewhere else (the side-by-side panel): the cursor and what you see stay where you are writing
+    const here = view.state.selection.main.head, stay = here < view.state.doc.lineAt(from).from || here > view.state.doc.lineAt(m.to).to;
     // Selected text: the request typed after it goes first, outside undo (one undo then gives back the text alone)
     if (m.sel !== undefined) view.dispatch({ changes: { from: m.from, to: m.to }, annotations: Transaction.addToHistory.of(false) });
-    view.dispatch({ changes: { from, to: m.sel !== undefined ? m.from : m.to, insert }, selection: { anchor: from + insert.length }, effects: clearEffect.of(null),
-      userEvent: "input.complete", annotations: isolateHistory.of("full"), scrollIntoView: true });
+    view.dispatch({ changes: { from, to: m.sel !== undefined ? m.from : m.to, insert }, ...(stay ? {} : { selection: { anchor: from + insert.length }, scrollIntoView: true }), effects: [clearEffect.of(null), ...(m.sel === undefined ? tookAt(view, live.id, talk, from, from + insert.length) : [])],
+      userEvent: "input.complete", annotations: isolateHistory.of("full") });
     r.taken = true;
     this.host.took?.(live.mode);
     this.board().remove(live.id);
     view.dispatch({ effects: [anchorTalk.of({ talk, from, to: from + insert.length }), foldTalk.of(talk)] });
+    view.focus();
+    return true;
+  }
+
+  /**
+   * The answer taken from this discussion still stands in the note as it was (you did not change it): the round put in
+   * now takes its place. One undo gives the old one back. (User, 12-18: changing one AI answer anywhere in a note.)
+   */
+  private putOver(view: EditorView, talk: number, rounds: { answer: string; taken: boolean }[], r: { taken: boolean }, insert: string): boolean {
+    const a = untouchedAnswer(view.state, talk, rounds);
+    if (!a) return false;
+    const old = view.state.doc.sliceString(a.from, a.to), here = view.state.selection.main.head;
+    const stay = here < view.state.doc.lineAt(a.from).from || here > view.state.doc.lineAt(a.to).to;
+    view.dispatch({ changes: { from: a.from, to: a.to, insert }, ...(stay ? {} : { selection: { anchor: a.from + insert.length }, scrollIntoView: true }), userEvent: "input.complete",
+      annotations: isolateHistory.of("full"), effects: [anchorTalk.of({ talk, from: a.from, to: a.from + insert.length }), foldTalk.of(talk)] });
+    for (const x of rounds) if (x.taken && x.answer.trim() === old) x.taken = false;
+    r.taken = true;
+    this.host.took?.("deep");
     view.focus();
     return true;
   }
@@ -175,7 +196,8 @@ export class TalkDesk {
     if (!a) return false;
     const line = doc.lineAt(a.to), next = line.number < doc.lines ? doc.line(line.number + 1).text.trim() : "";
     const from = line.to + 2, to = from + insert.length;
-    view.dispatch({ changes: { from: line.to, insert: "\n\n" + insert + (next ? "\n" : "") }, selection: { anchor: to }, scrollIntoView: true, userEvent: "input.complete",
+    const here = view.state.selection.main.head, stay = here < doc.lineAt(a.from).from || here > line.to;
+    view.dispatch({ changes: { from: line.to, insert: "\n\n" + insert + (next ? "\n" : "") }, ...(stay ? {} : { selection: { anchor: to }, scrollIntoView: true }), userEvent: "input.complete",
       annotations: isolateHistory.of("full"), effects: [anchorTalk.of({ talk, from: a.from, to }), foldTalk.of(talk)] });
     r.taken = true;
     this.host.took?.("deep");

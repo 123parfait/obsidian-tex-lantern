@@ -1,6 +1,6 @@
 {
   "name": "tex-lantern",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Write Markdown and LaTeX in plain words: gray suggestions with explanations as you type, Tab to accept, plus optional AI requests that wait in place while you keep writing.",
   "main": "index.js",
   "scripts": {

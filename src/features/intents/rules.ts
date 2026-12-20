@@ -53,7 +53,7 @@ export function intentRules(lineBefore: string, lineAfter: string, pos: number, 
     if (d) { const b = d.build({}); add(mine, b.tpl, b.zh, b.en); } else if (x) add(x.id, x.tpl, x.zh, x.en);
   }
   const found = understand(line, atTop);
-  // The topic you wrote stays, as a heading over the list or table ("电机控制表格" → "## 电机控制" + table)
+  // The topic you wrote stays, as a heading over the list or table ("读书笔记表格" → "## 读书笔记" + table)
   const topic = found.some(f => f.sure && TOPIC_IDS.has(f.id)) ? topicOf(line) : null;
   for (const m of found.filter(f => f.sure)) {
     const b = DEF_BY_ID.get(m.id)!.build(m.params);

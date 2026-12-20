@@ -51,7 +51,7 @@ eq("sure: surest first, equal ones keep their order", bySure([sug("close-inline"
   eq("table under an empty line: nothing added", t(first + "\n表格").startsWith("| § |"), true);
   eq("table at the top of the note: nothing added", t("表格").startsWith("| § |"), true);
   eq("table above more text: an empty line after it", t("表格", "下面的文字").endsWith("|\n"), true);
-  eq("table with a topic under text: the empty line goes before the heading", t("上面一段话\n电机控制表格").startsWith("\n## 电机控制\n\n|"), true);
+  eq("table with a topic under text: the empty line goes before the heading", t("上面一段话\n读书笔记表格").startsWith("\n## 读书笔记\n\n|"), true);
   eq("not a table: unchanged", t(first + "待办清单").startsWith("- [ ]"), true);
 }
 

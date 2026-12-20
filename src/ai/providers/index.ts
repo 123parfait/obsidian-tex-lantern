@@ -3,9 +3,10 @@ import { AiProvider } from "../provider";
 import { claude } from "./claude";
 import { codex } from "./codex";
 import { openai } from "./openai";
+import { acp } from "./acp";
 import { platform } from "../../platform";
 
-const providers: AiProvider[] = [claude, codex, openai];
+const providers: AiProvider[] = [claude, codex, openai, acp];
 
 /** The backends this device can use: on phones and tablets only web services (no program can be started there). */
 export const listProviders = (): readonly AiProvider[] => platform.cli ? providers : providers.filter(p => p.http);

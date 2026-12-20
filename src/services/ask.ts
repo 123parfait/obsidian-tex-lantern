@@ -37,20 +37,32 @@ const MAX_REQUEST = 120, MAX_DEEP_REQUEST = 400;
 /** Where the trigger stands in the text before the cursor on this line: [start, end), deep = one more sign in front. */
 function triggerIn(lineBefore: string, trigger: string): { start: number; end: number; deep: boolean } | null {
   const t = trigger || DEFAULT_TRIGGER;
-  // With a Chinese input method on, ";;" comes out as "；；": the same trigger
-  const wide = t === DEFAULT_TRIGGER ? lineBefore.lastIndexOf("；；") : -1;
-  const narrow = lineBefore.lastIndexOf(t);
-  let i = Math.max(wide, narrow);
-  if (i < 0) return null;
-  const end = i + (i === narrow ? t.length : 2);
-  // One more of the same sign in front (";;;", "；；；"): the deep trigger
-  const sign = lineBefore.charAt(i), last = t.charAt(t.length - 1);
-  const before = i > 0 ? lineBefore.charAt(i - 1) : "";
-  const deep = before !== "" && (before === sign || (last === ";" && (before === ";" || before === "；")));
-  if (deep) i--;
+  let start: number, end: number, deep: boolean;
+  if (t === DEFAULT_TRIGGER) {
+    // ";" and "；" are the same sign, mixed in any way (";；", ";;；"): an input method switches mid-way (user 12-19).
+    // The last run of two or more: two = quick, three or more = deep (the last three)
+    const runs = [...lineBefore.matchAll(/[;；]{2,}/g)];
+    const m = runs.length ? runs[runs.length - 1] : null;
+    if (!m || m.index === undefined) return null;
+    end = m.index + m[0].length;
+    deep = m[0].length >= 3;
+    start = end - (deep ? 3 : 2);
+  } else {
+    const i = lineBefore.lastIndexOf(t);
+    if (i < 0) return null;
+    end = i + t.length;
+    const sign = t.charAt(t.length - 1);
+    deep = i > 0 && lineBefore.charAt(i - 1) === sign;
+    start = deep ? i - 1 : i;
+  }
+  const before = lineBefore.slice(0, start);
   // Right after ":" or "/" it is part of an address or a path ("https://…"), not a request
-  if (i > 0 && /[:/\\]/.test(lineBefore.charAt(i - 1))) return null;
-  return { start: i, end, deep };
+  if (/[:/\\]$/.test(before)) return null;
+  // Inside an address ("https://example.com/a;;b", "www.…"): part of it
+  if (/(?:^|\s)(?:[a-z][\w+.-]*:\/\/|www\.)\S*$/i.test(before)) return null;
+  // Inside `inline code` (an odd number of ` before it): code you are quoting, not a request
+  if ((before.match(/`/g)?.length ?? 0) % 2 === 1) return null;
+  return { start, end, deep };
 }
 
 /** The request after the trigger at the end of the text before the cursor on this line, or null. */
@@ -61,6 +73,14 @@ export function askedOn(lineBefore: string, trigger: string): Asked | null {
   // ";; 三阶矩阵" (a space after the trigger) is the same request; ";;" alone, or a long line, is not one
   if (!request.trim() || request.length > (at.deep ? MAX_DEEP_REQUEST : MAX_REQUEST)) return null;
   return { start: at.start, request: request.trim(), deep: at.deep };
+}
+
+/** A request after the trigger that is longer than one may be: the longest allowed, or null (user 12-19: it said nothing). */
+export function tooLongOn(lineBefore: string, trigger: string): { max: number; deep: boolean } | null {
+  const at = triggerIn(lineBefore, trigger);
+  if (!at) return null;
+  const max = at.deep ? MAX_DEEP_REQUEST : MAX_REQUEST;
+  return lineBefore.slice(at.end).trim() && lineBefore.length - at.end > max ? { max, deep: at.deep } : null;
 }
 
 /** Only the trigger so far (";;" or ";;;" right before the cursor, nothing asked yet): where it starts, or null. */
@@ -80,13 +100,19 @@ export function startsRequest(text: string, trigger: string): boolean {
 /** A change asked for on an answer or on selected text: the text right after it (";;换成标幺值", ";;;为什么"). */
 export function changeIn(text: string, trigger: string): { request: string; deep: boolean } | null {
   const t = trigger || DEFAULT_TRIGGER;
-  let rest: string;
-  if (text.startsWith(t)) rest = text.slice(t.length);
-  else if (t === DEFAULT_TRIGGER && /^[;；]{2}/.test(text)) rest = text.slice(2);
-  else return null;
-  const last = t.charAt(t.length - 1);
-  const deep = rest.startsWith(last) || (last === ";" && rest.startsWith("；"));
-  if (deep) rest = rest.slice(1);
+  let rest: string, deep: boolean;
+  if (t === DEFAULT_TRIGGER) {
+    // The same reading as on a line (triggerIn): ";" and "；" mixed freely, three = deep
+    const m = /^[;；]{2,3}/.exec(text);
+    if (!m) return null;
+    deep = m[0].length === 3;
+    rest = text.slice(m[0].length);
+  } else {
+    if (!text.startsWith(t)) return null;
+    rest = text.slice(t.length);
+    deep = rest.startsWith(t.charAt(t.length - 1));
+    if (deep) rest = rest.slice(1);
+  }
   return rest.length > MAX_DEEP_REQUEST ? null : { request: rest.trim(), deep };
 }
 
@@ -129,7 +155,8 @@ export function readAskAnswer(raw: string, max = MAX_ANSWER): string | null {
  */
 export interface AskOpts { words: Record<string, string>; memory: AiMemory; aiOn: boolean; /** nothing but the request on this line */ ownLine?: boolean; /** the request is inside a formula */ inMath?: boolean }
 
-const OFF = () => T("这个要 AI 才能写：先在设置里打开 AI", "This needs AI: turn AI on in the settings first");
+/** AI is off: said as soon as ;; is typed, with where to turn it on (Tab opens the AI setup, never indents; user 12-19). */
+const OFF = () => T("AI 还没打开：按 Tab 设置 AI。公式、清单这些本地就会，不用 ;;，直接写", "AI is not on yet: press Tab to set it up. Formulas, lists and such work locally with no ;; — just type them");
 
 /** Where a ";;" with nothing after it stands: on an empty spot, right after text you wrote, or inside a formula. */
 export type AskPlace = "blank" | "prose" | "math";
@@ -148,6 +175,7 @@ export function placeOf(textBefore: string, lineBefore: string, start: number, i
  */
 export function bareItems(deep: boolean, place: AskPlace, from: number, pos: number, aiOn: boolean): Suggestion[] {
   const base = { from, pos, replace: true, math: false, insert: "", keepHint: true };
+  if (!aiOn) return [{ ...base, id: "ask-off", hint: OFF() }];
   if (deep) return [aiOn ? { ...base, id: "ask-here", hint: T("深度分析：写下你的问题…（AI 会看着这篇笔记仔细想）", "Deep analysis: type your question… (AI reads this note and thinks it through)") } : { ...base, id: "ask-off", hint: OFF() }];
   if (place === "math") return [{ ...base, id: "ask-here", hint: T("描述你想写的公式…", "Describe the formula you want…") }];
   if (place === "prose" && aiOn) return [{ ...base, id: "ask-go", hint: T("按 Tab 续写，或写下你的要求…", "Tab to go on writing, or type what you want…") }];
@@ -193,22 +221,63 @@ function askItemsFor(a: Asked, from: number, pos: number, opts: AskOpts): Sugges
     const block = named.display || opts.ownLine;
     const insert = block ? (opts.ownLine ? "" : "\n") + "$$\n" + named.tex + "\n$$" : "$" + named.tex + "$";
     const en = FORMULAS.find(([n]) => n[0] === named.name)?.[0].find(n => /^[a-z]/.test(n)) ?? named.name;
-    return [{ ...base, id: "named-formula", insert, hint: T(`${named.name}（本地公式库，不花额度）`, `${en} (from the local formula list, no quota)`) }];
+    return [{ ...base, id: "named-formula", insert, hint: T(`${named.name}（本地公式库，不花额度）· 下次不用 ;;，整行写「${named.name}」就行`, `${en} (from the local formula list, no quota) · next time no ;; needed: a line with just “${en}” is enough`) }];
   }
   // Math said in words (";;x的平方除以2", ";;i从1到n求和", ";;x squared"): read here, as a whole, no AI
   const said = spokenMath(a.request);
   if (said) {
     const block = opts.ownLine && /\\(?:int|sum|prod|lim|frac)|[=<>]/.test(said); // a whole equation on its own line: centered
     const insert = opts.inMath ? said : block ? "$$\n" + said + "\n$$" : "$" + said + "$";
-    return [{ ...base, id: "spoken-math", insert, math: !!opts.inMath, hint: T("白话写成公式（本地就会，不花额度）", "Plain words as a formula (done locally, no quota)") }];
+    return [{ ...base, id: "spoken-math", insert, math: !!opts.inMath, hint: T("白话写成公式（本地就会，不花额度）· 下次不用 ;;，直接写", "Plain words as a formula (done locally, no quota) · next time no ;; needed, just type it") }];
   }
   const local = intentRules(a.request, "", a.request.length, opts.words).filter(s => !s.hint.endsWith("？")).map(s => ({ ...s, from, pos }));
   // A request with a topic ("学习计划", "购物清单") wants content: AI writes it first, the empty structure is next
   const topic = local.length > 0 && opts.aiOn && hasTopic(a.request) && local[0].id !== "intent:identity"; // an identity matrix is complete as it is
-  if (local.length && !topic) return local;
+  // ";;" only means AI (user 12-19): what is done locally anyway says so, so ;; is not learned for everything
+  if (local.length && !topic) return local.map((x, i) => i ? x : { ...x, hint: x.hint + T(" · 下次不用 ;;，直接写", " · next time no ;; needed, just type it") });
   const kept = needsContext(a.request) ? null : opts.memory.find("ask", a.request);
   if (kept) return [{ ...base, id: "remembered-ask", insert: kept.tex, hint: T("你以前收下的 AI 答案（不花额度）", "An AI answer you took before (no quota)"), learnAs: { kind: "ask", intent: kept.intent, tex: kept.tex, name: "" } }];
   if (!opts.aiOn) return [{ ...base, id: "ask-off", insert: "", hint: OFF() }];
   if (topic) return [{ ...base, id: "ask", insert: "", hint: T("按 Tab 让 AI 写一份带内容的", "Tab to let AI write it with content") }, ...local];
   return [{ ...base, id: "ask", insert: "", hint: T("按 Tab 让 AI 写", "Tab to let AI write it") }];
+}
+
+/** The request is longer than one may be: said, with what to do instead (nothing is sent). */
+export function tooLongItems(t: { max: number; deep: boolean }, from: number, pos: number): Suggestion[] {
+  return [{ from, pos, replace: false, math: false, insert: "", keepHint: true, id: "ask-long", hint: t.deep
+    ? T(`问题太长了（;;; 后最多 ${t.max} 字）：把材料写在正文里，;;; 后只写要问什么`, `The question is too long (at most ${t.max} characters after ;;;): put the material in the note, and after ;;; only what you ask`)
+    : T(`要求太长了（;; 后最多 ${t.max} 字）：长问题用 ;;;，或者把材料写在正文里`, `The request is too long (at most ${t.max} characters after ;;): use ;;; for a long question, or put the material in the note`) }];
+}
+
+/**
+ * A line that is only a formula's name ("求根公式", "maxwell's equations"), nothing after it: that formula, from the
+ * local list, with no ;; (user 12-19: ;; means AI; what is local works by typing it). Short names stay quiet, a
+ * word in a sentence is never one.
+ */
+export function lineFormulaItems(lineBefore: string, lineAfter: string, pos: number): Suggestion[] {
+  const name = lineBefore.trim();
+  if (lineAfter.trim() || !name || (/[\u4e00-\u9fff]/.test(name) ? Array.from(name).length < 3 : name.length < 6)) return [];
+  const low = name.toLowerCase().replace(/\s+/g, " ");
+  const hit = FORMULAS.find(([names]) => names.some(n => n === low || n.replace(/\s+/g, "") === low.replace(/\s+/g, "")));
+  if (!hit) return [];
+  const [names, tex] = hit;
+  const en = names.find(n => /^[a-z]/.test(n)) ?? names[0];
+  const from = pos - lineBefore.length + lineBefore.indexOf(name.charAt(0));
+  return [{ id: "named-formula", from, pos, replace: true, math: false, sure: 90, insert: "$$\n" + tex + "\n$$",
+    hint: T(`${names[0]}（本地公式库，不花额度）`, `${en} (from the local formula list, no quota)`) }];
+}
+
+/**
+ * A line that is only math said in words ("x 的平方除以 2", "a plus b equals c"): written as a formula, locally, with
+ * no ;; (user 12-19: what ;; did locally must work without it). Only when the whole line reads as math.
+ */
+export function lineSpokenItems(lineBefore: string, lineAfter: string, pos: number): Suggestion[] {
+  const text = lineBefore.trim();
+  if (lineAfter.trim() || !text || text.length > 60 || /[$`\\#|，,。；;：:！!？?、]/.test(text)) return []; // a sentence is not one
+  const tex = spokenMath(text);
+  if (!tex || !/\\(?:frac|sqrt|sum|int|prod|lim)|[\^=+%]|\\%/.test(tex)) return [];
+  const block = /\\(?:int|sum|prod|lim)|=/.test(tex);
+  const from = pos - lineBefore.length + lineBefore.indexOf(text.charAt(0));
+  return [{ id: "spoken-math", from, pos, replace: true, math: false, insert: block ? "$$\n" + tex + "\n$$" : "$" + tex + "$",
+    hint: T("白话写成公式（本地就会，不花额度）", "Plain words as a formula (done locally, no quota)") }];
 }
