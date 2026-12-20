@@ -1,14 +1,15 @@
 // Long notes (0.4.2 architecture review): every part of the plugin that asks "am I in a formula / code block?" on a
 // keystroke used to scan the whole text before the cursor again (about 8 scans per keystroke, ~4.5 ms each at 300k
 // characters). Now one scan per document version and position is shared (core contextAt).
-import { EditorState } from "@codemirror/state";
+import { ChangeSet as CS, EditorState, Text as Tx } from "@codemirror/state";
+import { trackTyped } from "../src/editor/line-leave";
 import { eq } from "./harness";
 import { contextAt, mathContext } from "../src/core";
 import { textAt } from "../src/services/suggestion-service";
 import { fakeApp } from "./fake-app";
 import { spokenTail } from "../src/core/spoken/tail";
 
-const para = "今天推导电机方程，$v_d = R i_d + L \\frac{di_d}{dt}$，然后看 **重点** 和 `code`。\n\n$$\nx^2 + y^2 = r^2\n$$\n\n- [ ] 待办\n";
+const para = "今天推导圆的方程，$v_d = R i_d + L \\frac{di_d}{dt}$，然后看 **重点** 和 `code`。\n\n$$\nx^2 + y^2 = r^2\n$$\n\n- [ ] 待办\n";
 let big = ""; while (big.length < 300000) big += para;
 
 // The shared scan gives the same answer as a fresh one, and is reused for the same version and place
@@ -112,9 +113,9 @@ import { contextCarry } from "../src/editor/context-carry";
 {
   const app = fakeApp();
   app.service.warmUp();
-  const lines = ["# 电机控制实验笔记", "今天测了转速，误差小于百分之二。", "由欧姆定律可得 $V = IR$。", "所以面积是二分之一，x的平方加一", "三分之二乘以x的平方加根号五等于y",
-    "$\\frac{a}{b} + \\alpha + x的平方除以2$", "- [ ] 买牛奶", "| a | b |", "表格里的数据不对，标题是电机控制，先别改。", "期末复习得分 70/100",
-    "The quick brown fox jumps over the lazy dog and x squared plus 1.", "请帮我做个电机控制表格", ";;x从0到1的积分", "动能 $"];
+  const lines = ["# 读书笔记整理", "今天测了转速，误差小于百分之二。", "由欧姆定律可得 $V = IR$。", "所以面积是二分之一，x的平方加一", "三分之二乘以x的平方加根号五等于y",
+    "$\\frac{a}{b} + \\alpha + x的平方除以2$", "- [ ] 买牛奶", "| a | b |", "表格里的数据不对，标题是读书笔记，先别改。", "期末复习得分 70/100",
+    "The quick brown fox jumps over the lazy dog and x squared plus 1.", "请帮我做个读书笔记表格", ";;x从0到1的积分", "动能 $"];
   let text = "";
   const times: number[] = [];
   for (let round = 0; round < 3; round++) for (const l of lines) {
@@ -168,8 +169,8 @@ await (async () => {
 await (async () => {
   const pause = () => new Promise<void>(r => setImmediate(r));
   const odd: Record<string, string> = {
-    "one long line": "电机控制系统的参数需要测量，然后设计控制器".repeat(15000),
-    "no signs at all": "电机控制系统参数测量设计控制器".repeat(20000),
+    "one long line": "读书笔记系统的参数需要测量，然后设计控制器".repeat(15000),
+    "no signs at all": "读书笔记系统参数测量设计控制器".repeat(20000),
     "huge properties": "---\ntags:\n" + "  - 标签\n".repeat(50000) + "---\n正文",
   };
   for (const [name, note] of Object.entries(odd)) {
@@ -181,3 +182,24 @@ await (async () => {
     eq(`background learning, ${name}: no slice over 8 ms, still learned`, [worst < 8, idx.learner.has("o.md")], [true, true]);
   }
 })();
+
+// Long notes (user 12-19): after pasting a page of 30,000 short lines, every keystroke walked all of them again
+// (16.7 ms a key on the user's machine). Only lines typed on are kept now, and only the last few.
+{
+  let doc = Tx.of(Array.from({ length: 30000 }, () => "短行正文 $x$。"));
+  let edited = new Set<number>();
+  const paste = CS.of({ from: doc.length, insert: "\n" + Array.from({ length: 30000 }, () => "粘贴进来的一行").join("\n") }, doc.length);
+  doc = paste.apply(doc);
+  edited = trackTyped(edited, paste, doc, true);
+  eq("a pasted page is not kept as typed lines", edited.size, 0);
+  const times: number[] = [];
+  for (let i = 0; i < 300; i++) {
+    const at = doc.length, c = CS.of({ from: at, insert: i % 10 === 9 ? "\n" : "字" }, doc.length);
+    doc = c.apply(doc);
+    const t0 = performance.now(); edited = trackTyped(edited, c, doc, false); times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  const p95 = times[Math.floor(times.length * 0.95)];
+  console.log(`  (typed lines after a 30,000-line paste: P95 ${p95.toFixed(3)} ms a key, ${edited.size} lines kept)`);
+  eq("typing after a 30,000-line paste: keeping track of typed lines stays tiny (P95 < 0.5 ms, at most 40 lines)", [p95 < 0.5, edited.size <= 40], [true, true]);
+}

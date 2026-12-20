@@ -23,10 +23,17 @@ export function pickingOf(talk: number, answer: string): Picking {
   if (s) return s;
   return { at: Math.max(0, pickItems(answer).length - 1), picked: new Set() };
 }
+/** Told when what is kept in a discussion changes (the discussions kept on this device remember it). */
+let pickWatch: ((talk: number) => void) | null = null;
+export const watchPicking = (fn: ((talk: number) => void) | null) => { pickWatch = fn; };
+/** What is kept in each answer of a discussion (answer text → kept items). */
+export const keptIn = (talk: number): [string, number[]][] => [...(kept.get(talk)?.entries() ?? [])].filter(([, s]) => s.picked.size).map(([a, s]) => [a, [...s.picked]]);
 export function setPicking(talk: number, answer: string, s: Picking) {
+  const was = kept.get(talk)?.get(answer)?.picked;
   let of = kept.get(talk);
   if (!of) { if (kept.size >= MAX_TALKS) kept.delete(kept.keys().next().value as number); of = new Map(); kept.set(talk, of); }
   of.set(answer, s);
+  if (pickWatch && (was?.size ?? 0) + s.picked.size && (!was || was.size !== s.picked.size || [...s.picked].some(i => !was.has(i)))) pickWatch(talk);
 }
 /** How many items of this answer are kept. */
 export const keptCount = (talk: number, answer: string) => kept.get(talk)?.get(answer)?.picked.size ?? 0;

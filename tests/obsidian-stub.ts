@@ -64,3 +64,11 @@ export class FuzzySuggestModal<T> extends Modal {
   /** Only so that the type parameter is used. */
   chosen?: T;
 }
+export class SuggestModal<T> extends Modal {
+  emptyStateText = "";
+  constructor(public app: unknown) { super(app); }
+  setPlaceholder(_p: string) {}
+  open() {}
+  /** Only so that the type parameter is used. */
+  chosen?: T;
+}

@@ -14,6 +14,10 @@ import { platform } from "../platform";
 import { AutoAi, autoAiAllowed, wantsMath } from "../services/ai-gate";
 import { askedOn } from "../services/ask";
 import type { Saved } from "../ai/usage";
+import { aiMay } from "../settings/settings";
+
+/** How far from the top the properties block is looked for. */
+const PROPS_SCAN = 20000;
 
 /**
  * Is a ";;" request being written here? The trigger at the start of the line or after a space / Chinese text, in
@@ -32,7 +36,10 @@ export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learni
   /** The single check for automatic AI at the cursor of this state (see services/ai-gate.ts). */
   const mayAsk = (view: EditorView, kind: AutoAi) => {
     const st = view.state, head = st.selection.main.head;
-    return st.selection.main.empty && !plugin.aiOffAt?.(st) && autoAiAllowed(plugin.settings, kind, st.doc.sliceString(0, head), plugin.settings.aiBackend !== "off", plugin.ai.usage.autoToday(), contextAt(st.doc, head));
+    // The cheap questions first: with AI off or not allowed here, nothing of the note is read (long notes, user 12-19)
+    if (!st.selection.main.empty || !aiMay(plugin.settings, kind === "prose" ? "prose" : "formula", plugin.ai.usage.autoToday()) || plugin.aiOffAt?.(st)) return false;
+    // (only the start of the note matters for "inside the properties block")
+    return autoAiAllowed(plugin.settings, kind, st.doc.sliceString(0, Math.min(head, PROPS_SCAN)), plugin.settings.aiBackend !== "off", plugin.ai.usage.autoToday(), contextAt(st.doc, head));
   };
   // Ask AI by itself after a pause, only when the rules have nothing to say
   return [ViewPlugin.fromClass(class {
@@ -205,7 +212,7 @@ export function makeWatcher(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "learni
     dead = false;
     destroy() { this.dead = true; if (this.timer !== null) window.clearTimeout(this.timer); if (this.late !== null) window.clearTimeout(this.late); }
   }),
-  // Input method finished a word (e.g. pinyin → 电机): now look for suggestions, once
+  // Input method finished a word (e.g. pinyin → 笔记): now look for suggestions, once
   EditorView.domEventHandlers({
     compositionend: (_e, view) => {
       window.setTimeout(() => {

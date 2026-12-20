@@ -214,15 +214,18 @@ export const LEVELS: Level[] = [
   },
   {
     id: "phrase", stage: "advanced", title: { zh: "常用的话自动补全", en: "Your phrases, completed" }, optional: true,
-    goal: { zh: "同一个词（比如“电机控制”）写三遍，第三遍写到一半时按 Tab 补全", en: "Write the same phrase three times; the third time, press Tab halfway" },
-    target: { zh: "电机控制", en: "motor control" },
-    tip: { zh: "TeX Lantern 会记住你笔记里常写的中文词，写个开头就用灰字补全，打得越多越懂你。只在本机，不上传。", en: "TeX Lantern remembers phrases you often write in your notes and completes them from the first characters — local only." },
+    goal: { zh: "同一个词（比如“读书笔记”）写三遍，第三遍写到一半时按 Tab 补全", en: "Write the same phrase three times; the third time, press Tab halfway" },
+    target: { zh: "读书笔记", en: "reading notes" },
+    tip: { zh: "TeX Lantern 会记住你笔记里常写的中文词，写个开头就用灰字补全，打得越多越懂你。只在本机，不上传。没有灰字的时候按 Tab 就是普通的缩进。", en: "TeX Lantern remembers phrases you often write in your notes and completes them from the first characters — local only. With no gray text, Tab is the usual indent." },
     skill: { zh: "常用说法补全", en: "Phrase completion" }, rules: ["learned-phrase"],
-    check(a) {
+    check(a, zh) {
       const runs = a.match(/[\u4e00-\u9fff]{4,}/g) ?? [];
       const seen = new Map<string, number>();
       for (const r of runs) for (let i = 0; i + 4 <= r.length; i++) { const k = r.slice(i, i + 4); seen.set(k, (seen.get(k) ?? 0) + 1); }
-      return [...seen.values()].some(n => n >= 3) ? OK : null;
+      const most = Math.max(0, ...seen.values());
+      if (most >= 3) return OK;
+      // How far along you are, and why Tab only indented when there was no gray text yet (user 12-19)
+      return most ? fix(zh, `已经记下 ${most} 遍：再写一遍，写到一半停下，出现灰字再按 Tab（没有灰字时 Tab 是缩进）`, `Written ${most} time${most > 1 ? "s" : ""}: write it once more, stop halfway and press Tab when the gray text shows (without it, Tab indents)`) : null;
     },
   },
   {
@@ -230,14 +233,14 @@ export const LEVELS: Level[] = [
     goal: { zh: "打 ;;三阶矩阵 再按 Tab", en: "Type ;;3x3 matrix and press Tab" },
     target: { zh: ";;三阶矩阵", en: ";;3x3 matrix" },
     tip: {
-      zh: "在任何地方打 ;; 再写你要的东西（矩阵、表格、公式……），按 Tab 就换成写好的内容。本地不会的会去问 AI，没设置 AI 也能跳过这关。",
-      en: "Anywhere, type ;; and say what you want (a matrix, a table, a formula…), then Tab: it is replaced by the written result. What TeX Lantern does not know locally goes to AI; no AI set up? You can skip this level.",
+      zh: ";; 是请 AI 帮你写。本地会的（矩阵、表格、公式名）其实不用 ;;，直接写就行；这关用 ;;三阶矩阵 试一下，按 Tab 换成写好的内容，没设置 AI 也能过。",
+      en: ";; asks AI to write for you. What TeX Lantern does locally (matrices, tables, formula names) needs no ;; — just type it. Try ;;3x3 matrix here and press Tab: it is replaced by the result, with or without AI.",
     },
     skill: { zh: "用 ;; 说出要写的东西", en: "Asking with ;;" }, rules: [],
     check(a, zh) {
       if (/\\begin\{[bpvBV]?matrix\}/.test(a)) return OK;
-      if (fullWidth(a, "；")) return IME(zh);
-      if (/;;/.test(a)) return fix(zh, "写完按 Tab", "Press Tab when done");
+      // ；； works just like ;; (no need to switch the input method), so it gets the same hint (user 12-19)
+      if (/[;；]{2}/.test(a)) return fix(zh, "写完按 Tab", "Press Tab when done");
       if (/矩阵|matrix/i.test(a)) return fix(zh, "前面先打两个分号 ;;", "Put ;; in front first");
       return null;
     },

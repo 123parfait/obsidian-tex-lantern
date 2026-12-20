@@ -29,7 +29,7 @@ const one = (s: Suggestion): Ghost => ({ items: [s], index: 0 });
 /** Why a task failed, in a few plain words (a deep request has its own, longer time limit). */
 function failText(t: Task): string {
   if (t.error === "empty") return T("⚠ AI 这次没给出答案", "⚠ AI gave no answer this time");
-  if (t.error === "timeout" && t.mode === "deep") return T("⚠ AI 3 分钟没想完，先停了", "⚠ AI did not finish in 3 minutes, so it was stopped");
+  if (t.error === "timeout" && t.mode === "deep") return T("⚠ AI 3 分钟一个字都没写，先停了（Tab 再试）", "⚠ AI wrote nothing for 3 minutes, so it was stopped (Tab tries again)");
   return aiHintText(t.error);
 }
 

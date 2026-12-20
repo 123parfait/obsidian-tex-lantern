@@ -164,7 +164,7 @@ export class Learner {
   }
 
   /**
-   * Continue a Chinese phrase you often write ("电机" → "控制"): from the last 2 characters, follow the most
+   * Continue a Chinese phrase you often write ("读书" → "笔记"): from the last 2 characters, follow the most
    * common next character while at least half of what you wrote there agrees (and it was seen at least twice), and
    * no other next character was seen as often.
    */

@@ -82,7 +82,7 @@ export function attachUi(box: HTMLElement, row: HTMLElement, line: HTMLElement, 
   const pickFile = createEl("input", { attr: { type: "file", accept: ACCEPT, multiple: "" } });
   pickFile.hide();
   pickFile.addEventListener("change", () => { void addFiles(Array.from(pickFile.files ?? [])); pickFile.value = ""; });
-  const clip = createSpan({ cls: "tl-talk-clip", text: "📎", attr: { "aria-label": T("带上笔记、文字文件或图片", "Send a note, text file or picture with it") } });
+  const clip = createSpan({ cls: "tl-talk-clip", text: "📎", attr: { "aria-label": T("带上笔记、文字文件或图片（也可以粘贴图片、拖进来，或打 [[ 选笔记）", "Send a note, text file or picture with it (or paste pictures, drop files, or type [[ for a note)") } });
   line.querySelector(".tl-talk-send")?.before(clip, pickFile);
   clip.addEventListener("pointerdown", e => {
     e.preventDefault(); e.stopPropagation();

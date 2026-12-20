@@ -71,6 +71,26 @@ export class TaskBoard {
   }
 
   /**
+   * A finished task brought back (a discussion kept on this device, its request line still in the note): it waits
+   * with its answers, as it did before Obsidian was closed. Nothing is sent.
+   */
+  revive(spec: TaskSpec, versions: readonly string[], paths: readonly string[]): Task {
+    const id = this.nextId++;
+    const t: Task = { ...spec, paths: [...new Set([spec.note, ...paths])], id, talk: id, asking: spec.request, asked: "", state: "ready", partial: "", versions: [...versions], shown: Math.max(0, versions.length - 1), cut: "", error: "", round: Math.max(0, versions.length - 1), askedAt: this.now(), startedAt: 0 };
+    this.tasks.set(t.id, t);
+    this.tell(t);
+    return t;
+  }
+
+  /** A task taken a moment ago is back as it was (Ctrl+Z gave back its request): ready, with the answers it had. */
+  putBack(t: Task): boolean {
+    if (this.tasks.has(t.id) || t.state !== "ready") return false;
+    this.tasks.set(t.id, t);
+    this.tell(t);
+    return true;
+  }
+
+  /**
    * Ask again for a task: a failed one (try again, the same request), or a finished one with a change asked for on
    * its answer (next = what to send this time). The answers it already has stay.
    */

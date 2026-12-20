@@ -25,7 +25,7 @@ import { Talks } from "../discuss/talks";
 import { selTarget, targetEffect } from "../editor/sel-guard";
 import type { Ghost } from "../editor/state";
 import { setEffect } from "../editor/state";
-import { anchorTalk } from "../editor/talk-anchors";
+import { anchorTalk, talkAnchors } from "../editor/talk-anchors";
 import { foldTalk, openTalk } from "../editor/talk-ui";
 import { TaskMark, markTask, setMarkRules, taskMarks } from "../editor/task-marks";
 import { TaskBoard } from "../tasks/board";
@@ -40,12 +40,18 @@ import { TaskPlaces } from "./task-places";
 import { PictureHost, PicsChoice, PicturePlan, TaskPictures } from "./task-pictures";
 import { DeskHost, TalkDesk } from "./task-talks";
 import { RunnerHost, runTask } from "./task-runner";
+import { HistoryIo, TaskHistory } from "./task-history";
+import { TakeStash } from "./take-stash";
+import { revive } from "./task-revive";
+import { watchPicking } from "../editor/talk-pick";
 import type { Attached } from "../context/attached";
 
 /** What the tasks need from the app. */
 export interface TaskHost extends RunnerHost, PictureHost, DeskHost {
   /** The same question without saying anything when the answer is no (for the gray hints). */
   aiOn(): boolean;
+  /** Where deep discussions are kept on this device (none = kept in memory only). */
+  historyIo?: HistoryIo;
   styleNote(): string;
   /** Fills in what the note will look like once the answer is taken. */
   preview?(state: EditorState, items: Suggestion[]): void;
@@ -65,11 +71,17 @@ export class TaskService {
   private pasted?: AskImage[];
   /** Going on with a discussion from its box (task-follow.ts). */
   readonly follow: FollowUps;
+  /** Deep discussions kept on this device (task-history.ts). */
+  readonly history: TaskHistory;
+  /** Answers taken a moment ago, for Ctrl+Z (take-stash.ts). */
+  readonly stash: TakeStash;
 
   constructor(private host: TaskHost) {
     this.places = new TaskPlaces(() => this.board, state => host.noteOf(state));
     // A discussion still at work, with a follow-up typed and not sent, or with an answer not looked at, is never let go
-    this.talks = new Talks({ busy: talk => this.board.busy(talk) || this.follow.holds(talk) || !!this.talks.get(talk)?.unread });
+    this.talks = new Talks({ busy: talk => this.board.busy(talk) || this.follow.holds(talk) || !!this.talks.get(talk)?.unread, changed: talk => this.history.changed(talk) });
+    this.history = new TaskHistory({ settings: () => host.settings(), talks: this.talks, board: () => this.board, io: host.historyIo });
+    watchPicking(talk => this.history.changed(talk));
     this.desk = new TalkDesk(() => this.board, this.talks, host, () => this.follow);
     this.pictures = new TaskPictures(host);
     this.follow = new FollowUps({ settings: () => host.settings(), noteOf: st => host.noteOf(st), mayAsk: auto => host.mayAsk(auto), styleNote: () => host.styleNote(),
@@ -92,10 +104,11 @@ export class TaskService {
         // A request just sent: its pictures are read from now, before it runs (the queue tells of it first)
         if (this.fresh) { this.pictures.start(t.id, t.note, this.fresh); this.fresh = null; }
         if (this.pasted) { this.pictures.attach(t.id, this.pasted); this.pasted = undefined; }
-        if (removed) { if (!(t.loose && settled(t))) this.talks.ended(t.talk, t.id); this.pictures.forget(t.id); }
+        if (removed) { if (!(t.loose && settled(t))) this.talks.ended(t.talk, t.id); this.pictures.forget(t.id); this.stash.remember(t); }
         this.places.changed(t, removed); this.follow.changed(t, removed);
       },
     });
+    this.stash = new TakeStash(this.board, this.talks, answerOf);
     // A change may be typed right after the request of a task that has an answer (";;换成标幺值")
     setMarkRules({ open: id => this.board.get(id)?.state === "ready", follows: text => startsRequest(text, host.settings().askTrigger) });
   }
@@ -222,10 +235,10 @@ export class TaskService {
   /** Tab on a failed task: ask again, this one only. */
   again(id: number) { this.board.again(id); }
   /** A note was renamed or deleted. */
-  renamed(from: string, to: string) { this.board.moved(from, to); this.talks.moved(from, to); }
-  deleted(note: string) { for (const t of this.board.inNote(note)) this.board.remove(t.id); this.talks.deleted(note); }
-  /** Plugin off: every request is stopped, every task and discussion forgotten. */
-  stop() { this.board.stop(); this.places.clear(); this.talks.clear(); this.pictures.clear(); this.follow.clear(); }
+  renamed(from: string, to: string) { this.board.moved(from, to); this.talks.moved(from, to); this.history.renamed(from, to); }
+  deleted(note: string) { for (const t of this.board.inNote(note)) this.board.remove(t.id); this.talks.deleted(note); this.history.deleted(note); }
+  /** Plugin off: every request is stopped, every task and discussion forgotten (what is kept on this device is written first). */
+  stop() { watchPicking(null); void this.history.close(); this.board.stop(); this.places.clear(); this.talks.clear(); this.pictures.clear(); this.follow.clear(); }
   /** The command "Bring back the latest AI answer": the kept answers at the cursor, Tab puts one in. */
   bringBack(view: EditorView) {
     const items = keptItems(this.kept.all(), view.state.selection.main.head);
@@ -238,7 +251,23 @@ export class TaskService {
   detach(view: EditorView) { this.places.detach(view); }
   seen(marks: readonly TaskMark[], doc?: Text) { this.places.seen(marks, doc); }
   lost(ids: number[], view: EditorView) { this.places.lost(ids, view); }
-  restore(view: EditorView) { this.places.restore(view); if (this.places.views.has(view)) this.desk.findAnswers(view); }
+  restore(view: EditorView) {
+    this.places.restore(view);
+    if (!this.places.views.has(view)) return;
+    // Deep discussions kept on this device for this note come back (task-revive.ts); then answers you took are found
+    revive(view, { history: this.history, board: () => this.board, talks: this.talks, noteOf: v => this.host.noteOf(v.state), placed: (id, from) => this.places.placed(id, from) });
+    this.desk.findAnswers(view);
+  }
+  /** Where a kept discussion stands in this editor: its request line, or the answer you took (null = not here). */
+  keptAt(view: EditorView, key: string): { talk: number; to: number } | null {
+    const talk = this.history.talkOf(key);
+    if (talk === undefined) return null;
+    const m = view.state.field(taskMarks, false)?.find(x => this.board.get(x.id)?.talk === talk);
+    const a = m ? undefined : view.state.field(talkAnchors, false)?.find(x => x.talk === talk);
+    return m ? { talk, to: m.to } : a ? { talk, to: a.to } : null;
+  }
+  /** Read the kept discussions (start-up), then bring back those of the notes already open. */
+  async loadHistory() { await this.history.load(); for (const v of [...this.places.views]) this.restore(v); }
 
   // ---- what shows at the cursor ----------------------------------------------------------------------------------
 

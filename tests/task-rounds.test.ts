@@ -12,19 +12,19 @@ await (async () => {
   // ";;" alone says what it can do here; after text you wrote, Tab lets AI go on writing
   {
     const { tasks, sent, editor, taken } = setup();
-    const e = editor("电机的转矩方程为");
+    const e = editor("圆的面积公式为");
     e.type(";"); e.type(";");
     eq("bare: after text → Tab goes on writing", [e.ghost?.id, /续写/.test(e.ghost?.hint ?? ""), e.ghost?.insert], ["ask-go", true, ""]);
     eq("bare: nothing is sent by typing ;;", sent.length, 0);
     eq("bare: Tab sends it", [e.tab(), sent.length, sent[0]?.how.kind, sent[0]?.how.effort], [true, 1, "quick", "low"]);
-    eq("bare: the text before goes along with the place marked, the ;; itself does not", [sent[0].prompt.includes("电机的转矩方程为⟨HERE⟩"), sent[0].prompt.includes(";;")], [true, false]);
-    eq("bare: the ;; is the request that is marked; the note is unchanged", [e.doc, e.doc.slice(e.marks[0].from, e.marks[0].to), e.ghost?.id], ["电机的转矩方程为;;", ";;", "task-run"]);
-    sent[0].ok(" $T_e = \\frac{3}{2} p \\psi_f i_q$。"); await tick();
-    eq("bare: the answer waits", [e.ghost?.id, e.doc], ["task", "电机的转矩方程为;;"]);
+    eq("bare: the text before goes along with the place marked, the ;; itself does not", [sent[0].prompt.includes("圆的面积公式为⟨HERE⟩"), sent[0].prompt.includes(";;")], [true, false]);
+    eq("bare: the ;; is the request that is marked; the note is unchanged", [e.doc, e.doc.slice(e.marks[0].from, e.marks[0].to), e.ghost?.id], ["圆的面积公式为;;", ";;", "task-run"]);
+    sent[0].ok(" $S = \\pi r^2$。"); await tick();
+    eq("bare: the answer waits", [e.ghost?.id, e.doc], ["task", "圆的面积公式为;;"]);
     e.tab();
-    eq("bare: taken in place of the ;;", e.doc, "电机的转矩方程为$T_e = \\frac{3}{2} p \\psi_f i_q$。");
+    eq("bare: taken in place of the ;;", e.doc, "圆的面积公式为$S = \\pi r^2$。");
     eq("bare: what was written from the text around is not kept for later", [taken[0]?.aiKind, taken[0]?.learnAs], ["quick", undefined]);
-    eq("bare: one undo", [e.undo(), e.doc], [true, "电机的转矩方程为;;"]);
+    eq("bare: one undo", [e.undo(), e.doc], [true, "圆的面积公式为;;"]);
     const b = editor("");
     b.type(";"); b.type(";");
     eq("bare: on an empty spot it asks what you want; Tab sends nothing and changes nothing", [b.ghost?.id, /描述/.test(b.ghost?.hint ?? ""), b.tab(), sent.length, b.doc], ["ask-here", true, true, 1, ";;"]);
@@ -95,7 +95,8 @@ await (async () => {
     tasks.send(g.view, 0, "三阶矩阵");
     sent[5].ok("$$M$$"); await tick();
     g.type(";"); g.type("a"); await tick();
-    eq("round: ;a after an answer is not a change: the task ends", [tasks.board.list().length, g.marks.length], [1, 0]);
+    // (two left: f's, and e's, which the undo above gave back ready at its request, 0.5.2)
+    eq("round: ;a after an answer is not a change: the task ends", [tasks.board.list().length, g.marks.length], [2, 0]);
     // an answer you closed: typing a change there opens it again (it is not taken for a new request)
     const c = editor("正文。\n;;三阶矩阵");
     tasks.send(c.view, 4, "三阶矩阵");

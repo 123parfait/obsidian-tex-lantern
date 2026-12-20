@@ -6,6 +6,7 @@ import { history, undo } from "@codemirror/commands";
 import { fakeApp } from "./fake-app";
 import { makeGhostField } from "../src/editor/ghost-field";
 import { foldTalk, talkBlocks, talkUi, talkUiExt } from "../src/editor/talk-ui";
+import { takeUndo } from "../src/editor/task-undo";
 import { makeKeymap } from "../src/editor/keys";
 import { attachPreview } from "../src/editor/widget";
 import { closedTask, taskMarks, taskRev } from "../src/editor/task-marks";
@@ -39,7 +40,10 @@ export function setup() {
   const paths = new Map<object, string>();
   /** Pictures as the tests want them: whether the AI sees them, which files can be read, what was loaded. */
   const pic = { sees: undefined as boolean | undefined, tokens: null as number | null, loads: [] as string[][], refused: 0 };
+  /** The history file of the deep discussions, as written (null = never written; "" = removed). */
+  const hist = { text: null as string | null, writes: 0 };
   const tasks = new TaskService({
+    historyIo: { read: async () => hist.text, write: async t => { hist.text = t; hist.writes++; } },
     loadPictures: async (_note: string, embeds: readonly Embed[]): Promise<AskImage[]> => {
       pic.loads.push(embeds.map(x => x.link));
       return embeds.filter(x => !x.link.includes("missing") && x.kind !== "other").map(x => ({ name: x.link, mime: `image/${x.kind}` as AskImage["mime"], data: "AAAA" }));
@@ -67,7 +71,7 @@ export function setup() {
   const field = makeGhostField(plugin as never);
   const keys = makeKeymap(plugin as never, field); // sets acceptNow (Tab) and dismissNow (Esc)
   const host = { get: (id: number) => tasks.board.get(id), attach: (v: EditorView) => tasks.attach(v), detach: (v: EditorView) => tasks.detach(v), seen: (m: Parameters<TaskService["seen"]>[0], d: Parameters<TaskService["seen"]>[1]) => tasks.seen(m, d),
-    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "" };
+    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), untake: (id: number) => tasks.stash.untake(id), retake: (id: number) => tasks.stash.retake(id), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "" };
   const guard = makeSelGuard({ on: () => guardOn.value, trigger: () => s.askTrigger });
   const guardOn = { value: true };
 
@@ -76,8 +80,8 @@ export function setup() {
     const key = {};
     paths.set(key, note);
     const v = {
-      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, talkUiExt(id => tasks.board.get(id)?.talk), guard, keys] }),
-      composing: false, dom: { isConnected: true, closest: () => null }, dispatches: 0, key,
+      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, takeUndo, talkUiExt(id => tasks.board.get(id)?.talk), guard, keys] }),
+      composing: false, dom: { isConnected: true, closest: () => null, querySelector: () => null }, dispatches: 0, key,
       dispatch(...specs: (TransactionSpec | Transaction)[]) {
         v.dispatches++;
         const start = v.state;
@@ -129,7 +133,7 @@ export function setup() {
     };
     return e;
   }
-  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn, pic, may };
+  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn, pic, may, hist };
 }
 import { Facet } from "@codemirror/state";
 export const noteKey = Facet.define<object, object>({ combine: v => v[0] ?? {} });

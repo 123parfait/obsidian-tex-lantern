@@ -2,7 +2,7 @@
 // formula you wrote after your own words (learning/own-words.ts), and if the
 // line has a problem with a sure fix (features/fix/line-check.ts), underline it. Only lines typed this session:
 // opening a note never underlines anything. Resting the cursor on an underlined line offers the fix (line-check.ts).
-import { StateEffect, StateField } from "@codemirror/state";
+import { ChangeSet, StateEffect, StateField, Text } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import type { LearningCtx, SettingsCtx } from "../plugin-context";
 import { contextAt } from "../core";
@@ -13,6 +13,26 @@ const mark = StateEffect.define<{ from: number; to: number } | null>();
 const unmark = StateEffect.define<number>(); // a line start
 
 const underline = Decoration.mark({ class: "tl-underline" });
+
+/** At most this many lines in one change count as typed (more = pasted or put in by a command). */
+const TYPED_LINES = 3;
+/** The lines typed on that are remembered (the newest; the oldest goes first). */
+const KEPT_LINES = 40;
+/** The typed-on lines (line starts) after a change: moved along, the changed lines added unless pasted. */
+export function trackTyped(edited: Set<number>, changes: ChangeSet, doc: Text, pasted: boolean): Set<number> {
+  const moved = new Set<number>();
+  for (const p of edited) moved.add(doc.lineAt(changes.mapPos(p)).from);
+  if (!pasted) changes.iterChangedRanges((_a, _b, from, to) => {
+    const first = doc.lineAt(from).number, last = doc.lineAt(to).number;
+    if (last - first > TYPED_LINES) return;
+    for (let l = first; l <= last; l++) { const at = doc.line(l).from; moved.delete(at); moved.add(at); }
+  });
+  return keepLast(moved);
+}
+function keepLast(set: Set<number>): Set<number> {
+  if (set.size <= KEPT_LINES) return set;
+  return new Set([...set].slice(set.size - KEPT_LINES));
+}
 
 /** Underlined spans, moved along with edits; a span goes as soon as its line is edited. */
 export const underlineField = StateField.define<DecorationSet>({
@@ -41,13 +61,10 @@ export function makeLineLeave(plugin: SettingsCtx & Pick<LearningCtx, "habits">)
     constructor(readonly view: EditorView) {}
     update(u: ViewUpdate) {
       if (u.docChanged) {
-        const moved = new Set<number>();
-        for (const p of this.edited) moved.add(u.state.doc.lineAt(u.changes.mapPos(p)).from);
-        u.changes.iterChangedRanges((_a, _b, from, to) => {
-          for (let l = u.state.doc.lineAt(from).number; l <= u.state.doc.lineAt(to).number; l++) moved.add(u.state.doc.line(l).from);
-        });
-        this.edited = moved;
-        this.fromGhost = new Set([...this.fromGhost].map(p => u.state.doc.lineAt(u.changes.mapPos(p)).from));
+        // Only lines you typed on are kept, and only the last few: a pasted page (thousands of lines) is not yours
+        // line by line, and walking all of them again on every keystroke made long notes slow (user 12-19)
+        this.edited = trackTyped(this.edited, u.changes, u.state.doc, u.transactions.some(t => t.isUserEvent("input.paste") || t.isUserEvent("input.drop")));
+        this.fromGhost = keepLast(new Set([...this.fromGhost].map(p => u.state.doc.lineAt(u.changes.mapPos(p)).from)));
         if (u.transactions.some(t => t.isUserEvent("input.complete"))) {
           const line = u.state.doc.lineAt(u.state.selection.main.head);
           this.fromGhost.add(line.from);

@@ -212,7 +212,7 @@ function setup() {
   eq("locate: ;; is not found inside ;;;", locate("x\n;;;介绍背景", ";;介绍背景", 2), null);
   eq("locate: nor inside ；；；", locate("x\n；；；介绍背景", "；；介绍背景", 2), null);
   eq("locate: ;;; is not found inside ;;;;", locate(";;;;a", ";;;a", 0), null);
-  eq("locate: prose right before the trigger is fine", locate("电机;;表格", ";;表格", 0), { from: 2, to: 6 });
+  eq("locate: prose right before the trigger is fine", locate("读书;;表格", ";;表格", 0), { from: 2, to: 6 });
   eq("locate: selected text mid-line", locate("前言【原文;;润色】，这段保留。", ";;润色", 0, [], "原文"), { from: 5, to: 9 });
   eq("locate: the text after it changed → gone", locate("前言原文;;润色并翻译，保留。", ";;润色", 0, [], "原文", { left: "前言", right: "，保留。" }), null);
   eq("locate: the same request with other text before it → gone", locate("前言已删除，保留。\n第二段原文;;润色，保留。", ";;润色", 0, [], "原文", { left: "前言", right: "，保留。" }), null);

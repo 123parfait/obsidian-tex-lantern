@@ -50,8 +50,12 @@ export function webRows(tab: RowsHost, provider: AiProvider): Row[] {
       })) },
     modelRow(p, provider, models, draw => { redraw.push(draw); }),
     modelRow(p, provider, models, draw => { redraw.push(draw); }, true),
-    { name: T("发出去的是什么", "What is sent"), cls: "tl-usage", desc: T(
-      "每次问 AI，光标附近的一小段文字（和用 Claude Code 时一样，最多一两千字）会从这台设备直接发到上面的地址，按那家服务的价格从你的余额里扣。TeX Lantern 没有自己的服务器，中间不经过任何人。那家服务怎么处理这些文字，看它自己的隐私政策。",
-      "Each AI request sends a short piece of text near the cursor (the same as with Claude Code, at most a couple of thousand characters) straight from this device to the address above, billed from your balance at that service's prices. TeX Lantern has no server of its own and nobody sits in between. How that service handles the text is up to its own privacy policy.") },
   ];
+}
+
+/** Exactly what a web service is sent, and where (under 高级). */
+export function whatSentRow(): Row {
+  return { name: T("发出去的是什么", "What is sent"), cls: "tl-usage", desc: T(
+      "每次问 AI，光标附近的一小段文字（和用 Claude Code 时一样，最多一两千字）会从这台设备直接发到你填的地址，按那家服务的价格从你的余额里扣。TeX Lantern 没有自己的服务器，中间不经过任何人。那家服务怎么处理这些文字，看它自己的隐私政策。",
+      "Each AI request sends a short piece of text near the cursor (the same as with Claude Code, at most a couple of thousand characters) straight from this device to the address you set, billed from your balance at that service's prices. TeX Lantern has no server of its own and nobody sits in between. How that service handles the text is up to its own privacy policy.") };
 }

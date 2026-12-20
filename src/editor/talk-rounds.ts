@@ -15,6 +15,8 @@ import { typedKey } from "./ime";
 import { askState, say } from "./talk-ask";
 import { TalkBlockHost, tap } from "./talk-block";
 import { petRun } from "./talk-pet";
+import { talkAnchors, untouchedAnswer } from "./talk-anchors";
+import { drawStream, streamDone } from "./talk-stream";
 import { PickCtx, chosenPart, clearKept, drawItems, keptCount, mousePicked, pickHint, pickKey, pickingOf, selectedIn, setPicking } from "./talk-pick";
 
 type Round = TalkView["rounds"][number];
@@ -60,7 +62,10 @@ function actions(c: Ctx, row: HTMLElement, a: HTMLElement, i: number, r: Round):
   };
   button("tl-talk-copy", T("复制", "Copy"), (sel, b) => { copy(sel || r.answer); b.addClass("is-done"); window.setTimeout(() => b.removeClass("is-done"), 900); });
   button("tl-talk-quote", T("❝ 引用", "❝ Quote"), sel => quote(c, sel || r.answer));
-  button("tl-talk-insert", T("插入正文", "Put into note"), sel => insert(c, i, sel));
+  // Where it goes: in place of its request, in place of the answer taken before (unchanged), or below that answer
+  const over = c.v.live?.state !== "ready" && !!untouchedAnswer(c.view.state, c.talk, c.v.rounds);
+  const below = !over && c.v.live?.state !== "ready" && !!c.view.state.field(talkAnchors, false)?.some(x => x.talk === c.talk);
+  button("tl-talk-insert", over ? T("替换这一段", "Replace that part") : below ? T("插到下面（那段你改过）", "Put below (you changed that part)") : T("插入正文", "Put into note"), sel => insert(c, i, sel));
   return () => {
     const sel = !!selectedIn(a), n = sel ? 0 : keptCount(c.talk, r.answer);
     row.toggleClass("has-sel", sel || n > 0);
@@ -144,13 +149,14 @@ function heldDo(c: Ctx, id: number, what: "retry" | "edit" | "drop") {
 function drawLive(c: Ctx) {
   const { v, body, host, talk } = c, l = v.live;
   const follows = !!l && (l.loose || l.round > 0), busy = !!l && (l.state === "running" || l.state === "queued");
+  if (!busy) streamDone(talk); // the answer is whole: drawn as an answer now
   if (l && follows && busy) {
     const row = body.createDiv({ cls: "tl-talk-round is-now" });
     row.createDiv({ cls: "tl-talk-q", text: "↳ " + l.asking });
     if (l.quote) row.createDiv({ cls: "tl-talk-quoted", text: "❝ " + oneLine(l.quote, 120) });
-    if (l.partial) row.createDiv({ cls: "tl-talk-run", text: clip(l.partial, 4000) });
+    if (l.partial) drawStream(row, talk, `${l.id}|${l.round}`, l.partial);
     else row.createDiv({ cls: "tl-talk-wait", text: l.state === "queued" ? T("● 排队中…", "● waiting…") : T("● 等回答…", "● waiting for the answer…") });
-  } else if (l && busy && l.partial) body.createDiv({ cls: "tl-talk-run", text: clip(l.partial, 4000) });
+  } else if (l && busy && l.partial) drawStream(body, talk, `${l.id}|${l.round}`, l.partial);
   // The first request failed: said in a word, tried again from here or with Tab on its line
   if (l && !follows && l.state === "failed") {
     const row = body.createDiv({ cls: "tl-talk-held" });

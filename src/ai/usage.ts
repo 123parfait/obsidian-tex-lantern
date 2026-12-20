@@ -258,3 +258,15 @@ export function weeklyLocal(days: DayStat[], weeks = 8, today = new Date()): { l
   }
   return out;
 }
+
+/** How many suggestions you took in the last 7 days that needed no AI (user 12-19: show what works locally). */
+export function localThisWeek(days: DayStat[], today = new Date()): number {
+  const end = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime(), from = end - 6 * 86_400_000;
+  let n = 0;
+  for (const d of days) {
+    const [y, m, dd] = d.day.split("-").map(Number);
+    const t = new Date(y, m - 1, dd).getTime();
+    if (t >= from && t <= end) n += Math.max(0, d.accepted - d.acceptedAi);
+  }
+  return n;
+}

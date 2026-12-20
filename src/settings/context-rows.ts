@@ -40,7 +40,14 @@ export function contextRows(tab: ContextRowsHost): Row[] {
         b.setDisabled(false).setButtonText(T("检测", "Check"));
       }));
     } });
-  rows.push({ name: T("这些地方不用 AI", "No AI in these places"),
+  return rows;
+}
+
+/** The folders and notes where AI is off (first screen of the settings). */
+export function offPathsRow(tab: ContextRowsHost): Row {
+  const p = tab.ctx, s = p.settings, t = s.askTrigger;
+  const save = () => { void p.saveNow(); };
+  return { name: T("这些地方不用 AI", "No AI in these places"),
     desc: T(`一行一个文件夹或笔记，比如 日记/ 或 私人/*.md。这些地方打 ${t} 不会发给 AI，本地补全照常。`, `One folder or note per line, like Diary/ or Private/*.md. Here ${t} sends nothing to AI; local suggestions still work.`),
     build: st => {
       let area: { setValue(v: string): unknown } | null = null;
@@ -52,6 +59,5 @@ export function contextRows(tab: ContextRowsHost): Row[] {
         area?.setValue(s.aiOffPaths.join("\n"));
         save();
       }));
-    } });
-  return rows;
+    } };
 }

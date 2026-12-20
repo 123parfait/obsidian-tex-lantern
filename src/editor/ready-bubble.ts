@@ -11,6 +11,8 @@ import type { Task } from "../tasks/types";
 import { talkAnchors } from "./talk-anchors";
 import { openTalk } from "./talk-ui";
 import { openTask, taskMarks, taskRev } from "./task-marks";
+import { ctlOf } from "./ready-panel";
+import { platform } from "../platform";
 
 /** Out of sight: above the visible part, or below it. */
 type Side = "up" | "down";
@@ -23,7 +25,11 @@ export interface BubbleHost {
   boxOf(id: number): number | undefined;
   /** A new answer nobody looked at yet, in the box of an answer you took (undefined = none). */
   unread(talk: number): { request: string; asks: boolean } | undefined;
+  /** false: ready discussions tell you only at their line (settings: 讨论好了怎么告诉你); the bubble stays away. */
+  bubble?(): boolean;
 }
+
+const sigOf = (r: readonly Ready[]) => r.map(x => `${x.key}:${x.side}:${x.request}:${x.asks}`).join("|");
 
 /** The bubble's words: one answer by its request, several by how many. */
 export function bubbleText(ready: readonly Pick<Ready, "request" | "side" | "asks">[]): string {
@@ -60,7 +66,16 @@ class Bubble {
     this.measure();
   }
 
+  /** Where the editor was when the bubble was last drawn (it is placed against it). */
+  private drawnBox = "";
+  /** The panel was open last time this was drawn (it hides the bubble while it is open). */
+  private panelWas = false;
+  /** Ready discussions wait in the side-by-side panel: the bubble says how many and opens it. */
+  private panel() { const c = ctlOf(this.view); return c ? { c, n: c.items.filter(i => !c.inline.includes(i.talk)).length } : null; }
+
   update(u: ViewUpdate) {
+    const open = !!ctlOf(this.view)?.state.open;
+    if (open !== this.panelWas) { this.panelWas = open; this.draw(); }
     if (this.back !== null && (u.docChanged || (u.selectionSet && !u.transactions.some(t => t.isUserEvent("select.bubble"))))) { this.back = null; this.draw(); }
     if (u.viewportChanged || u.geometryChanged || u.docChanged || u.startState.field(taskRev, false) !== u.state.field(taskRev, false) || u.startState.field(taskMarks, false) !== u.state.field(taskMarks, false) || u.startState.field(talkAnchors, false) !== u.state.field(talkAnchors, false)) this.measure();
   }
@@ -68,6 +83,7 @@ class Bubble {
   /** Which ready answers are out of sight: read from the layout, at the editor's own time for that. */
   private measure() {
     const { host } = this, state = this.view.state, candidates: Omit<Ready, "side">[] = [];
+    if (host.bubble?.() === false) { if (this.ready.length) { this.ready = []; this.draw(); } return; }
     for (const m of state.field(taskMarks, false) ?? []) {
       const t = host.get(m.id);
       if (t?.state === "ready" && !this.closed.has("t" + m.id)) candidates.push({ key: "t" + m.id, request: t.request, to: m.to, asks: !!t.asked, talk: host.boxOf(m.id) });
@@ -90,19 +106,31 @@ class Bubble {
         }
         return out;
       },
-      write: out => { this.ready = out; this.draw(); },
+      // Drawn again only when what it says changes (not on every keystroke while a request waits out of sight)
+      write: out => { const was = sigOf(this.ready), box = JSON.stringify(this.box); this.ready = out; if (sigOf(out) !== was || box !== this.drawnBox || !this.el !== !out.length) { this.drawnBox = box; this.draw(); } },
     });
   }
 
   private draw() {
-    if (!this.ready.length && this.back === null) { this.el?.remove(); this.el = null; return; }
+    const panel = this.panel();
+    if ((!this.ready.length && this.back === null) || panel?.c.state.open) { if (panel) panel.c.offered = false; this.el?.remove(); this.el = null; return; }
+    // A discussion among them: they wait in the panel, the bubble opens it ("2 discussions ready · Alt+/")
+    const toPanel = this.back === null && !!panel && panel.n > 0 && this.ready.some(r => r.talk !== undefined);
+    if (panel) panel.c.offered = toPanel;
     // On its own layer over the page, not inside the note: nothing drawn in the note (a table, its scroll bar) covers it
     if (!this.el) { this.el = this.view.dom.ownerDocument.body.createDiv({ cls: "tl-bubble" }); }
     const el = this.el;
     el.empty();
     el.toggleClass("is-down", this.back === null && this.ready.every(r => r.side === "down"));
-    const go = el.createSpan({ cls: "tl-bubble-go", text: this.back !== null ? T("↩ 回到刚才的位置", "↩ Back to where you were") : bubbleText(this.ready) });
-    go.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); this.jump(); });
+    const word = toPanel && panel ? T(`✓ ${panel.n} 个讨论好了`, `✓ ${panel.n} discussion${panel.n === 1 ? "" : "s"} ready`) + (platform.keyLabels.ai ? ` · ${platform.keyLabels.ai}` : "") : "";
+    const go = el.createSpan({ cls: "tl-bubble-go", text: this.back !== null ? T("↩ 回到刚才的位置", "↩ Back to where you were") : word || bubbleText(this.ready) });
+    go.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); if (toPanel && panel) panel.c.open(); else this.jump(); });
+    // The words open the panel; a small ↗ goes straight to the place, as the bubble did before (user 12-19)
+    if (toPanel) {
+      const to = el.createSpan({ cls: "tl-bubble-jump", text: "↗" });
+      to.setAttribute("aria-label", T("跳到原处", "Go to its place"));
+      to.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); this.jump(); });
+    }
     const x = el.createSpan({ cls: "tl-bubble-x", text: "✕" });
     x.setAttribute("aria-label", T("不用提醒这个", "No reminder for this"));
     this.place();

@@ -1,6 +1,6 @@
 // ";;request" + Tab: the editor as an input box (services/ask.ts).
 import { eq } from "./harness";
-import { addRule, askItems, askPrompt, askedOn, bareItems, bareOn, changeIn, continuePrompt, countChars, followPrompt, needsContext, placeOf, readAskAnswer, rewritePrompt, ruleIn, selectionItems, startsRequest } from "../src/services/ask";
+import { addRule, askItems, askPrompt, askedOn, bareItems, bareOn, changeIn, continuePrompt, countChars, followPrompt, lineFormulaItems, lineSpokenItems, needsContext, placeOf, readAskAnswer, rewritePrompt, ruleIn, selectionItems, startsRequest, tooLongItems, tooLongOn } from "../src/services/ask";
 import { AiMemory } from "../src/learning/ai-memory";
 import { fakeApp } from "./fake-app";
 import { migrateSettings, triggerProblem } from "../src/settings/settings";
@@ -80,7 +80,7 @@ eq("asked: a space after ;; is the same request", askedOn(";; dq方程", ";;")?.
   const own = top(";;帕克变换");
   eq(";; name: own line → $$ block from the local list", [own?.id, own?.insert.startsWith("$$\n\\begin{bmatrix} i_d"), own?.insert.endsWith("\n$$")], ["named-formula", true, true]);
   eq(";; name: in a sentence → inline", top("所以 ;;欧姆定律")?.insert, "$V = IR$");
-  eq(";; name: hint says it costs nothing", top(";;克拉克变换")?.hint, "克拉克变换（本地公式库，不花额度）");
+  eq(";; name: hint says it costs nothing and that ;; is not needed", top(";;克拉克变换")?.hint.startsWith("克拉克变换（本地公式库，不花额度）· 下次不用 ;;"), true);
   eq(";; name: not a known name → AI", top(";;帕克变换和克拉克变换的区别")?.id, "ask");
 }
 
@@ -108,13 +108,13 @@ eq("bare: ;; alone", [bareOn(";;", ";;"), bareOn("正文;;", ";;"), bareOn("；�
 eq("bare: ;;; alone is the deep one", [bareOn(";;;", ";;"), bareOn("正文；；；", ";;")], [{ start: 0, deep: true }, { start: 2, deep: true }]);
 eq("bare: not once something is asked, not without a trigger", [bareOn(";;表格", ";;"), bareOn("正文", ";;"), bareOn(";", ";;")], [null, null, null]);
 eq("place: empty spot / after text / under text / in a formula", [
-  placeOf("", "", 0, false), placeOf("# 标题\n\n", "", 0, false), placeOf("电机的转矩", "电机的转矩", 5, false), placeOf("第一段\n", "", 0, false), placeOf("- ", "- ", 2, false), placeOf("$a", "$a", 2, true),
+  placeOf("", "", 0, false), placeOf("# 标题\n\n", "", 0, false), placeOf("圆形的面积", "圆形的面积", 5, false), placeOf("第一段\n", "", 0, false), placeOf("- ", "- ", 2, false), placeOf("$a", "$a", 2, true),
 ], ["blank", "blank", "prose", "prose", "prose", "math"]);
 {
   const ids = (deep: boolean, place: "blank" | "prose" | "math", aiOn = true) => bareItems(deep, place, 0, 2, aiOn).map(s => s.id + ":" + s.hint.slice(0, 4));
   eq("bare hint: empty spot says describe", ids(false, "blank"), ["ask-here:描述你想"]);
   eq("bare hint: after text Tab goes on", ids(false, "prose"), ["ask-go:按 Ta"]);
-  eq("bare hint: after text without AI nothing to send", ids(false, "prose", false), ["ask-here:描述你想"]);
+  eq("bare hint: after text without AI it says AI is off", ids(false, "prose", false), ["ask-off:AI 还"]);
   eq("bare hint: in a formula", ids(false, "math"), ["ask-here:描述你想"]);
   eq("bare hint: in a formula it is about the formula", bareItems(false, "math", 0, 2, true)[0].hint.includes("公式"), true);
   eq("bare hint: ;;; deep, and AI off says so", [ids(true, "blank")[0], ids(true, "prose", false)[0].split(":")[0]], ["ask-here:深度分析", "ask-off"]);
@@ -147,10 +147,48 @@ eq("count: spaces and line breaks are not counted", countChars("你 好\nab"), 4
 // Your own punctuation is never taken for a request (user review, 0.5.0)
 {
   eq("trigger: an address is not a request", [askedOn("见 https://example.com", "@@"), askedOn("http:;;x", ";;")], [null, null]);
-  eq("trigger: after words it still is", askedOn("电机控制;;翻译", ";;")?.request, "翻译");
+  eq("trigger: after words it still is", askedOn("读书笔记;;翻译", ";;")?.request, "翻译");
   for (const t of ["。。", "..", "!!", "--", "//", "……", "，，", "?!"]) eq(`trigger: ${t} is refused (it is ordinary punctuation)`, triggerProblem(t) !== null, true);
   for (const t of [";;", "@@", "；；", "\\ai", "%%", ">>"]) eq(`trigger: ${t} is fine`, triggerProblem(t), null);
   eq("trigger: one sign or a space is refused", [triggerProblem(";") !== null, triggerProblem("; ;") !== null], [true, true]);
   const s = migrateSettings({ askTrigger: ".." });
   eq("trigger: a punctuation trigger saved before goes back to ;;", s.askTrigger, ";;");
+}
+
+// Round 5 (user 12-19): one reading for mixed signs, no trigger in inline code or an address, a too-long request says so
+{
+  eq("mixed: ;； and ；; are the trigger", [askedOn(";；三阶矩阵", ";;")?.request, askedOn("；;三阶矩阵", ";;")?.request], ["三阶矩阵", "三阶矩阵"]);
+  eq("mixed: ;;； is the deep one, nothing of it in the request", [askedOn(";;；为什么", ";;")?.deep, askedOn(";;；为什么", ";;")?.request, askedOn("正文;；;为什么", ";;")?.start], [true, "为什么", 2]);
+  eq("mixed: change on an answer reads the same", [changeIn(";；换成表格", ";;"), changeIn(";;；为什么", ";;")], [{ request: "换成表格", deep: false }, { request: "为什么", deep: true }]);
+  eq("inline code: no trigger inside", [askedOn("`a;;b` 继续", ";;"), askedOn("看 `x;;y", ";;"), bareOn("`;;", ";;")], [null, null, null]);
+  eq("inline code: after a closed one it works", askedOn("`a` 之后 ;;表格", ";;")?.request, "表格");
+  eq("address: no trigger inside", [askedOn("https://example.com/a;;b", ";;"), askedOn("见 www.example.com/x;;y", ";;")], [null, null]);
+  eq("address: after it, with a space, it works", askedOn("https://example.com ;;总结", ";;")?.request, "总结");
+  const long = ";;" + "很长的问题".repeat(500);
+  eq("too long: no request, but said", [askedOn(long, ";;"), tooLongOn(long, ";;"), tooLongOn(";" + long, ";;")?.deep], [null, { max: 120, deep: false }, true]);
+  eq("too long: a normal one is not", [tooLongOn(";;三阶矩阵", ";;"), tooLongOn(";;", ";;")], [null, null]);
+  eq("too long: the hint says what to do, Tab sends nothing", [tooLongItems({ max: 120, deep: false }, 5, 5)[0].hint.includes(";;;"), tooLongItems({ max: 120, deep: false }, 5, 5)[0].insert], [true, ""]);
+}
+{
+  // ";;" means AI: with AI off it says so at once; local results say ;; was not needed
+  eq("AI off: bare ;; says so and where", [bareItems(false, "blank", 0, 2, false)[0].id, bareItems(false, "blank", 0, 2, false)[0].hint.includes("Tab")], ["ask-off", true]);
+  eq("AI off: bare ;;; too", bareItems(true, "blank", 0, 3, false)[0].id, "ask-off");
+  const opts = { words: {}, memory: new AiMemory([]), aiOn: false, ownLine: true, inMath: false };
+  eq(";;求根公式: local, with 'no ;; next time'", [askItems({ start: 0, request: "求根公式" }, 0, 6, opts)[0].id, askItems({ start: 0, request: "求根公式" }, 0, 6, opts)[0].hint.includes("不用 ;;")], ["named-formula", true]);
+  eq("whole line = a formula name: the formula, no ;;", [lineFormulaItems("求根公式", "", 4)[0]?.insert.includes("\\sqrt"), lineFormulaItems("求根公式", "", 4)[0]?.from], [true, 0]);
+  eq("formula name in a sentence / with text after / too short: quiet", [lineFormulaItems("我觉得求根公式", "", 7).length, lineFormulaItems("求根公式", "很好", 4).length], [0, 0]);
+}
+{
+  const { localThisWeek } = await import("../src/ai/usage");
+  const d = (day: string, accepted: number, acceptedAi: number) => ({ day, accepted, acceptedAi, requests: 0 });
+  eq("local this week: last 7 days, AI ones left out", localThisWeek([d("2026-12-01", 9, 0), d("2026-12-14", 5, 1), d("2026-12-19", 3, 3)], new Date(2026, 11, 19)), 4);
+}
+{
+  // What ;; did locally works without it, on a line of its own (user 12-19: ;; means AI)
+  const app = fakeApp();
+  const top = (line: string) => app.service.candidates({ textBefore: line, lineBefore: line, lineAfter: "", nextLine: null, pos: line.length, scene: "" })[0];
+  eq("plain line: formula name / structure, no ;;", ["求根公式", "三阶矩阵", "3个待办"].map(l => top(l)?.id), ["named-formula", "intent:matrix", "intent:todo"]);
+  eq("plain line: math in words becomes a fraction locally", ["x 的平方除以 2", "x squared over 2"].map(l => top(l)?.insert.includes("\\frac{x^{2}}{2}")), [true, true]);
+  eq("plain line: a sentence stays quiet", [top("我觉得二分之一的人都来了"), top("三十除以12，")].map(x => x?.id ?? null), [null, null]);
+  eq("spoken line: equation on its own line is a block", lineSpokenItems("a plus b equals c", "", 17)[0]?.insert, "$$\na + b = c\n$$");
 }

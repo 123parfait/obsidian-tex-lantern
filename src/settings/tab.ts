@@ -4,13 +4,13 @@ import type { SettingDefinitionGroup, SettingDefinitionItem, SettingGroupItem } 
 import type { PluginContext } from "../plugin-context";
 import type { Row } from "./row";
 import { aiRows } from "./ai-rows";
+import { aiMoreRows } from "./ai-more";
 import { addPicker } from "./picker";
 import { KEY_ACTIONS, KEY_PRESETS, KNOWN_USES, KeyAction, defaultKeys, effectiveKeys, keyFromEvent } from "./keys";
 import { platform } from "../platform";
 import { levelsFor } from "../features/practice/levels";
 import { HabitsModal } from "../ui/habits-modal";
 import { withKeys } from "../i18n";
-import { emptyHabits } from "../learning/habits";
 import { Lang, T } from "../i18n";
 
 
@@ -84,7 +84,7 @@ export class CoachSettingTab extends PluginSettingTab {
       next: ["换下一个提示", "Next suggestion"],
       prev: ["换上一个提示", "Previous suggestion"],
       dismiss: ["不要这个提示", "Dismiss"],
-      ai: ["问 AI（随时都能按，不只在有灰字时）", "Ask AI (works any time, not only with gray text)"],
+      ai: ["问 AI / 并排看好了的讨论（随时都能按）", "Ask AI / read ready discussions side by side (works any time)"],
     };
     const keys = effectiveKeys(s.keys), defaults = defaultKeys();
     const save = async () => { await p.saveNow(); p.applyKeys(); this.refresh(); };
@@ -119,50 +119,44 @@ export class CoachSettingTab extends PluginSettingTab {
     return rows;
   }
 
-  /** Every row of the page, in order. */
+  /** 高级 is open (only while this settings page is open; it starts folded every time). */
+  advanced = false;
+
+  /** Every row of the page, in order: the first screen, then 高级 (folded unless opened). */
   rows(): Row[] {
     const p = this.plugin, s = this.ctx.settings;
     const save = () => p.saveNow();
     const saveNow = () => { void save(); };
     const lv = s.practice, nLevels = levelsFor(platform.cli).length;
-    const total = Object.keys(s.learned).length;
+    const shows = !s.showHints ? (s.showPreview ? "all" : "gray") : s.showPreview ? "all" : "hints";
     return [
       { name: T("语言", "Language"), desc: T("提示用中文还是英文", "Language of the hints"), build: st => addPicker(st,
         [{ value: "auto", label: T("跟随 Obsidian", "Same as Obsidian") }, { value: "zh", label: "中文" }, { value: "en", label: "English" }],
-        s.language, v => { s.language = v as "auto" | Lang; saveNow(); p.applyLanguage(); this.refresh(); }) },
+        s.language, v => { s.language = v as "auto" | Lang; saveNow(); p.applyLanguage(); this.refresh(); }) },      { name: T("开启输入提示", "Suggestions on"), desc: T(withKeys("打字时在光标后显示灰色预测，Tab 接受，Esc 忽略"), withKeys("Gray suggestions after the cursor while you type; Tab to accept, Esc to dismiss")),
+        build: st => void st.addToggle(t => t.setValue(s.enabled).onChange(v => { s.enabled = v; saveNow(); p.paintLight(); })) },      { name: T("提示里显示什么", "What a suggestion shows"), desc: T("灰字下面要不要说明这条语法是什么意思、接受后是什么样子（公式渲染、列表、表格等）", "Whether below the gray text it explains the syntax and shows how it will look (rendered formulas, lists, tables…)"),
+        build: st => addPicker(st, [{ value: "gray", label: T("只要灰字", "Gray text only") }, { value: "hints", label: T("灰字 + 说明", "Gray text + explanation") }, { value: "all", label: T("灰字 + 说明 + 预览", "Gray text + explanation + preview") }],
+          shows, v => { s.showHints = v !== "gray"; s.showPreview = v === "all"; saveNow(); this.refresh(); }) },
       { name: T("闯关练习", "Practice levels"),
         desc: T(`新手引导：${nLevels} 关，先是基础关，再是进阶关，每关学一件事。现在：${lv.level > nLevels ? "已通关" : lv.level <= 0 ? "还没开始" : `第 ${lv.level} 关`}`, `Getting started: ${nLevels} short levels, basics first, then advanced, one thing each. Now: ${lv.level > nLevels ? "all done" : lv.level <= 0 ? "not started" : `level ${lv.level}`}`),
         build: st => void st
           .addButton(b => b.setButtonText(T("开始 / 继续", "Start / continue")).setCta().onClick(() => void p.openPractice()))
           .addButton(b => b.setButtonText(T("从头再来", "Start over")).onClick(async () => {
             await p.restartPractice(); this.refresh();
-          })) },
-      { name: T("练习笔记放在哪", "Practice note folder"),
-        desc: T("练习笔记所在的文件夹。留空就放在 Obsidian 新建笔记的默认位置。改了以后点「挪过去」，原来那篇会被挪过去，不会多出一篇。", "Folder for the practice note. Leave empty to use Obsidian's default location for new notes. After changing it, click Move: the existing note is moved there, not copied."),
-        build: st => void st
-          .addText(t => t.setPlaceholder("TeX Lantern").setValue(s.practiceFolder).onChange(v => { s.practiceFolder = v; saveNow(); }))
-          .addButton(b => b.setButtonText(T("挪过去", "Move")).onClick(() => void p.openPractice(true))) },
-      { name: T("开启输入提示", "Suggestions on"), desc: T(withKeys("打字时在光标后显示灰色预测，Tab 接受，Esc 忽略"), withKeys("Gray suggestions after the cursor while you type; Tab to accept, Esc to dismiss")),
-        build: st => void st.addToggle(t => t.setValue(s.enabled).onChange(v => { s.enabled = v; saveNow(); p.paintLight(); })) },
-      { name: T("显示说明文字", "Show explanations"), desc: T("在灰色预测下面显示这条语法是什么意思", "Explain each suggestion below it"),
-        build: st => void st.addToggle(t => t.setValue(s.showHints).onChange(v => { s.showHints = v; saveNow(); })) },
-      { name: T("学会后隐藏说明", "Hide explanations once learned"), desc: T("同一条语法按 Tab 接受这么多次后，就不再显示说明（0 = 一直显示）", "After accepting the same thing this many times, stop explaining it (0 = always explain)"),
-        build: st => void st.addText(t => t.setValue(String(s.fadeAfter)).onChange(v => { const n = parseInt(v); if (!isNaN(n) && n >= 0) { s.fadeAfter = n; saveNow(); } })) },
-      { name: T("显示预览", "Show preview"), desc: T("在说明框里直接显示接受后的样子（公式渲染、列表、表格等）", "Show what it will look like (rendered formulas, lists, tables…)"),
-        build: st => void st.addToggle(t => t.setValue(s.showPreview).onChange(v => { s.showPreview = v; saveNow(); })) },
-      { name: T("从我的笔记里学", "Learn from my notes"), desc: T(`你打开或改过的笔记，会记住里面的公式、常用词和写法，打开头就用灰字补全（只在这台设备上，不上传）。已经从 ${p.learner.noteCount} 篇笔记记住 ${p.learner.size} 个公式`, `Notes you open or edit: their formulas, words and notation are remembered and completed from the first letters (this device only, never uploaded). ${p.learner.size} formulas from ${p.learner.noteCount} notes so far`),
-        build: st => void st.addToggle(t => t.setValue(s.learnFromVault).onChange(v => { s.learnFromVault = v; saveNow(); void p.rebuildIndex().then(() => this.refresh()); })) },
-      { name: T("从整个仓库学一次", "Learn from the whole vault once"), desc: T("平时只学你打开过和改过的笔记。想马上用上所有旧笔记，就点一次：会读一遍全部笔记（最多 3000 篇，没变过的跳过），只在你点的时候做", "Normally only notes you open or edit are learned. To use all your older notes right away, click once: every note is read (up to 3000, unchanged ones skipped), only when you click"),
-        build: st => void st.addButton(b => b.setButtonText(T("开始", "Start")).setDisabled(!s.learnFromVault).onClick(() => {
-          b.setDisabled(true).setButtonText(T("正在读…", "Reading…"));
-          void p.learnAll().then(() => this.refresh());
-        })) },
-      { name: T("从我的选择里学", "Learn from my choices"), desc: T("记住你按 Tab 选了什么、选完又改成什么、在哪些说法后面写哪条公式，下次排在前面（只在这台设备上）。关掉后不再记新的，已经记住的照样用，在「我的习惯」里能看和删", "Remember what you pick with Tab, how you change it, and which formula you write after which words, so it comes first next time (this device only). Off: nothing new is kept; what is already kept is still used, and can be seen and removed in My habits"),
-        build: st => void st.addToggle(t => t.setValue(s.learnHabits).onChange(v => { s.learnHabits = v; saveNow(); })) },
-      { name: T("选中文字时给建议", "Suggestions for selected text"), desc: T(withKeys("选中几行或几个字，停一下，灰字会建议变成列表、表格、粗体、公式……按 Tab 用它，Esc 不要"), withKeys("Select some lines or words and pause: gray text offers a list, table, bold, formula… Tab applies it, Esc says no")),
-        build: st => void st.addToggle(t => t.setValue(s.selectionTips).onChange(v => { s.selectionTips = v; saveNow(); })) },
-      { name: T("写完的行有问题时画线", "Underline problems in lines you just wrote"), desc: T("离开刚写的一行时，如果它有能确定修法的小问题（比如 ##标题 少了空格），下面画一条线；光标放回去就给修法", "When you leave a line you just wrote and it has a small problem with a sure fix (like ##Title without a space), it gets underlined; put the cursor back for the fix"),
-        build: st => void st.addToggle(t => t.setValue(s.underlineProblems).onChange(v => { s.underlineProblems = v; saveNow(); })) },
+          })) },      { name: T("我的习惯", "My habits"), desc: T("记住了你哪些习惯、学到哪了、你教的规则、不再提示的…可以单独删、导出到别的设备、或全部清空", "What has been learned about how you type, your progress, the rules you taught, hints you turned off…; forget items, move them to another device, or clear all"),
+        build: st => void st.addButton(b => b.setButtonText(T("打开", "Open")).onClick(() => new HabitsModal(p, () => this.refresh()).open())) },
+      ...aiRows(this),
+      { name: T("高级", "Advanced"), heading: true, desc: T("按键、写公式、学习、AI 上下文、讨论记录、模型和程序路径、用量", "Keys, formulas, learning, AI context, kept discussions, model and program path, usage"),
+        build: st => void st.addButton(b => b.setButtonText(this.advanced ? T("收起 ▴", "Fold ▴") : T("展开 ▾", "Open ▾")).onClick(() => { this.advanced = !this.advanced; this.refresh(); })) },
+      ...(this.advanced ? this.advancedRows() : []),
+    ];
+  }
+
+  /** Everything under 高级. */
+  advancedRows(): Row[] {
+    const p = this.plugin, s = this.ctx.settings;
+    const saveNow = () => { void p.saveNow(); };
+    return [
+      ...this.keysRows(),
       { name: T("写公式时", "While writing formulas"), heading: true },
       { name: T(withKeys("Tab 跳出括号"), withKeys("Tab jumps out of brackets")),
         desc: T(withKeys("光标后面是 } ) ] 或 $ 时，按 Tab 跳过去；分数的上面写完按 Tab 直接进下面那格"), withKeys("When } ) ] or $ comes right after the cursor, Tab jumps past it; from the top of a fraction straight into the bottom")),
@@ -173,17 +167,18 @@ export class CoachSettingTab extends PluginSettingTab {
         build: st => void st.addToggle(t => t.setValue(s.mathPreview).onChange(v => { s.mathPreview = v; saveNow(); })) },
       { name: T("括号配色", "Bracket colors"), desc: T("公式里一层层的括号用不同颜色，光标所在的那一对会高亮，一眼看出有没有少写", "Nested brackets get different colors and the pair around the cursor lights up, so a missing one is easy to spot"),
         build: st => void st.addToggle(t => t.setValue(s.bracketColors).onChange(v => { s.bracketColors = v; saveNow(); })) },
-      ...this.keysRows(),
-      ...aiRows(this),
-      { name: T("习惯", "Habits"), heading: true },
-      { name: T("按 Esc 几次就不再提示", "Stop a hint after this many Esc"), desc: T(`同一条提示被你按 Esc 这么多次（而且从没用过），就不再出现（0 = 永不屏蔽）。现在屏蔽了 ${s.habits.muted.length} 条`, `If you dismiss the same hint this many times (and never used it), it stops appearing (0 = never). ${s.habits.muted.length} hidden now`),
+      { name: T("学习", "Learning"), heading: true },
+      { name: T("从我的笔记里学", "Learn from my notes"), desc: T(`你打开或改过的笔记，会记住里面的公式、常用词和写法，打开头就用灰字补全（只在这台设备上，不上传）。已经从 ${p.learner.noteCount} 篇笔记记住 ${p.learner.size} 个公式`, `Notes you open or edit: their formulas, words and notation are remembered and completed from the first letters (this device only, never uploaded). ${p.learner.size} formulas from ${p.learner.noteCount} notes so far`),
+        build: st => void st.addToggle(t => t.setValue(s.learnFromVault).onChange(v => { s.learnFromVault = v; saveNow(); void p.rebuildIndex().then(() => this.refresh()); })) },      { name: T("从我的选择里学", "Learn from my choices"), desc: T("记住你按 Tab 选了什么、选完又改成什么、在哪些说法后面写哪条公式，下次排在前面（只在这台设备上）。关掉后不再记新的，已经记住的照样用，在「我的习惯」里能看和删", "Remember what you pick with Tab, how you change it, and which formula you write after which words, so it comes first next time (this device only). Off: nothing new is kept; what is already kept is still used, and can be seen and removed in My habits"),
+        build: st => void st.addToggle(t => t.setValue(s.learnHabits).onChange(v => { s.learnHabits = v; saveNow(); })) },      { name: T("选中文字时给建议", "Suggestions for selected text"), desc: T(withKeys("选中几行或几个字，停一下，灰字会建议变成列表、表格、粗体、公式……按 Tab 用它，Esc 不要"), withKeys("Select some lines or words and pause: gray text offers a list, table, bold, formula… Tab applies it, Esc says no")),
+        build: st => void st.addToggle(t => t.setValue(s.selectionTips).onChange(v => { s.selectionTips = v; saveNow(); })) },      { name: T("写完的行有问题时画线", "Underline problems in lines you just wrote"), desc: T("离开刚写的一行时，如果它有能确定修法的小问题（比如 ##标题 少了空格），下面画一条线；光标放回去就给修法", "When you leave a line you just wrote and it has a small problem with a sure fix (like ##Title without a space), it gets underlined; put the cursor back for the fix"),
+        build: st => void st.addToggle(t => t.setValue(s.underlineProblems).onChange(v => { s.underlineProblems = v; saveNow(); })) },
+      { name: T("学会后隐藏说明", "Hide explanations once learned"), desc: T("同一条语法按 Tab 接受这么多次后，就不再显示说明（0 = 一直显示）", "After accepting the same thing this many times, stop explaining it (0 = always explain)"),
+        build: st => void st.addText(t => t.setValue(String(s.fadeAfter)).onChange(v => { const n = parseInt(v); if (!isNaN(n) && n >= 0) { s.fadeAfter = n; saveNow(); } })) },      { name: T("练习笔记放在哪", "Practice note folder"),
+        desc: T("练习笔记所在的文件夹。留空就放在 Obsidian 新建笔记的默认位置。改了以后点「挪过去」，原来那篇会被挪过去，不会多出一篇。", "Folder for the practice note. Leave empty to use Obsidian's default location for new notes. After changing it, click Move: the existing note is moved there, not copied."),
         build: st => void st
-          .addText(t => t.setValue(String(s.muteAfter)).onChange(v => { const n = parseInt(v); if (n >= 0) { s.muteAfter = n; saveNow(); } }))
-          .addButton(b => b.setButtonText(T("全部恢复", "Restore all")).onClick(() => { s.habits.muted = []; s.habits.skips = {}; saveNow(); this.refresh(); })) },
-      { name: T("我的习惯", "My habits"), desc: T("看看记住了你哪些习惯（常选的、改过的写法、公式写法…），可以单独删、导出到别的设备、或全部清空", "See what has been learned about how you type (usual picks, your own versions, notation…); forget items, move them to another device, or clear all"),
-        build: st => void st.addButton(b => b.setButtonText(T("打开", "Open")).onClick(() => new HabitsModal(p).open())) },
-      { name: T("学习进度", "Progress"), desc: T(`已经用过 ${total} 种语法`, `${total} kinds of syntax used`),
-        build: st => void st.addButton(b => b.setButtonText(T("重置", "Reset")).onClick(() => { s.learned = {}; p.replaceHabits(emptyHabits()); saveNow(); this.refresh(); })) },
+          .addText(t => t.setPlaceholder("TeX Lantern").setValue(s.practiceFolder).onChange(v => { s.practiceFolder = v; saveNow(); }))
+          .addButton(b => b.setButtonText(T("挪过去", "Move")).onClick(() => void p.openPractice(true))) },      ...aiMoreRows(this),
     ];
   }
 }

@@ -117,11 +117,11 @@ eq("every listed word works alone", wrong, []);
 // The topic you wrote stays, as a heading over the list or table (0.4.3)
 {
   const ins = (l: string) => top(l)?.insert ?? null;
-  eq("topic: 电机控制表格 → heading + table", ins("请帮我做个电机控制表格"), "## 电机控制\n\n| § |  |\n| --- | --- |\n|  |  |");
+  eq("topic: 读书笔记表格 → heading + table", ins("请帮我做个读书笔记表格"), "## 读书笔记\n\n| § |  |\n| --- | --- |\n|  |  |");
   eq("topic: 期末复习清单 → heading + to-dos", ins("给我列一份期末复习清单"), "## 期末复习\n\n- [ ] §\n- [ ] \n- [ ] ");
-  eq("topic: a longer topic", ins("三相异步电机参数表格")?.split("\n")[0], "## 三相异步电机参数");
+  eq("topic: a longer topic", ins("季度销售数据表格")?.split("\n")[0], "## 季度销售数据");
   eq("topic: English keeps the whole name", ins("make a shopping list")?.split("\n")[0], "## Shopping list");
   eq("topic: words that also name something else are still the topic (0.4.4)", ["请帮我做个学习计划表格", "请帮我做个微积分表格", "给我列一份公式推导清单"].map(l => ins(l)?.split("\n")[0]), ["## 学习计划", "## 微积分", "## 公式推导"]);
   eq("no topic: only the structure named", [ins("表格"), ins("待办清单"), ins("有序列表"), ins("to do list"), ins("三行五列的表格"), ins("代办清单"), ins("个人清单")].map(x => x?.startsWith("## ")), [false, false, false, false, false, false, false]);
-  eq("no topic: a sentence about a table stays quiet", [ins("我觉得这个表格"), ins("表格里的数据不对"), ins("标题是电机控制，先别改")], [null, null, null]);
+  eq("no topic: a sentence about a table stays quiet", [ins("我觉得这个表格"), ins("表格里的数据不对"), ins("标题是读书笔记，先别改")], [null, null, null]);
 }

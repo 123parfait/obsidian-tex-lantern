@@ -134,7 +134,7 @@ await (async () => {
     eq("deep: the request says what Tab does", [e.ghost?.id, /仔细想/.test(e.ghost?.hint ?? "")], ["ask-deep", true]);
     eq("deep: Tab sends it", [e.tab(), sent.length], [true, 1]);
     const how = sent[0].how;
-    eq("deep: thinks harder, more time, its own model", [how.kind, how.effort, how.timeoutMs, how.model, how.parallel], ["deep", "high", 180000, "opus", true]);
+    eq("deep: thinks harder, may run long while it writes (stopped when quiet), its own model", [how.kind, how.effort, how.timeoutMs, how.model, how.parallel], ["deep", "high", 600000, "opus", true]);
     eq("deep: the note around it goes along, the place is marked, the request is not repeated in it", [sent[0].prompt.includes("梯度下降的更新是"), sent[0].prompt.includes("⟨HERE⟩\n\n后面的笔记"), sent[0].prompt.split("分析梯度下降算法的收敛条件").length], [true, true, 2]);
     eq("deep: the whole request with its three signs is marked", e.doc.slice(e.marks[0].from, e.marks[0].to), ";;;分析梯度下降算法的收敛条件");
     e.fold(); e.moveTo(e.v.state.selection.main.head);

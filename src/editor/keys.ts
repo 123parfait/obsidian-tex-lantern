@@ -22,9 +22,12 @@ const SLOT_TIP_TIMES = 3;
 import { stopsAfter } from "./slots";
 import { Ghost, clearEffect, cycleEffect, setEffect, slotEffect, slotField, suggestOpen } from "./state";
 import { closedTask, openTask } from "./task-marks";
+import { tookAt } from "./task-undo";
 import { makeTaskKeys } from "./task-keys";
-import { talkAt } from "./talk-ui";
+import { talkAt, talkBlocks, talkUi } from "./talk-ui";
+import { pickingOf, setPicking, showPicking } from "./talk-pick";
 import { enterTalk } from "./talk-block";
+import { ctlOf } from "./ready-panel";
 import { vimMode } from "./vim";
 import { leave } from "./sel-guard";
 
@@ -54,7 +57,10 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     if (s.id === "task-box") return taskKeys.boxTab(view, s); // its discussion box is open: Tab takes the chosen answer there
     if (s.id === "ai-wait" || s.id === "task-run" || s.id === "task-queue") return true; // AI is still writing: Tab waits for the whole answer
     // ";;" with nothing asked yet: Tab has nothing to send (it must not indent the line either)
-    if (s.id === "ask-here" || s.id === "task-change" || s.id === "task-ask") return true; // a question from AI is never put into the note
+    if (s.id === "ask-here" || s.id === "ask-long" || s.id === "task-change" || s.id === "task-ask") return true; // a question from AI is never put into the note
+    // AI is not on: Tab opens its setup (it used to indent the line); AI off in this folder: Tab does nothing
+    if (s.id === "ask-off") { plugin.openAiSetup(); return true; }
+    if (s.id === "ask-off-here") return true;
     // A task that failed: Tab asks again, this one only
     if (s.id === "task-error" && s.task !== undefined) { plugin.tasks.again(s.task); return true; }
     // A change typed on a finished answer: Tab asks for the next version
@@ -71,10 +77,11 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     const boxes = stopsAfter(text, at).map(p => s.from + p);
     // The request typed for selected text goes first, outside undo: one Ctrl+Z then gives back the text alone
     if (s.drop) view.dispatch({ changes: s.drop, annotations: Transaction.addToHistory.of(false) });
+    const took = s.task !== undefined && !s.drop ? tookAt(view, s.task, plugin.tasks.board.get(s.task)?.talk, s.from, s.from + text.length) : [];
     view.dispatch({
       changes: { from: s.from, to: s.drop ? s.drop.from : s.to ?? s.pos, insert: text },
       selection: { anchor: s.from + at },
-      effects: [clearEffect.of(null), slotEffect.of(boxes.length ? { list: boxes, from: s.from, to: s.from + text.length } : null)],
+      effects: [clearEffect.of(null), slotEffect.of(boxes.length ? { list: boxes, from: s.from, to: s.from + text.length } : null), ...took],
       userEvent: "input.complete",
       annotations: isolateHistory.of("full"), // Ctrl+Z undoes just the Tab: back to what you typed, gray text gone
       scrollIntoView: true,
@@ -211,7 +218,41 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
   const intoTalk = (view: EditorView): boolean => {
     const m = view.state.selection.main, talk = m.empty && mayTakeKey(view) ? talkAt(view.state, id => plugin.tasks.board.get(id)?.talk, t => plugin.tasks.desk.view(t)) : undefined;
     if (talk === undefined) return false;
-    enterTalk(view, talk);
+    // A quick ";;" answer ready as gray text: it opens as a box to pick sentences from (user, 12-18); else the ask line
+    const live = plugin.tasks.desk.view(talk).live;
+    if (live?.mode === "quick" && live.state === "ready" && !live.asked && !view.state.field(talkUi, false)?.open.includes(talk)) intoAnswers(view, talk);
+    else enterTalk(view, talk);
+    return true;
+  };
+  /**
+   * ↓ on the line a box is open under (its request, or the answer you took): into its answers with a sentence lit, to
+   * pick, without the mouse (user, 12-18). No answer yet: into its ask line. Anywhere else ↓ is the editor's.
+   */
+  const downIntoTalk = (view: EditorView): boolean => {
+    const m = view.state.selection.main;
+    if (!m.empty || !mayTakeKey(view)) return false;
+    const b = talkBlocks(view.state, { talkOf: id => plugin.tasks.board.get(id)?.talk, view: t => plugin.tasks.desk.view(t) }).find(x => x.open);
+    if (!b || view.state.doc.lineAt(m.head).number !== view.state.doc.lineAt(Math.min(b.at, view.state.doc.length)).number) return false;
+    intoAnswers(view, b.talk);
+    return true;
+  };
+  /** Into a discussion's answers, the light on the first sentence of the chosen one (no answer yet: its ask line). */
+  const intoAnswers = (view: EditorView, talk: number) => {
+    const rounds = plugin.tasks.desk.view(talk).rounds, r = rounds.find(x => x.shown && !x.asked) ?? [...rounds].reverse().find(x => !x.asked);
+    if (!r) { enterTalk(view, talk, "ask"); return; }
+    // Coming from the text: the light starts on the first sentence (what was kept stays kept)
+    setPicking(talk, r.answer, { at: 0, picked: pickingOf(talk, r.answer).picked });
+    enterTalk(view, talk, "rounds");
+    window.setTimeout(() => {
+      const box = view.dom.querySelector<HTMLElement>(`.tl-talk.is-open[data-talk="${talk}"]`), a = box?.querySelector<HTMLElement>(".tl-talk-round.is-picked .tl-talk-a");
+      if (a) showPicking(a, pickingOf(talk, r.answer), box?.querySelector<HTMLElement>(".tl-talk-body") ?? undefined);
+    }, 0);
+  };
+  /** The AI key while the bubble offers the side-by-side panel (or it is open): into the panel, to pick. */
+  const intoPanel = (view: EditorView): boolean => {
+    const c = ctlOf(view);
+    if (!c || !view.state.selection.main.empty || !(c.offered || c.state.open)) return false;
+    if (c.state.open) c.focusActive(); else c.open();
     return true;
   };
   return Prec.highest(keymap.of([
@@ -220,7 +261,8 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     { key: k.dismiss, run: dismiss },
     { key: k.next, run: cycle(1) },
     { key: k.prev, run: cycle(-1) },
+    { key: "ArrowDown", run: downIntoTalk },
     // Ask AI at the cursor (desktop): TeX Lantern's own key, changeable in its settings (not an Obsidian hotkey)
-    ...(k.ai ? [{ key: k.ai, run: (v: EditorView) => { if (intoTalk(v)) return true; const m = v.state.selection.main; if (!(m.empty ? mayTakeKey(v) : mayTakeSelectionKey(v, m.from, m.to))) return false; void plugin.aiSuggest(v); return true; } }] : []),
+    ...(k.ai ? [{ key: k.ai, run: (v: EditorView) => { if (intoTalk(v) || intoPanel(v)) return true; const m = v.state.selection.main; if (!(m.empty ? mayTakeKey(v) : mayTakeSelectionKey(v, m.from, m.to))) return false; void plugin.aiSuggest(v); return true; } }] : []),
   ]));
 }

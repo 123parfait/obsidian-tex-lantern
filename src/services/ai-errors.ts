@@ -19,7 +19,7 @@ export function aiErrorText(code: string): string {
     case "FILTERED": return T("TeX Lantern：这家服务的内容审核把这次请求拦下了，换个说法再试", "TeX Lantern: the service's content check stopped this request — try other words");
     case "TOO_LONG": return T("TeX Lantern：回答太长，没写完。把要求写小一点，或分几次要", "TeX Lantern: the answer got too long to finish — ask for less, or in parts");
     case "EMPTY": return T("TeX Lantern：AI 这次什么都没写出来，再试一次", "TeX Lantern: AI wrote nothing this time — try again");
-    case "MODEL_UNAVAILABLE": return T("TeX Lantern：AI 程序说你的账号用不了它的模型，多半是程序太旧了。点右下角的 ⚠ AI 更新它，或在设置 → AI 补全里换一个模型", "TeX Lantern: the AI program says your account cannot use its model — it is most likely out of date. Click ⚠ AI at the bottom right to update it, or pick another model under Settings → AI completion");
+    case "MODEL_UNAVAILABLE": return T("TeX Lantern：AI 程序说你的账号用不了它的模型，多半是程序太旧了。点右下角的 ⚠ AI 更新它，或在设置 → 高级 → 模型里换一个", "TeX Lantern: the AI program says your account cannot use its model — it is most likely out of date. Click ⚠ AI at the bottom right to update it, or pick another model under Settings → Advanced → Model");
     case "AI_OFF": return T("TeX Lantern：这里已经关了 AI，这条没有发出去（设置 → AI 上下文）", "TeX Lantern: AI is off here, so this was not sent (Settings → AI context)");
     case "NO_NOTE": return T("TeX Lantern：没发出去，找不到它属于哪篇笔记", "TeX Lantern: not sent, it is not clear which note it belongs to");
     case "timeout": return T("TeX Lantern：AI 40 秒都没写完，先停下了。可以在设置 → AI 补全里点「检测」看它回答一句要多久", "TeX Lantern: AI did not finish within 40 seconds, so it was stopped. Click Check under Settings → AI completion to see how long one answer takes");

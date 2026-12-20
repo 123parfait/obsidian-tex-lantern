@@ -1,4 +1,4 @@
-// The topic of a list or table request, kept as a heading over it: "请帮我做个电机控制表格" → "## 电机控制" and the
+// The topic of a list or table request, kept as a heading over it: "请帮我做个读书笔记表格" → "## 读书笔记" and the
 // table, "给我列一份期末复习清单" → "## 期末复习" and the to-do list. What you typed is not thrown away.
 import { requestWords, understand } from "./parse";
 
@@ -8,7 +8,7 @@ const HEAD_EN = /\s+(checklist|todo list|to-do list|list|table|todos|tasks)$/;
 const KIND_ZH = /^(有序|无序|编号|数字|对比|勾选|普通|空白?|简单|待办|代办|待做|要做|任务|个人|我的|一个|一份|一张)$/;
 export const TOPIC_IDS = new Set(["table", "todo", "ul", "ol"]);
 
-/** The topic words of a request ("电机控制", "Guest list"), or null when it only names the structure. */
+/** The topic words of a request ("读书笔记", "Guest list"), or null when it only names the structure. */
 export function topicOf(request: string): string | null {
   const w = requestWords(request).trim();
   // What is left must not only say which kind of list it is ("有序列表", "待办清单", "to do list"); any other words

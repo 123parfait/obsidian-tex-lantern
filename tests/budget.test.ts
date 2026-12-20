@@ -187,8 +187,8 @@ setLang("zh");
 {
   // Only a $ typed: "write a formula" first; a formula from your notes is not pushed on you (it comes once you type a bit of it)
   const at = (before: string): TextAt => ({ textBefore: before, lineBefore: before.split("\n").pop()!, lineAfter: "", nextLine: null, pos: before.length, scene: "" });
-  const app = fakeApp(["电机里的角度\n$\\beta_s,\\beta_r$\n"]);
-  const bare = app.service.candidates(at("电机里的角度\n$")).map(x => x.id);
+  const app = fakeApp(["实验里的角度\n$\\beta_s,\\beta_r$\n"]);
+  const bare = app.service.candidates(at("实验里的角度\n$")).map(x => x.id);
   eq("bare $: write-a-formula first, the old formula after it", [bare[0], bare.includes("learned-guess")], ["open-inline", true]);
   eq("bare $ after a named formula: that formula first", app.service.candidates(at("由勾股定理可得 $"))[0]?.id, "formula-guess");
   eq("typing a bit of an old formula: it comes back", app.service.candidates(at("角度 $\\beta_s"))[0]?.id, "learned-math");
