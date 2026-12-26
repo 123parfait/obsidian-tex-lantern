@@ -4,6 +4,7 @@
 // tidied when looked at (no timer), gone when the plugin stops. A task you cancelled yourself is never kept.
 // The command "Bring back the latest AI answer" shows them at the cursor as gray text; Tab puts one in.
 import type { Suggestion } from "../core";
+import type { Rested } from "./fresh-gate";
 import { T as plainT, withKeys } from "../i18n";
 
 const T = (zh: string, en: string) => withKeys(plainT(zh, en));
@@ -11,7 +12,7 @@ const T = (zh: string, en: string) => withKeys(plainT(zh, en));
 export const MAX_KEPT = 5;
 export const KEPT_MS = 30 * 60 * 1000;
 
-export interface Kept { id: number; answer: string; request: string; note: string; math: boolean; deep: boolean; at: number }
+export interface Kept { id: number; answer: string; request: string; note: string; math: boolean; deep: boolean; at: number; /** What it rests on (fresh-gate.ts). */ rests?: Rested }
 
 export class KeptAnswers {
   private list: Kept[] = [];

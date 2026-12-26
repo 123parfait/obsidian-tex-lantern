@@ -5,7 +5,7 @@ import { markdownRules } from "./rules";
 export { linkTabOutSkip } from "./edit";
 
 export const markdown: Feature = {
-  id: "markdown",
+  id: "markdown", order: 20,
   name: "Markdown",
   // In `inline code` only "close it with `"; on the ``` line only the code block choices
   zones: ["text", "code", "fenceHead"],

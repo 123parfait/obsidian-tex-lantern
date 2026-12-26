@@ -1,6 +1,6 @@
 // Typos and messy plain-text math (cases from real testing): short, sure ones are fixed locally and the hint shows the
 // right way to write them; long or messy ones get no local hint at all (AI may offer one), never a half-right one.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq, first, none } from "./harness";
 import { editDistance, mathContext, messyMath, nearestWord, suggest, wholeMath } from "../src/core";
 import { messySpan, rewriteSuggestion } from "../src/features/formula-guess";

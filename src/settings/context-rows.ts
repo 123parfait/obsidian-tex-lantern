@@ -14,8 +14,8 @@ export function contextRows(tab: ContextRowsHost): Row[] {
   const save = () => { void p.saveNow(); };
   const t = s.askTrigger;
   const rows: Row[] = [{ name: T("AI 上下文", "AI context"), heading: true, desc: T(
-    `发给 AI 的有：你写的要求、要求附近的一段笔记、同一个讨论里前面几轮的问答，以及下面打开的几项。图片只在 ${t}${t.slice(-1)}（深度）时才带，发之前会先告诉你。整个仓库不会被读取。`,
-    `What goes to AI: your request, the part of the note around it, the earlier rounds of the same discussion, and what is turned on below. Pictures only go with ${t}${t.slice(-1)} (deep), and you are told before they are sent. The rest of the vault is never read.`) }];
+    `发给 AI 的有：你写的要求、这一整篇笔记（代码块也在内；很长的笔记发提问处前 9000 字、后 3000 字）、「会读」列出的其他笔记段落、同一个讨论里前面几轮的问答，以及下面打开的几项。选中文字提问时，笔记里只发选中的那一段。停顿后自动猜公式只发光标前最多 300 字，不会在代码块和属性区里自动发送。图片只在 ${t}${t.slice(-1)}（深度）时才带，发之前会先告诉你。`,
+    `What goes to AI: your request, this whole note (code blocks too; of a very long note, 9,000 characters before and 3,000 after the place you ask at), the passages of other notes listed under “Reads”, the earlier rounds of the same discussion, and what is turned on below. Asking about selected text sends only that part of the note. A formula guessed by itself after a pause sends at most 300 characters before the cursor, and never starts in code blocks or properties. Pictures only go with ${t}${t.slice(-1)} (deep), and you are told before they are sent.`) }];
   const toggle = (key: keyof AboutOpts, name: [string, string], desc: [string, string]) => rows.push({ name: T(...name), desc: T(...desc),
     build: st => void st.addToggle(x => x.setValue(s.aiContext[key]).onChange(v => { s.aiContext[key] = v; save(); })) });
   toggle("title", ["笔记标题", "Note title"], ["让 AI 知道这篇笔记叫什么", "Tells AI what the note is called"]);

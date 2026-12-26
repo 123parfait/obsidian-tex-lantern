@@ -252,7 +252,7 @@ function setup() {
   eq("usage: quick and deep counted apart", [u.modes.quick, u.modes.deep], [{ requests: 1, done: 1, failed: 0, cancelled: 0, tokens: 310, rough: 0 }, { requests: 2, done: 0, failed: 1, cancelled: 1, tokens: 0, rough: 0 }]);
   eq("usage: the quick request keeps the model of the settings", [bodies[1].model, bodies[1].max_tokens], ["deepseek-flash", 1500]);
   const lines = usageLines(u, [], 0).join("\n");
-  eq("usage: the settings page says it in words", [/快速生成（;;）：1 次，写完 1/.test(lines), /深度分析（;;;）：2 次，写完 0，失败 1，你取消 1/.test(lines), /你取消 1/.test(lines.split("\n")[0])], [true, true, true]);
+  eq("usage: the settings page says it in words", [/插入内容（;;）：1 次，写完 1/.test(lines), /讨论问题（;;;）：2 次，写完 0，失败 1，你取消 1/.test(lines), /你取消 1/.test(lines.split("\n")[0])], [true, true, true]);
   // old saved numbers (0.4.x) still load
   const { readUsage } = await import("../src/ai/usage");
   const old = readUsage({ day: "2026-01-01", requests: 3, failed: 1, measured: 2, tokens: 900 });

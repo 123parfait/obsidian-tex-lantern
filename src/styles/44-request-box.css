@@ -1,0 +1,66 @@
+/* The request (spec v0.9 T1.4 「融进句子」): written in the line itself, the note's own font and line height. A purple
+   ";;" (";;;" when asking) before the question, a dotted line under it says "a request, not your text", and one row
+   of light words under that. No frame, no shadow, no background. */
+.tl-askbox { width: 0; min-width: 100%; padding: 0 0 4px; }
+.tl-askbox-line {
+  display: flex; align-items: flex-start; gap: 0.35em;
+  border-bottom: 1px dotted color-mix(in srgb, var(--text-accent) 55%, transparent);
+}
+.tl-askbox-sign { color: var(--text-accent); font-family: var(--font-monospace); white-space: nowrap; line-height: var(--line-height-normal); user-select: none; }
+.tl-askbox-input {
+  flex: 1 1 auto; display: block; width: 100%; min-width: 0; resize: none; overflow: hidden;
+  border: none; outline: none; box-shadow: none; background: transparent; border-radius: 0;
+  padding: 0; margin: 0; min-height: 0; height: auto;
+  font: inherit; font-size: inherit; line-height: var(--line-height-normal); color: var(--text-normal);
+  field-sizing: content;
+}
+.tl-askbox-input:focus, .tl-askbox-input:focus-visible, .tl-askbox-input:hover { border: none; box-shadow: none; background: transparent; }
+.tl-askbox-input::placeholder { color: var(--text-faint); }
+.tl-askbox-say { font-size: var(--font-ui-smaller); color: var(--text-warning); }
+.tl-askbox-say:empty { display: none; }
+.tl-askbox-setup { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+/* the row of words: what you can use is in the normal text colour (T2: faint only for what only helps) */
+.tl-askbox-ctl { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.9em; margin-top: 2px; font-size: var(--font-ui-smaller); color: var(--text-muted); line-height: 1.8; }
+.tl-askbox-c { cursor: pointer; white-space: nowrap; border-radius: 3px; outline: none; }
+.tl-askbox-c:hover { color: var(--text-normal); }
+.tl-askbox-c:focus-visible, .tl-askbox-c:focus { color: var(--text-normal); box-shadow: 0 0 0 1px var(--background-modifier-border-focus); background: var(--background-modifier-hover); }
+.tl-askbox-k { color: var(--text-muted); }
+.tl-askbox-k.is-on { color: var(--text-accent); }
+.tl-askbox-dot { color: var(--text-faint); }
+.tl-askbox-sep { color: var(--background-modifier-border); user-select: none; }
+.tl-askbox-think.is-high { color: var(--text-accent); }
+.tl-askbox-more.is-none, .tl-askbox-think.is-none { display: none; }
+.tl-askbox-gap { flex: 1 1 auto; }
+.tl-askbox-go { color: var(--text-accent); }
+.tl-askbox-x { padding: 0 2px; }
+/* a phone: a bigger place to tap, the whole row stays visible */
+/* 会读 (user 12-22): passages of other notes found for the question, under the row; each goes unless × */
+.tl-askbox-found:empty { display: none; }
+.tl-askbox-found { margin: 4px 0 2px; font-size: var(--font-ui-smaller); }
+.tl-askbox-found-row { display: flex; align-items: baseline; gap: 0.6em; padding: 2px 4px; border-radius: 4px; line-height: 1.7; }
+.tl-askbox-found-row:hover { background: var(--background-modifier-hover); }
+.tl-askbox-found-ok { color: var(--color-green); flex: none; }
+.tl-askbox-found-name { color: var(--text-normal); flex: none; white-space: nowrap; }
+.tl-askbox-found-snip { color: var(--text-muted); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-askbox-found-snip mark { background: rgba(var(--color-yellow-rgb), 0.3); color: inherit; border-radius: 2px; padding: 0 1px; }
+.tl-askbox-found-where { color: var(--text-faint); flex: none; white-space: nowrap; }
+.tl-askbox-found-x { color: var(--text-muted); cursor: pointer; flex: none; padding: 0 4px; border-radius: 3px; }
+.tl-askbox-found-x:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.tl-askbox-found-hint { color: var(--text-muted); padding: 2px 4px; }
+.is-mobile .tl-askbox-found-where { display: none; }
+.is-mobile .tl-askbox-found-x { padding: 0 10px; font-size: var(--font-ui-small); }
+.tl-menu-hint { color: var(--text-muted); margin-left: 1.5em; float: right; font-size: var(--font-ui-smaller); }
+.tl-sent-row.is-parts .tl-sent-v { white-space: pre-line; }
+/* two rows: insert or ask, send and × in the first; what it reads and the rest in the second (iPhone test 12-23) */
+.is-mobile .tl-askbox-ctl { gap: 0 1.1em; line-height: 2.4; font-size: var(--font-ui-small); }
+.is-mobile .tl-askbox-sep { order: 1; flex: 0 0 100%; height: 0; overflow: hidden; }
+.is-mobile :is(.tl-askbox-ref, .tl-askbox-think, .tl-askbox-sent, .tl-askbox-more) { order: 2; }
+.is-mobile .tl-askbox-ref { max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.tl-sent-about, .tl-sent-size { color: var(--text-muted); font-size: var(--font-ui-small); }
+.tl-sent-rows { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin-bottom: 8px; }
+.tl-sent-row { display: contents; }
+.tl-sent-k { color: var(--text-muted); white-space: nowrap; }
+.tl-sent-v { color: var(--text-normal); word-break: break-word; }
+.tl-sent-row.is-q .tl-sent-v { font-weight: var(--font-semibold, 600); white-space: pre-wrap; }
+.tl-sent-more > summary { cursor: pointer; color: var(--text-muted); font-size: var(--font-ui-small); margin-bottom: 6px; }
+.tl-sent-text { max-height: 55vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: var(--font-ui-smaller); padding: 8px 10px; border-radius: 6px; background: var(--background-secondary); user-select: text; }

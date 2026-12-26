@@ -1,5 +1,5 @@
 // Editor helpers.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq } from "./harness";
 import { detectSlots, leftoverItems, slotOrder } from "../src/editor/slots";
 import { attachPreview, ghostLabel } from "../src/editor/widget";
@@ -80,6 +80,14 @@ eq("slots in \\frac", slotOrder(detectSlots("\\frac{}{}"), 6), [8]);
   st = st.update({ changes: { from: doc.indexOf("|  |  |\nnext"), to: doc.indexOf("next") } }).state;
   eq("deleted row: its box is gone, the other stays", st.field(slotField)?.list.length, 1);
 }
+// Written on past a template (iPhone test 12-23: its dashed boxes stayed behind): a new line from its last line ends it
+{
+  const doc = "- [ ] \n- [ ] \n- [ ] ", at = (n: number) => EditorState.create({ doc, selection: { anchor: n }, extensions: [slotField] }).update({ effects: slotEffect.of({ list: [13], from: 0, to: doc.length }) }).state;
+  const type = (from: number, insert: string) => at(from).update({ changes: { from, insert }, selection: { anchor: from + insert.length }, userEvent: "input.type" }).state.field(slotField);
+  eq("Enter on the last line: the template is behind you", type(doc.length, "\n"), null);
+  eq("typing in its last place: still in it", type(doc.length, "a")?.list, [13]);
+  eq("typing in a place: that one is done", type(13, "a")?.list, []);
+}
 
 // To-dos typed a little wrong, with and without Obsidian's "auto pair brackets"
 {
@@ -133,6 +141,17 @@ eq("slots in \\frac", slotOrder(detectSlots("\\frac{}{}"), 6), [8]);
   attachPreview(state, items);
   eq("ai answer: preview is the answer", items[0].preview?.md, answer);
   eq("ai answer: gray text cut short", ghostLabel(answer, true, true).endsWith(" …"), true);
+}
+
+// A flowchart template: its empty boxes are named in the preview (Mermaid refuses A[] --> B[]), never in the note
+{
+  const doc = "流程图";
+  const state = EditorState.create({ doc, selection: { anchor: doc.length } });
+  const insert = "```mermaid\ngraph LR\n  A[§] --> B[]\n```";
+  const items = [{ id: "mermaid", from: 0, pos: doc.length, insert, replace: true, math: false, hint: "" }] as unknown as Suggestion[];
+  attachPreview(state, items);
+  eq("flowchart: the preview names the empty boxes", items[0].preview?.md, "```mermaid\ngraph LR\n  A[A] --> B[B]\n```");
+  eq("flowchart: what goes in keeps them empty", items[0].insert.includes("B[]"), true);
 }
 
 // Changed your mind: Backspace back to "$" gets the same gray text as typing "$" did

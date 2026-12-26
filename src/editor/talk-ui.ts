@@ -1,11 +1,13 @@
 // Where the discussions of this editor are and which of their boxes is open. A discussion sits under its request
 // line, or under the answer you took from it. Its box is open only while the cursor is at that discussion: writing
-// on somewhere else folds it to one line (what you typed in it stays, a request at work goes on, and nothing ever
-// opens by itself again: a click on its line, or the AI key with the cursor there, opens it).
-//   a deep request (";;;")   its box opens as it is sent
-//   a quick one (";;")       gray text at the request, as always; a line once the discussion has more to show
-//   an answer you took       a line while the cursor is in that answer, or while something of it waits for you
+// on somewhere else folds it (what you typed in it stays, a request at work goes on, and nothing ever opens by itself:
+// a click on its 灯痕, or the AI key with the cursor there, opens it).
+//   a request from the box   nothing but its 灯痕 until you open it (a click on the 灯痕, the AI key there)
+//   an answer you took       the same: its box opens on a click or the AI key, and folds to nothing
+//   an old ";;;" line        a folded line while the cursor is at it
+// Phones and tablets: an open one is never in the note but in a sheet or at its side (editor/talk-dock.ts).
 import { EditorState, StateEffect, StateField } from "@codemirror/state";
+import { platform } from "../platform";
 import type { Extension, Text } from "@codemirror/state";
 import type { TalkView } from "../services/task-talks";
 import { TalkAnchor, talkAnchors } from "./talk-anchors";
@@ -23,7 +25,7 @@ export const talkUi = StateField.define<TalkUi>({
   create: () => ({ open: [] }),
   update(v, tr) {
     for (const e of tr.effects) {
-      if (e.is(openTalk) && !v.open.includes(e.value)) v = { open: [...v.open, e.value] };
+      if (e.is(openTalk) && !v.open.includes(e.value)) v = { open: platform.touch ? [e.value] : [...v.open, e.value] }; // (one sheet or side panel: editor/talk-dock.ts)
       else if (e.is(foldTalk) && v.open.includes(e.value)) v = { open: v.open.filter(x => x !== e.value) };
     }
     return v;
@@ -38,7 +40,7 @@ export interface TalkPlaceHost {
 }
 
 /** One discussion in the note: its box goes under `at`; the cursor is "at it" from `from` to `to`. */
-export interface TalkPlace { talk: number; at: number; from: number; to: number; marked: boolean }
+export interface TalkPlace { talk: number; at: number; from: number; to: number; marked: boolean; point?: boolean }
 
 function placesIn(doc: Text, marks: readonly TaskMark[], anchors: readonly TalkAnchor[], talkOf: (task: number) => number | undefined): TalkPlace[] {
   const out: TalkPlace[] = [], done = new Set<number>(), len = doc.length;
@@ -47,7 +49,7 @@ function placesIn(doc: Text, marks: readonly TaskMark[], anchors: readonly TalkA
     if (talk === undefined || done.has(talk) || m.to > len) continue;
     done.add(talk);
     const end = doc.lineAt(m.to);
-    out.push({ talk, at: end.to, from: doc.lineAt(Math.min(m.sel ?? m.from, m.to)).from, to: end.to, marked: true });
+    out.push({ talk, at: end.to, from: doc.lineAt(Math.min(m.sel ?? m.from, m.to)).from, to: end.to, marked: true, ...(m.point ? { point: true } : {}) });
   }
   for (const a of anchors) {
     if (done.has(a.talk) || a.to > len) continue;
@@ -89,11 +91,12 @@ export function talkBlocks(state: EditorState, host: TalkPlaceHost): BlockSpec[]
   for (const p of places) {
     const v = host.view(p.talk), near = head >= p.from && head <= p.to;
     if (!v.rounds.length && !v.live) continue;
-    const open = near && ui.open.includes(p.talk);
-    // Folded. At a request: only when there is more than the one quick answer its line-end mark stands for.
-    // At an answer you took: while the cursor is in it, or while something of it goes on or waits for you
+    if (!near) continue; // away from it, its 灯痕 says how it is (stage 3)
+    const open = !platform.touch && ui.open.includes(p.talk);
+    // A request from the box and an answer you took: only the open box, never a folded line (the 灯痕 says it, user
+    // 12-20: one thing said in one place). An old ";;;" line in the note keeps its folded line
     const more = !!v.live?.loose || v.unread || holds(v);
-    const line = p.marked ? v.rounds.length > 1 || (v.rounds.length === 1 && !v.live) || v.live?.mode === "deep" || more : near || !!v.live || more;
+    const line = p.marked && !p.point && (v.rounds.length > 1 || (v.rounds.length === 1 && !v.live) || v.live?.mode === "deep" || more);
     if (open || line) out.push({ talk: p.talk, at: p.at, open });
   }
   return out;
@@ -104,6 +107,7 @@ export function talkBlocks(state: EditorState, host: TalkPlaceHost): BlockSpec[]
  * same step. Worked out from the change itself, so the note never shows a box open at a place you are not at.
  */
 export function talkUiExt(talkOf: (task: number) => number | undefined): Extension {
+  if (platform.touch) return talkUi; // its sheet or side panel stands beside the note: it stays until you close it
   return [talkUi, EditorState.transactionExtender.of(tr => {
     const ui = tr.startState.field(talkUi, false);
     if (!ui?.open.length || (!tr.selection && !tr.docChanged)) return null;

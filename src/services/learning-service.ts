@@ -108,6 +108,9 @@ export class LearningService {
     if (changes) this.typedAt = Date.now();
     const w = this.watched;
     if (!w || w.view !== view) return;
+    // Another note was opened in this editor meanwhile (it tells nobody): what was watched is not here any more. An
+    // error here ended the typing watcher of that editor for good, and with it a phone's gray text (iPhone test 12-23)
+    if (w.to > (changes ? changes.length : view.state.doc.length)) { this.watched = null; return; }
     if (changes) { w.from = changes.mapPos(w.from, 1); w.to = Math.max(w.from, changes.mapPos(w.to, -1)); }
     const head = view.state.selection.main.head;
     if (head >= w.from && head <= w.to && Date.now() - w.at < 30_000) return;

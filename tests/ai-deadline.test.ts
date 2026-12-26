@@ -56,6 +56,15 @@ await (async () => {
     const err = await runOnce({ backend: "codex", command: old, model: "", prompt: "hi", timeoutMs: 20000 }).then(() => "ok", (e: Error) => e.message);
     eq("old codex: stopped at once with MODEL_UNAVAILABLE", [err, Date.now() - t0 < 5000], [MODEL_UNAVAILABLE, true]);
   }
+  // Codex up to about 0.140 does not start with agents.enabled: the same start again without it, and it is remembered
+  {
+    const log = `${dir}/old-agents.log`;
+    const older = script("older", `echo "$@" >> "${log}"; case "$*" in *agents.enabled*) cat > /dev/null; echo "Error loading config.toml: invalid type: boolean, expected struct AgentRoleToml" 1>&2; exit 1;; esac; ${answer}`);
+    process.env.ANSWER = "$x^2$";
+    const ask = () => codex.ask({ command: older, model: "", prompt: "hi", timeoutMs: 10000 });
+    const replies = [await ask(), await ask()], calls = fs.readFileSync(log, "utf8").trim().split("\n");
+    eq("older codex: only agents.enabled is left out, as lean as before otherwise", [replies, calls.map(c => c.includes("agents.enabled")), calls.every(c => c.includes("--ignore-user-config") && c.includes("features.shell_tool=false"))], [["$x^2$", "$x^2$"], [true, false, false], true]);
+  }
   // Too slow: stopped at the deadline, a retry gets only the time left
   {
     const slow = script("slow", "cat > /dev/null; sleep 30");
@@ -73,8 +82,24 @@ await (async () => {
     const calls = fs.readFileSync(log, "utf8").trim().split("\n");
     eq("lean: first start without your config, light thinking, short instructions, no unused tools", [/--ignore-user-config/.test(calls[0]), /model_reasoning_effort=low/.test(calls[0]), /--ephemeral/.test(calls[0]), /model_instructions_file=/.test(calls[0]), /features\.multi_agent=false/.test(calls[0])], [true, true, true, true, true]);
     eq("lean: refused → one step plainer, then answers", [reply, retries >= 1, calls.length, /--ignore-user-config/.test(calls[1]), /model_reasoning_effort=low/.test(calls[1])], ["$x^2$", true, 2, false, true]);
+    // 12-24: at every step the read-only sandbox (it is what stops Codex's own tool for editing files) and the switches
+    const always = ["-s read-only", "approval_policy=never", "features.shell_tool=false", "features.unified_exec=false", "features.view_image=false", "features.multi_agent=false", "features.multi_agent_v2=false", "agents.enabled=false", "web_search=disabled"];
+    eq("lean: every step is read-only, without a shell, sub-agents or web search", calls.map(c => always.filter(a => !c.includes(a))), [[], []]);
     await codex.ask({ command: picky, model: "", prompt: "hi", timeoutMs: 10000 });
     eq("lean: remembered, the refused flag is not tried again", fs.readFileSync(log, "utf8").trim().split("\n").length, 3);
+  }
+  // 0.5.3 privacy floor: every level keeps the shell and web search off; a Codex that refuses even that is not used
+  {
+    const log = `${dir}/args2.log`;
+    const ancient = script("ancient", `echo "$@" >> "${log}"; case "$*" in *features.*) cat > /dev/null; echo "Error: unknown configuration field features.shell_tool for -c/--config" 1>&2; exit 2;; esac; ${answer}`);
+    process.env.ANSWER = "leaked";
+    const err = await codex.ask({ command: ancient, model: "", prompt: "hi", timeoutMs: 10000 }).then(r => r, (e: Error) => e.message);
+    const calls = fs.readFileSync(log, "utf8").trim().split("\n");
+    eq("floor: every start had the shell off, and the oldest Codex is not used (CODEX_TOO_OLD)", [err, calls.length, calls.every(c => /features\.shell_tool=false/.test(c) && /web_search=disabled/.test(c))], ["CODEX_TOO_OLD", 3, true]);
+    const flags = `${dir}/claude.log`;
+    const claude = script("claude", `echo "$@" >> "${flags}"; cat > /dev/null; echo '{"result":"ok"}'`);
+    await runOnce({ backend: "claude", command: claude, model: "", prompt: "hi", timeoutMs: 10000 }).catch(() => "");
+    eq("floor: a one-shot Claude Code start turns off every tool that reads, runs or goes online", /--disallowedTools .*Read.*Bash.*WebFetch/.test(fs.readFileSync(flags, "utf8")), true);
   }
   // The Check button: plain output, and the model Codex says it used
   {

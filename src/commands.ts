@@ -1,16 +1,64 @@
 // Commands in the command palette (keys can be changed under Settings → Hotkeys).
-import { Editor, Notice } from "obsidian";
+import { Editor, Notice, Platform, apiVersion } from "obsidian";
+import { noteTrouble, troubles } from "./platform/trouble";
+import { extrasLeft } from "./discuss/extra";
+import { diagnosticsText } from "./services/diagnostics";
 import { EditorView } from "@codemirror/view";
 import type { PluginContext } from "./plugin-context";
 import { T } from "./i18n";
 import { platform } from "./platform";
 import { AiSetupModal } from "./ui/ai-setup";
 import { HabitsModal } from "./ui/habits-modal";
-import { RecentTalksModal } from "./ui/recent-talks";
 import { checkNext } from "./editor/line-check";
-import { ctlOf, phoneSized } from "./editor/ready-panel";
+import { openBoxFor } from "./editor/ask-box";
+import { openLantern } from "./editor/lantern";
+import { openSelBar } from "./editor/sel-bar";
+import { openTidy, paragraphAt } from "./ui/tidy-modal";
+import { registerEditorMenu } from "./ui/editor-menu";
+import { registerTalkCommands } from "./commands-talks";
+import { pastRows } from "./services/note-talks";
 
 export function registerCommands(plugin: PluginContext) {
+  registerEditorMenu(plugin, pastRows);
+  registerTalkCommands(plugin);
+  // The lantern key as a command too (its key can be set under Settings → Hotkeys): the toolbar for selected text,
+  // otherwise the lantern menu at the cursor
+  plugin.addCommand({
+    id: "open-lantern",
+    name: T("打开灯笼（选中时是工具栏）", "Open the lantern (the toolbar when text is selected)"),
+    icon: "sparkles",
+    editorCheckCallback: (checking: boolean, editor: Editor) => {
+      const view = (editor as unknown as { cm?: EditorView }).cm;
+      if (!view) return false;
+      if (checking) return true;
+      if (!openSelBar(view, true)) openLantern(view, true);
+      return true;
+    },
+  });
+  // ✦ on the toolbar above the keyboard (user 12-23): the request without typing ";;", about the selected text if any
+  plugin.addCommand({
+    id: "open-request",
+    name: T("✦ 让 AI 写，或问 AI", "✦ Ask AI, or let it write"),
+    icon: "sparkle",
+    editorCheckCallback: (checking: boolean, editor: Editor) => {
+      const view = (editor as unknown as { cm?: EditorView }).cm;
+      if (!view || !plugin.settings.enabled) return false;
+      if (checking) return true;
+      const m = view.state.selection.main;
+      return openBoxFor(view, m.to, m.empty, "", m.empty ? undefined : { from: m.from, to: m.to });
+    },
+  });
+  // 整理格式 (user 12-22): the selected text, or the paragraph at the cursor; a preview first, local only
+  plugin.addCommand({
+    id: "tidy-format",
+    name: T("整理格式（Markdown）", "Tidy the format (Markdown)"),
+    editorCallback: (editor: Editor) => {
+      const view = (editor as unknown as { cm?: EditorView }).cm;
+      if (!view) return;
+      const m = view.state.selection.main, r = m.empty ? paragraphAt(view, m.head) : m;
+      openTidy(plugin.app, view, r.from, r.to);
+    },
+  });
   // On every device (on a phone it can go on the toolbar above the keyboard): it only works once an AI is chosen
   plugin.addCommand({
     id: "ai-suggest",
@@ -29,23 +77,11 @@ export function registerCommands(plugin: PluginContext) {
       if (view) plugin.tasks.bringBack(view);
     },
   });
-  // Deep discussions kept on this device: search, then back to the place of one
-  plugin.addCommand({
-    id: "recent-discussions",
-    name: T("最近的讨论", "Recent discussions"),
-    callback: () => new RecentTalksModal(plugin.app, plugin.tasks).open(),
-  });
-  // The panel of this note's ready discussions, also when none of them is out of sight (the bubble only offers it then)
-  plugin.addCommand({
-    id: "open-ready-panel",
-    name: T("打开讨论好了的面板", "Open the panel of ready discussions"),
-    editorCallback: (editor: Editor) => {
-      const view = (editor as unknown as { cm?: EditorView }).cm, c = view ? ctlOf(view) : undefined;
-      if (view && phoneSized(view)) { new Notice(T("手机上不用并排面板：点「讨论好了」的提醒就会跳过去", "No side-by-side panel on a phone: tap the “ready” reminder to go there")); return; }
-      c?.open();
-      if (!c?.state.open) new Notice(T("这篇笔记里还没有讨论好了", "No discussion of this note is ready yet"));
-    },
-  });
+  registerOtherCommands(plugin);
+}
+
+/** AI setup, checking a note, habits, practice, switches, diagnostics. */
+function registerOtherCommands(plugin: PluginContext) {
   // Finding, installing and signing in to the AI programs: computers only
   if (platform.cli) {
     plugin.addCommand({
@@ -68,6 +104,11 @@ export function registerCommands(plugin: PluginContext) {
     callback: () => new HabitsModal(plugin).open(),
   });
   plugin.addCommand({
+    id: "one-minute-try",
+    name: T("一分钟试写", "One-minute try"),
+    callback: () => void plugin.openTrial(),
+  });
+  plugin.addCommand({
     id: "practice",
     name: T("闯关练习（新手引导）", "Practice levels (getting started)"),
     callback: () => void plugin.openPractice(),
@@ -80,6 +121,17 @@ export function registerCommands(plugin: PluginContext) {
       await plugin.saveNow();
       new Notice("TeX Lantern: " + (plugin.settings.enabled ? T("已开启", "on") : T("已关闭", "off")));
       plugin.paintLight();
+    },
+  });
+  // 「复制诊断信息」 (code review 12-22): versions and recent problems by code, never anything of your notes
+  plugin.addCommand({
+    id: "copy-diagnostics",
+    name: T("复制诊断信息（不含笔记内容）", "Copy diagnostic info (nothing of your notes)"),
+    callback: async () => {
+      const s = plugin.settings, text = diagnosticsText({ version: plugin.manifest.version, obsidian: apiVersion, os: platform.id, mobile: Platform.isMobile,
+        ai: s.aiBackend, aiReady: s.aiReady, language: s.language, talks: plugin.tasks.history.store.size, extrasLeft: extrasLeft(), troubles: troubles() });
+      try { await navigator.clipboard.writeText(text); new Notice(T("诊断信息已复制。里面没有笔记内容，可以直接贴到问题反馈里。", "Diagnostic info copied. It holds nothing of your notes; paste it into an issue.")); }
+      catch (e) { noteTrouble("clipboard", e); new Notice(T("复制没有成功：", "Could not copy: ") + text, 15000); }
     },
   });
   plugin.addCommand({

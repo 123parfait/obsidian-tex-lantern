@@ -1,0 +1,50 @@
+// The list of this note's discussions: tabs, keys, opening in place, delete in two clicks, relink.
+import { start } from "../kit.mjs";
+const { page, L, sleep, eq, finish } = await start("plugin", { width: 790, height: 560 });
+await page.evaluate(() => { document.getElementById("ed").style.height = "530px"; });
+const doc = "# 第一章 极限与连续\n\n函数极限的 ε-δ 定义：对任意 ε > 0，总存在 δ > 0。\n\n夹逼定理可以用来求某些不好直接算的极限。\n\n数列极限和函数极限有什么区别。\n\n最后一行。";
+await L("set", doc); await sleep(150);
+const end = s => doc.indexOf(s) + s.length;
+await L("ask", end("δ > 0。"), "为什么 x 趋于无穷时它等于 0？", true);
+await L("ask", end("的极限。"), "夹逼定理要哪些条件", false);
+await L("ask", end("有什么区别。"), "数列极限和函数极限的区别", false);
+await L("cur", doc.length); await sleep(80);
+await L("ok", "夹逼定理要哪些条件", "两边夹住，两边极限相等。");
+await L("ok", "数列极限和函数极限的区别", "数列只看 n 取整数。"); await sleep(80);
+// take the third one's answer, then delete it (its place is gone)
+await L("take", end("有什么区别。")); await sleep(80);
+await page.keyboard.press("Tab"); await sleep(150);
+let d = await L("doc");
+const a = d.indexOf("数列只看");
+await L("cur", 0); await sleep(30);
+await L("del", d.lastIndexOf("\n\n", a - 1), a + "数列只看 n 取整数。".length); await sleep(80);
+await L("cur", 0); await sleep(50);
+await L("flush"); await sleep(100);
+await L("past", true); await sleep(200);
+eq("opens on 好了 (an answer you have not looked at)", await L("pastTabs"), ["正在想 1", "*好了 1", "以前的 1"]);
+eq("好了: the new one, where it is", await L("pastRows"), ["夹逼定理要哪些条件「夹逼定理可以用来…」那句12-20⋯".replace("12-20", new Date().toISOString().slice(5, 10))]);
+eq("the keys are in the list", (await L("focusIn")).includes("tl-past-list"), true);
+await page.shot("past-1-ready");
+await page.keyboard.press("Tab"); await sleep(100);
+eq("Tab: next tab (以前的)", (await L("pastTabs"))[2].startsWith("*"), true);
+const rows = await L("pastRows");
+eq("以前的: the one whose place is gone, with 原文位置已失效 and 重新关联", rows.length === 1 && rows[0].includes("原文位置已失效") && rows[0].includes("重新关联"), true);
+await page.shot("past-2-earlier");
+await page.keyboard.press("ArrowRight"); await sleep(100);
+eq("→: what else can be done with it", await page.evaluate(() => [...document.querySelectorAll(".tl-past-act")].map(e => e.textContent)), ["关联到光标处", "问题放进正文", "回答放进正文", "保存为笔记", "删除讨论"]);
+await page.shot("past-3-acts");
+await page.keyboard.press("Escape"); await sleep(60);
+// relink it on the last line (the cursor goes there first)
+await L("take", (await L("doc")).length); await sleep(50);
+await page.mouse.click(...(await L("pastAt", ".tl-past-relink"))); await sleep(200);
+eq("重新关联: linked on the line of the cursor; the list shows it in the note now", [await L("pastTabs"), (await L("pastRows")).some(r => r.includes("原文位置已失效"))], [["正在想 1", "好了 1", "*以前的 1"], false]);
+eq("relinked: its 灯痕 (read) is in the list, the note unchanged", [await L("kinds"), (await L("doc")) === d.slice(0, d.lastIndexOf("\n\n", a - 1)) + d.slice(a + "数列只看 n 取整数。".length)], [["think", "fresh", "read"], true]);
+// click 好了 row: goes there and opens
+await page.mouse.click(...(await L("pastAt", ".tl-panel-tab", 1))); await sleep(100);
+await page.mouse.click(...(await L("pastAt", ".tl-past-row .tl-past-req"))); await sleep(200);
+eq("a click on a line: the cursor goes there, its answer shows, the keys go back to the note", [await L("cur"), (await L("focusIn")).includes("cm-content")], [end("的极限。"), true]);
+await page.shot("past-4-opened");
+await page.keyboard.press("Escape"); await sleep(60);
+await L("past", false); await sleep(100);
+eq("closed: no list", await L("pastRows"), []);
+await finish();

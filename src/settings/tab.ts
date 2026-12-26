@@ -6,8 +6,10 @@ import type { Row } from "./row";
 import { aiRows } from "./ai-rows";
 import { aiMoreRows } from "./ai-more";
 import { addPicker } from "./picker";
+import { toolbarRow } from "./toolbar-row";
 import { KEY_ACTIONS, KEY_PRESETS, KNOWN_USES, KeyAction, defaultKeys, effectiveKeys, keyFromEvent } from "./keys";
 import { platform } from "../platform";
+import { imageRowsChanged } from "../extras/image-rows";
 import { levelsFor } from "../features/practice/levels";
 import { HabitsModal } from "../ui/habits-modal";
 import { withKeys } from "../i18n";
@@ -49,7 +51,7 @@ export class CoachSettingTab extends PluginSettingTab {
         group = { type: "group", heading: r.name, items };
         if (!r.desc) continue;
         // A note under the heading: its own row without a name
-        items.push({ name: "", desc: r.desc, searchable: false, render: st => { st.setDesc(r.desc ?? ""); if (r.cls) st.settingEl.addClass(r.cls); } });
+        items.push({ name: "", desc: r.desc, searchable: false, render: st => { st.setDesc(r.desc ?? ""); if (r.cls) st.settingEl.addClass(r.cls); r.build?.(st); } }); // (its button too: 高级 is opened with it)
         continue;
       }
       items.push({ name: r.name, desc: r.desc, render: st => this.fill(st, r) });
@@ -64,7 +66,7 @@ export class CoachSettingTab extends PluginSettingTab {
     containerEl.empty();
     for (const r of this.rows()) {
       if (r.heading && r.desc) {
-        this.fill(new Setting(containerEl), { name: r.name, heading: true });
+        this.fill(new Setting(containerEl), { name: r.name, heading: true, build: r.build });
         containerEl.createDiv({ cls: "setting-item-description" + (r.cls ? " " + r.cls : ""), text: r.desc });
         continue;
       }
@@ -76,15 +78,15 @@ export class CoachSettingTab extends PluginSettingTab {
   keysRows(): Row[] {
     const p = this.plugin, s = this.ctx.settings;
     const rows: Row[] = [{ name: T("按键", "Keys"), heading: true, desc: T(
-      platform.cli ? "这些键只在出现灰字（或模板空格子）时才归 TeX Lantern 用，平时还是原来的作用。“问 AI”例外：在笔记里随时都能按。" : "这些键只在出现灰字（或模板空格子）时才归 TeX Lantern 用，平时还是原来的作用。",
-      platform.cli ? "These keys belong to TeX Lantern only while gray text (or template boxes) is showing; otherwise they do what they always do. “Ask AI” is the exception: it works any time in a note." : "These keys belong to TeX Lantern only while gray text (or template boxes) is showing; otherwise they do what they always do.") }];
+      platform.cli ? "这些键只在出现灰字（或模板空格子）时才归 TeX Lantern 用，平时还是原来的作用。“灯笼键”例外：在笔记里随时都能按。" : "这些键只在出现灰字（或模板空格子）时才归 TeX Lantern 用，平时还是原来的作用。",
+      platform.cli ? "These keys belong to TeX Lantern only while gray text (or template boxes) is showing; otherwise they do what they always do. “Lantern key” is the exception: it works any time in a note." : "These keys belong to TeX Lantern only while gray text (or template boxes) is showing; otherwise they do what they always do.") }];
     const names: Record<KeyAction, [string, string]> = {
       accept: ["用这个提示（也用来跳到下一个空格子）", "Accept (also jumps to the next box)"],
       word: ["只收下一个词", "Accept one word"],
       next: ["换下一个提示", "Next suggestion"],
       prev: ["换上一个提示", "Previous suggestion"],
       dismiss: ["不要这个提示", "Dismiss"],
-      ai: ["问 AI / 并排看好了的讨论（随时都能按）", "Ask AI / read ready discussions side by side (works any time)"],
+      ai: ["灯笼键：选中文字时打开工具栏，在讨论旁进入讨论，空行上打开灯笼菜单，其他时候打开讨论搜索（随时都能按）", "Lantern key: the toolbar for selected text, into a discussion next to it, the lantern menu on an empty line, otherwise the discussion search (works any time)"],
     };
     const keys = effectiveKeys(s.keys), defaults = defaultKeys();
     const save = async () => { await p.saveNow(); p.applyKeys(); this.refresh(); };
@@ -132,10 +134,11 @@ export class CoachSettingTab extends PluginSettingTab {
     return [
       { name: T("语言", "Language"), desc: T("提示用中文还是英文", "Language of the hints"), build: st => addPicker(st,
         [{ value: "auto", label: T("跟随 Obsidian", "Same as Obsidian") }, { value: "zh", label: "中文" }, { value: "en", label: "English" }],
-        s.language, v => { s.language = v as "auto" | Lang; saveNow(); p.applyLanguage(); this.refresh(); }) },      { name: T("开启输入提示", "Suggestions on"), desc: T(withKeys("打字时在光标后显示灰色预测，Tab 接受，Esc 忽略"), withKeys("Gray suggestions after the cursor while you type; Tab to accept, Esc to dismiss")),
+        s.language, v => { s.language = v as "auto" | Lang; saveNow(); p.applyLanguage(); this.refresh(); }) },      { name: T("开启输入提示", "Suggestions on"), desc: platform.touch ? T("打字时在光标后显示灰色预测，键盘上方的「✓ 用它」收下，「不要」去掉", "Gray suggestions after the cursor while you type; “✓ Use it” and “No” are above the keyboard") : T(withKeys("打字时在光标后显示灰色预测，Tab 接受，Esc 忽略"), withKeys("Gray suggestions after the cursor while you type; Tab to accept, Esc to dismiss")),
         build: st => void st.addToggle(t => t.setValue(s.enabled).onChange(v => { s.enabled = v; saveNow(); p.paintLight(); })) },      { name: T("提示里显示什么", "What a suggestion shows"), desc: T("灰字下面要不要说明这条语法是什么意思、接受后是什么样子（公式渲染、列表、表格等）", "Whether below the gray text it explains the syntax and shows how it will look (rendered formulas, lists, tables…)"),
         build: st => addPicker(st, [{ value: "gray", label: T("只要灰字", "Gray text only") }, { value: "hints", label: T("灰字 + 说明", "Gray text + explanation") }, { value: "all", label: T("灰字 + 说明 + 预览", "Gray text + explanation + preview") }],
           shows, v => { s.showHints = v !== "gray"; s.showPreview = v === "all"; saveNow(); this.refresh(); }) },
+      ...(platform.touch ? [toolbarRow(this.app)].filter((r): r is NonNullable<typeof r> => !!r) : []),
       { name: T("闯关练习", "Practice levels"),
         desc: T(`新手引导：${nLevels} 关，先是基础关，再是进阶关，每关学一件事。现在：${lv.level > nLevels ? "已通关" : lv.level <= 0 ? "还没开始" : `第 ${lv.level} 关`}`, `Getting started: ${nLevels} short levels, basics first, then advanced, one thing each. Now: ${lv.level > nLevels ? "all done" : lv.level <= 0 ? "not started" : `level ${lv.level}`}`),
         build: st => void st
@@ -157,6 +160,14 @@ export class CoachSettingTab extends PluginSettingTab {
     const saveNow = () => { void p.saveNow(); };
     return [
       ...this.keysRows(),
+      ...(platform.touch ? [] : [{ name: T("写作时", "While writing"), heading: true }]),
+      ...(platform.touch ? [] : [{ name: T("空行灯笼", "Empty-line lantern"), desc: T("光标停在空行时，左边出现一个淡淡的灯笼：点它插入标题、待办、表格、公式、链接，或问灯笼。开始打字就消失", "When the cursor rests on an empty line, a faint lantern shows on the left: click it to insert a heading, to-do, table, formula or link, or to ask the lantern. Gone as soon as you type"),
+        build: (st: Setting) => void st.addToggle(t => t.setValue(s.lanternEntry).onChange(v => { s.lanternEntry = v; saveNow(); })) },
+      { name: T("选中文字时的工具栏", "Toolbar for selected text"), desc: T("用鼠标选中文字、松开后，上面出现一排按钮：加粗、链接、转为公式、✦ 问灯笼…；用键盘选中时按灯笼键打开", "After selecting text with the mouse, a row of buttons shows above it: bold, link, formula, ✦ ask the lantern…; for a keyboard selection, press the lantern key"),
+        build: (st: Setting) => void st.addToggle(t => t.setValue(s.selectionBar).onChange(v => { s.selectionBar = v; saveNow(); })) }]),
+      { name: T("图片", "Pictures"), heading: true },
+      { name: T("图片并排", "Pictures side by side"), desc: platform.touch ? T("写在同一行的几张图并排显示；屏幕太窄时上下排", "Pictures written on one line show side by side; one under the other when the screen is too narrow") : T("把一张图拖到另一张的左右两侧，两张就并排；拖中间的缝调宽度。笔记里只写普通的图片，关掉后内容不变", "Drag a picture to the left or right side of another one to put them side by side; drag the seam to set the widths. The note only holds ordinary pictures, and stays the same when this is off"),
+        build: st => void st.addToggle(t => t.setValue(s.imageRows).onChange(v => { s.imageRows = v; saveNow(); imageRowsChanged(p.app, v); })) },
       { name: T("写公式时", "While writing formulas"), heading: true },
       { name: T(withKeys("Tab 跳出括号"), withKeys("Tab jumps out of brackets")),
         desc: T(withKeys("光标后面是 } ) ] 或 $ 时，按 Tab 跳过去；分数的上面写完按 Tab 直接进下面那格"), withKeys("When } ) ] or $ comes right after the cursor, Tab jumps past it; from the top of a fraction straight into the bottom")),
@@ -170,7 +181,7 @@ export class CoachSettingTab extends PluginSettingTab {
       { name: T("学习", "Learning"), heading: true },
       { name: T("从我的笔记里学", "Learn from my notes"), desc: T(`你打开或改过的笔记，会记住里面的公式、常用词和写法，打开头就用灰字补全（只在这台设备上，不上传）。已经从 ${p.learner.noteCount} 篇笔记记住 ${p.learner.size} 个公式`, `Notes you open or edit: their formulas, words and notation are remembered and completed from the first letters (this device only, never uploaded). ${p.learner.size} formulas from ${p.learner.noteCount} notes so far`),
         build: st => void st.addToggle(t => t.setValue(s.learnFromVault).onChange(v => { s.learnFromVault = v; saveNow(); void p.rebuildIndex().then(() => this.refresh()); })) },      { name: T("从我的选择里学", "Learn from my choices"), desc: T("记住你按 Tab 选了什么、选完又改成什么、在哪些说法后面写哪条公式，下次排在前面（只在这台设备上）。关掉后不再记新的，已经记住的照样用，在「我的习惯」里能看和删", "Remember what you pick with Tab, how you change it, and which formula you write after which words, so it comes first next time (this device only). Off: nothing new is kept; what is already kept is still used, and can be seen and removed in My habits"),
-        build: st => void st.addToggle(t => t.setValue(s.learnHabits).onChange(v => { s.learnHabits = v; saveNow(); })) },      { name: T("选中文字时给建议", "Suggestions for selected text"), desc: T(withKeys("选中几行或几个字，停一下，灰字会建议变成列表、表格、粗体、公式……按 Tab 用它，Esc 不要"), withKeys("Select some lines or words and pause: gray text offers a list, table, bold, formula… Tab applies it, Esc says no")),
+        build: st => void st.addToggle(t => t.setValue(s.learnHabits).onChange(v => { s.learnHabits = v; saveNow(); })) },      { name: T("选中文字时给建议", "Suggestions for selected text"), desc: T(withKeys("选中几行或一个算式，停一下，灰字会建议变成列表、表格、公式……按 Tab 用它，Esc 不要"), withKeys("Select some lines or plain math and pause: gray text offers a list, table, formula… Tab applies it, Esc says no")),
         build: st => void st.addToggle(t => t.setValue(s.selectionTips).onChange(v => { s.selectionTips = v; saveNow(); })) },      { name: T("写完的行有问题时画线", "Underline problems in lines you just wrote"), desc: T("离开刚写的一行时，如果它有能确定修法的小问题（比如 ##标题 少了空格），下面画一条线；光标放回去就给修法", "When you leave a line you just wrote and it has a small problem with a sure fix (like ##Title without a space), it gets underlined; put the cursor back for the fix"),
         build: st => void st.addToggle(t => t.setValue(s.underlineProblems).onChange(v => { s.underlineProblems = v; saveNow(); })) },
       { name: T("学会后隐藏说明", "Hide explanations once learned"), desc: T("同一条语法按 Tab 接受这么多次后，就不再显示说明（0 = 一直显示）", "After accepting the same thing this many times, stop explaining it (0 = always explain)"),

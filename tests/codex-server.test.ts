@@ -2,19 +2,41 @@
 // same JSON-RPC lines. User request (0.4.4): Codex started once per request was slow, and every request carried
 // ~10k tokens of Codex's own instructions and tools. Checked here: one process for many requests, each request a lean
 // fresh conversation (short instructions, unused tools and your MCP servers off), answers stream, tokens are counted,
-// a model the account cannot use stops at once, a slow turn is stopped and the process stays.
+// no tool at all is asked for, a model the account cannot use stops at once, a slow turn is stopped and the process stays.
 import { createRequire } from "module";
 import { eq } from "./harness";
-import { CODEX_INSTRUCTIONS, WarmCodex, mcpNames, threadParams } from "../src/ai/cli/codex-server";
+import { CODEX_INSTRUCTIONS, WarmCodex, threadParams } from "../src/ai/cli/codex-server";
+import { CODEX_FLOOR, CODEX_OFF, mcpNames, mcpOffFlags, settingFlags } from "../src/ai/cli/codex-settings";
 import type { TokenUsage } from "../src/ai/usage";
 
 eq("mcp names from config.toml", mcpNames('[mcp_servers.slack]\ncommand = "x"\n[mcp_servers.slack.env]\nA = "1"\n[mcp_servers."github copilot"]\n[profiles.x]'), ["slack", "github copilot"]);
+// 12-24: a name written another way was missed, and that server was started for our requests
+eq("mcp names: single quotes, spaces, dotted keys", mcpNames("mcp_servers.top.command = 'x'\n[ mcp_servers . 'a.b' ]\r\ncommand = \"x\"\n[other]\nmcp_servers_note = 1"), ["top", "a.b"]);
+eq("mcp names: entries under [mcp_servers]", mcpNames('[mcp_servers]\none = { command = "x" }\n# two = {}\n"thr ee".command = "y"\n[tools]\nfour = 1'), ["one", "thr ee"]);
+eq("mcp names: all in one line", mcpNames('mcp_servers = { a = { command = "x", args = ["-y", "z"] }, \'b.c\' = { url = "u" } }'), ["a", "b.c"]);
+eq("mcp names: none", [mcpNames('model = "x"\n# [mcp_servers.off]\n'), mcpOffFlags([])], [[], []]);
+eq("mcp servers off as a start flag, whatever the name", mcpOffFlags(["slack", "a.b"]), ["-c", 'mcp_servers={slack={enabled=false},"a.b"={enabled=false}}']);
+type Conf = { features?: Record<string, boolean>; web_search?: string; agents?: { enabled: boolean }; mcp_servers?: Record<string, { enabled: boolean }> };
 {
-  const p = threadParams(2, "", "/tmp", ["slack"]) as { baseInstructions?: string; config?: { features?: Record<string, boolean>; mcp_servers?: Record<string, { enabled: boolean }> }; ephemeral?: boolean; sandbox?: string };
+  const p = threadParams(2, "", "/tmp", ["slack"]) as { baseInstructions?: string; config?: Conf; ephemeral?: boolean; sandbox?: string };
   eq("lean conversation: short instructions, unused tools and your MCP servers off, nothing saved, read-only",
     [p.baseInstructions === CODEX_INSTRUCTIONS, p.config?.features?.multi_agent, p.config?.mcp_servers?.slack.enabled, p.ephemeral, p.sandbox], [true, false, false, true, "read-only"]);
-  eq("plainer levels drop what an older Codex may refuse", [!!(threadParams(1, "", "/tmp", []) as { config?: unknown }).config, "baseInstructions" in threadParams(0, "", "/tmp", [])], [false, false]);
+  // Codex 0.180 offered a tool that edits files and sub-agents although every switch was off (12-24): only this takes all tools away
+  const iso = p as Record<string, unknown>;
+  eq("lean conversation: isolated, so no tool at all", [iso.isolatedDynamicTools, iso.environments, typeof iso.developerInstructions], [true, [], "string"]);
 }
+for (const level of [0, 1, 2] as const) {
+  const p = threadParams(level, "", "/tmp", ["slack"]) as { config?: Conf; sandbox?: string; approvalPolicy?: string }, c = p.config;
+  eq(`kept open, level ${level}: read-only, never asks; no shell, pictures, sub-agents, web search or MCP server of yours`,
+    [p.sandbox, p.approvalPolicy, c?.features?.shell_tool, c?.features?.unified_exec, c?.features?.view_image, c?.features?.multi_agent, c?.features?.multi_agent_v2, c?.agents?.enabled, c?.web_search, c?.mcp_servers?.slack.enabled],
+    ["read-only", "never", false, false, false, false, false, false, "disabled", false]);
+}
+eq("plainest level: Codex's own instructions", "baseInstructions" in threadParams(0, "", "/tmp", []), false);
+eq("a Codex that does not know agents.enabled: only that one is left out",
+  [(threadParams(2, "", "/tmp", [], true).config as Conf).agents, (threadParams(2, "", "/tmp", [], true).config as Conf).features?.shell_tool], [undefined, false]);
+eq("settings as start flags", settingFlags({ features: { a: false }, skills: { bundled: { enabled: false } }, web_search: "disabled" }),
+  ["-c", "features.a=false", "-c", "skills.bundled.enabled=false", "-c", "web_search=disabled"]);
+eq("what a lean start turns off holds the whole floor", settingFlags(CODEX_FLOOR).filter(f => !settingFlags(CODEX_OFF).includes(f)), []);
 
 if (process.platform !== "win32") {
   const g = globalThis as unknown as { window?: unknown };
@@ -33,7 +55,9 @@ const out = m => process.stdout.write(JSON.stringify(m) + "\\n");
 process.stdin.on("data", d => { buf += d; let i; while ((i = buf.indexOf("\\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) on(JSON.parse(l)); } });
 let n = 0; const prompts = {};
 function on(m) {
+  if (m.method === "initialize") fs.appendFileSync(${JSON.stringify(log)}, "init " + JSON.stringify(m.params.capabilities) + "\\n");
   if (m.method === "initialize") return out({ id: m.id, result: { userAgent: "x" } });
+  if (m.method === "thread/start" && process.env.TL_OLD_AGENTS && m.params.config.agents) return out({ id: m.id, error: { message: "invalid type: boolean \`false\`, expected struct AgentRoleToml" } });
   if (m.method === "thread/start") { const id = "t" + (++n); fs.appendFileSync(${JSON.stringify(log)}, "thread " + JSON.stringify(m.params) + "\\n"); return out({ id: m.id, result: { thread: { id }, model: "gpt-test-2" } }); }
   if (m.method === "turn/interrupt") { fs.appendFileSync(${JSON.stringify(log)}, "interrupt\\n"); return out({ id: m.id, result: {} }); }
   if (m.method === "turn/start") {
@@ -64,6 +88,7 @@ function on(m) {
     eq("kept open: one process, a fresh conversation for each request", [b, lines.filter(l => l === "start").length, lines.filter(l => l.startsWith("thread")).length], ["$x^2$", 1, 2]);
     const first = JSON.parse(lines.find(l => l.startsWith("thread"))!.slice(7)) as { baseInstructions?: string; config?: { mcp_servers?: Record<string, { enabled: boolean }> } };
     eq("kept open: sent lean, your MCP server off", [first.baseInstructions === CODEX_INSTRUCTIONS, first.config?.mcp_servers?.slack.enabled], [true, false]);
+    eq("kept open: may ask for an isolated conversation", lines.find(l => l.startsWith("init")), 'init {"experimentalApi":true}');
     const t0 = Date.now();
     const old = await proc.send("old", () => {}, 5000).then(() => "ok", (e: Error) => e.message);
     eq("kept open: a model the account cannot use stops at once", [old, Date.now() - t0 < 2000], ["MODEL_UNAVAILABLE", true]);
@@ -80,6 +105,12 @@ function on(m) {
     await new Promise(r => setTimeout(r, 100));
     const late = await proc.send("hi", () => {}, 500).then(() => "ok", () => "refused");
     eq("stopped: no more requests through it", late, "refused");
+    // Codex up to about 0.140 does not start with agents.enabled: it stays open without that one switch
+    process.env.TL_OLD_AGENTS = "1";
+    const older = new WarmCodex(cmd, "", 2, () => []);
+    eq("kept open, older Codex: answers, without the switch it does not know", [await older.send("hi", () => {}, 5000), await older.send("hi", () => {}, 5000)], ["$x^2$", "$x^2$"]);
+    older.stop();
+    delete process.env.TL_OLD_AGENTS;
   })();
   fs.rmSync(dir, { recursive: true, force: true });
   g.window = oldWindow;

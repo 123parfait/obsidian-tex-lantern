@@ -1,3 +1,4 @@
+import type { Mark, Source, SourcesHost } from "./source";
 // What a rule returns. "§" in insert = where the cursor lands.
 
 export interface Suggestion {
@@ -19,12 +20,14 @@ export interface Suggestion {
   task?: number;
   /** A kept answer brought back (its place was lost): which one. */
   kept?: number;
-  /** An answer of an AI task: which version shows ([this one, how many]). */
-  taskUi?: { versions?: [number, number] };
+  /** An answer of an AI task: which version shows ([this one, how many]), and what it rests on (compared by the plugin). */
+  taskUi?: { versions?: [number, number]; rests?: { answer: string; sources?: readonly Source[]; marks?: readonly Mark[]; read?: readonly { path: string; name: string; heading: string }[] }; from?: SourcesHost };
   /** Text taken away first, outside undo, when this is accepted: the request typed for selected text (undo then gives back the text alone). */
   drop?: { from: number; to: number };
   /** Its hint is the only answer there is (the ";;" input box): never faded, never muted, shown even with hints off. */
   keepHint?: boolean;
+  /** Tab opens a review of the changes (AI rewrote selected text): the hint says so instead of "Tab to use it". */
+  reviews?: boolean;
   /** How sure this is what you want, 0–100 (core/confidence.ts); left out = by its kind. */
   sure?: number;
   /**

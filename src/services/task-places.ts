@@ -2,6 +2,7 @@
 // again when its note is opened again, and the editors that show a task are told when it changes. A request that is
 // changed or deleted ends its task; one whose place cannot be found for sure is never put anywhere by guessing (its
 // answer is kept to bring back). Only the editors and the queue are touched here, never the AI.
+import { noteSum } from "../core/anchor";
 import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { setEffect } from "../editor/state";
@@ -9,9 +10,12 @@ import { talkAnchors } from "../editor/talk-anchors";
 import { talkUi } from "../editor/talk-ui";
 import { TaskMark, markAt, markTask, taskChanged, taskMarks, unmarkTask } from "../editor/task-marks";
 import type { TaskBoard } from "../tasks/board";
-import { AROUND, Around, locate } from "../tasks/locate";
+import { AROUND, Around, locate, locatePoint } from "../tasks/locate";
 import { Task, TaskState, answerOf } from "../tasks/types";
-import { KeptAnswers, lostItem } from "./task-kept";
+import type { KeptPlace } from "../discuss/history";
+import { PLACE_TEXT } from "../discuss/history-format";
+import { headingsAt } from "../context/identity";
+import { type Kept, KeptAnswers, lostItem } from "./task-kept";
 
 export class TaskPlaces {
   /** The editors that are open now (editor/task-view.ts tells). */
@@ -25,7 +29,9 @@ export class TaskPlaces {
   readonly kept = new KeptAnswers();
   private orphans = new Set<number>();
 
-  constructor(private board: () => TaskBoard, private noteOf: (state: EditorState) => string) {}
+  constructor(private board: () => TaskBoard, private noteOf: (state: EditorState) => string, private gone?: (talk: number) => void,
+    /** Its answer as it goes into a note (discuss/to-note.ts), and what it rests on. */
+    private asPut: (t: Task) => Pick<Kept, "answer" | "rests"> = t => ({ answer: answerOf(t) })) {}
 
   /** A new task's request stands at `from`. */
   placed(id: number, from: number) { this.where.set(id, from); }
@@ -51,7 +57,10 @@ export class TaskPlaces {
     const note = this.noteOf(view.state), board = this.board();
     for (const id of ids) {
       const t = board.get(id);
-      if (t && (!t.note || t.note === note) && !this.heldElsewhere(id, view)) board.remove(id);
+      if (!t || (t.note && t.note !== note) || this.heldElsewhere(id, view)) continue;
+      // Its place went with the text around it: the discussion stays kept, as lost (design baseline 1.0)
+      if (t.versions.length) this.gone?.(t.talk);
+      board.remove(id);
     }
   }
 
@@ -71,12 +80,23 @@ export class TaskPlaces {
     const state = view.state, note = this.noteOf(state), marks = state.field(taskMarks, false);
     if (!note || !marks) return;
     // A request asked in a discussion box has no line of its own: it is found through the answer of its discussion
+    // A box request's point left over from the note shown before (it was at the very start or end): not here
+    const strays = marks.filter(m => m.point && board.get(m.id)?.note && board.get(m.id)?.note !== note).map(m => unmarkTask.of(m.id));
+    if (strays.length) view.dispatch({ effects: strays });
     const mine = board.inNote(note).filter(t => !t.loose && !marks.some(m => m.id === t.id));
     if (!mine.length) return;
     const doc = state.doc.toString(), taken = marks.map(m => ({ from: m.from, to: m.to }));
     const effects = [];
     let lost: "ready" | "running" | null = null;
     for (const t of mine) {
+      // A request from the request box: found by the text around its place only
+      if (t.boxed) {
+        const at = locatePoint(doc, this.around.get(t.id), this.where.get(t.id) ?? 0, taken, t.selected ?? "");
+        const sel = at !== null && t.selected !== undefined ? at - t.selected.length : undefined;
+        if (at !== null) { taken.push({ from: at, to: at }); effects.push(markTask.of({ id: t.id, from: at, to: at, point: true, ...(sel === undefined ? {} : { sel }) })); }
+        else if (doc.length && !this.heldElsewhere(t.id, view)) lost = this.placeLost(t) ?? lost;
+        continue;
+      }
       // A request about selected text: locate() also checks that text still stands right before it, unchanged
       const p = locate(doc, t.source, this.where.get(t.id) ?? 0, taken, t.selected, this.around.get(t.id));
       const sel = p && t.selected !== undefined ? p.from - t.selected.length : undefined;
@@ -92,7 +112,7 @@ export class TaskPlaces {
   private placeLost(t: Task): "ready" | "running" | null {
     if (t.state === "running" || t.state === "queued") { this.orphans.add(t.id); t.note = ""; return "running"; }
     const ready = t.versions.length > 0;
-    if (ready) this.kept.keep({ answer: answerOf(t), request: t.request, note: t.note, math: t.math, deep: t.mode === "deep" });
+    if (ready) this.kept.keep({ ...this.asPut(t), request: t.request, note: t.note, math: t.math, deep: t.mode === "deep" });
     this.board().remove(t.id);
     return ready ? "ready" : null;
   }
@@ -101,7 +121,7 @@ export class TaskPlaces {
   changed(t: Task, removed: boolean) {
     if (this.orphans.has(t.id)) {
       if (removed || t.state === "ready" || t.state === "failed") this.orphans.delete(t.id);
-      if (!removed && t.versions.length && t.state === "ready") this.kept.keep({ answer: answerOf(t), request: t.request, note: "", math: t.math, deep: t.mode === "deep" });
+      if (!removed && t.versions.length && t.state === "ready") this.kept.keep({ ...this.asPut(t), request: t.request, note: "", math: t.math, deep: t.mode === "deep" });
       if (!removed && (t.state === "ready" || t.state === "failed")) queueMicrotask(() => this.board().remove(t.id));
     }
     const was = this.states.get(t.id);
@@ -126,6 +146,41 @@ export class TaskPlaces {
     }
   }
 
+  /**
+   * Where discussion `talk` (of note `note`) was asked, for keeping it: in an open editor, the place of its request
+   * (the point of a request from the box; the start of an old request line), else where its taken answer begins,
+   * with the text right around it and the headings above. Its note open but neither there: "gone". Its note not
+   * open: where it was last seen (less text around it). None: undefined.
+   */
+  placeOf(talk: number, note?: string): KeptPlace | "gone" | undefined {
+    const tasks = this.board().list().filter(t => t.talk === talk);
+    for (const v of this.views) {
+      const st = v.state, doc = st.doc;
+      for (const t of tasks) {
+        if (t.note && t.note !== this.noteOf(st)) continue;
+        const m = st.field(taskMarks, false)?.find(x => x.id === t.id);
+        if (!m) continue;
+        // The selected text a request is about stands between `at` and the request (the quote, kept apart)
+        const at = m.sel ?? m.from, end = m.point ? m.from : m.to;
+        return placeIn(doc, at, end, t.selected);
+      }
+      const a = st.field(talkAnchors, false)?.find(x => x.talk === talk);
+      if (a) return placeIn(doc, a.from, a.from);
+    }
+    if (note && [...this.views].some(v => this.noteOf(v.state) === note)) return "gone";
+    for (const t of tasks) {
+      const around = this.around.get(t.id), at = this.where.get(t.id);
+      if (around && at !== undefined) return { at, left: around.left, right: around.right, ...(t.selected ? { quote: t.selected } : {}) };
+    }
+    return undefined;
+  }
+
   /** Plugin off: forget every place. */
   clear() { this.views.clear(); this.where.clear(); this.around.clear(); this.states.clear(); this.kept.clear(); this.orphans.clear(); }
+}
+
+/** A place in a note as it is kept: `at` (where it begins), the text before it and after `end`, the headings above. */
+function placeIn(doc: Text, at: number, end: number, quote?: string): KeptPlace {
+  const heads = headingsAt(doc, at);
+  return { at, left: doc.sliceString(Math.max(0, at - PLACE_TEXT), at), right: doc.sliceString(end, Math.min(doc.length, end + PLACE_TEXT)), ...(quote ? { quote } : {}), ...(heads.length ? { heads } : {}), sum: noteSum(doc.toString()) };
 }

@@ -1,0 +1,36 @@
+/* AI tasks (";;" / ";;;" requests working in the background): the request itself is lightly underlined, and a small
+   mark at the end of its line says how far it is. Clicking the mark goes there */
+.tl-task-req {
+  border-bottom: 1px dotted var(--text-faint);
+}
+.tl-task {
+  display: inline-block;
+  margin-left: 0.8em;
+  padding: 0 8px;
+  font-size: 0.75em;
+  line-height: 1.6;
+  vertical-align: 0.1em;
+  border-radius: 10px;
+  white-space: nowrap;
+  color: var(--text-muted);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+  user-select: none;
+}
+.tl-task.is-ready {
+  color: var(--text-success);
+  border-color: rgba(var(--color-green-rgb), 0.4);
+  background: rgba(var(--color-green-rgb), 0.08);
+}
+.tl-task.is-failed {
+  color: var(--text-warning);
+  border-color: rgba(var(--color-orange-rgb), 0.4);
+}
+.tl-task.is-queued { opacity: 0.8; }
+/* Phones: a bigger target for a finger */
+.is-mobile .tl-task {
+  padding: 3px 12px;
+  font-size: 0.85em;
+}
+body.tl-popup-open .tl-task { display: none; }

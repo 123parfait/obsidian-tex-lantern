@@ -70,7 +70,9 @@ const counted = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 export function syncReady(p: PanelState, ready: readonly number[]): PanelState {
   const order = [...p.order.filter(t => ready.includes(t)), ...ready.filter(t => !p.order.includes(t))];
   if (order.length === p.order.length && order.every((t, i) => t === p.order[i]) && p.nums.length === order.length) return p;
-  const min = p.min.filter(t => order.includes(t)), zoom = p.zoom !== null && order.includes(p.zoom) ? p.zoom : null;
+  // Open with columns shown: a new answer comes in as a chip (spec v0.9 T6: never pushes a column you read out)
+  const come = p.open && showable(p, []).length ? order.filter(t => !p.order.includes(t)) : [];
+  const min = [...p.min.filter(t => order.includes(t)), ...come], zoom = p.zoom !== null && order.includes(p.zoom) ? p.zoom : null;
   const active = p.active !== null && order.includes(p.active) ? p.active : null;
   const open = p.open && order.length > 0;
   let nums: number[];
@@ -91,9 +93,18 @@ export function openPanel(p: PanelState, inline: readonly number[] = []): PanelS
 }
 export const closePanel = (p: PanelState): PanelState => (p.open ? { ...p, open: false, zoom: null, nums: counted(p.order.length) } : p);
 
-/** A number key or a click on a chip: that discussion becomes a column and the one the keys act on. */
+/**
+ * A number key or a click on a chip: that discussion becomes a column and the one the keys act on. With both columns
+ * full it takes the place of the one you touched last (spec v0.9 T6), which goes to a chip; the other stays put.
+ */
 export function bring(p: PanelState, talk: number, inline: readonly number[] = []): PanelState {
   if (!p.order.includes(talk) || inline.includes(talk)) return p;
+  const shown = columns(p, inline), act = p.active;
+  if (p.open && p.zoom === null && !shown.includes(talk) && shown.length >= PANEL_COLS && act !== null && shown.includes(act)) {
+    const order = [...p.order], nums = [...p.nums], i = order.indexOf(talk), j = order.indexOf(act);
+    [order[i], order[j]] = [order[j], order[i]]; [nums[i], nums[j]] = [nums[j], nums[i]];
+    return { ...p, order, nums, min: [...without(p.min, talk), act], active: talk };
+  }
   let q: PanelState = { ...p, open: true, min: without(p.min, talk), zoom: p.zoom !== null && p.zoom !== talk ? null : p.zoom, active: talk };
   // Not among the columns shown: the row moves so that it is (it becomes the last column)
   const can = showable(q, inline), i = can.indexOf(talk), cols = columns(q, inline);
@@ -121,15 +132,6 @@ export function closeOne(p: PanelState, talk: number, inline: readonly number[] 
 export function toggleZoom(p: PanelState, talk: number): PanelState {
   if (!p.order.includes(talk)) return p;
   return p.zoom === talk ? { ...p, zoom: null } : { ...p, zoom: talk, min: without(p.min, talk), active: talk };
-}
-
-/** Alt+← → : the column before / after becomes the one the keys act on; past the edge the row moves on by one. */
-export function stepColumn(p: PanelState, dir: -1 | 1, inline: readonly number[] = []): PanelState {
-  const can = showable(p, inline);
-  if (!can.length) return p;
-  const at = p.active !== null ? can.indexOf(p.active) : -1;
-  const to = Math.max(0, Math.min(can.length - 1, (at < 0 ? 0 : at + dir)));
-  return bring({ ...p, zoom: p.zoom !== null ? can[to] : null }, can[to], inline);
 }
 
 /**

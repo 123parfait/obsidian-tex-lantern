@@ -3,7 +3,7 @@
 // finally what is shown for each (hint language, keys, faded hints). No Obsidian here, so tests can run the whole
 // path (tests/suggestion-service.test.ts); the editor supplies the text and draws the result.
 import type { EditorState } from "@codemirror/state";
-import { MathCtx, Suggestion, bySure, byFit, contextAt, enHint, mathContext, spaceTable, suggest } from "../core";
+import { MathCtx, Suggestion, bySure, byFit, enHint, mathContext, spaceTable, suggest } from "../core";
 import { LEADS_TO_FORMULA, formulaByName, formulaGuesses, formulasNamedIn, guessContext, messySpan, rewriteSuggestion } from "../features/formula-guess";
 import { intentRules } from "../features/intents";
 import { askItems, askedOn, bareItems, bareOn, lineFormulaItems, lineSpokenItems, placeOf, tooLongItems, tooLongOn } from "./ask";
@@ -14,6 +14,7 @@ import { applyStyle } from "../learning/style";
 import { AiMemory, Remembered, intentOf } from "../learning/ai-memory";
 import { kindOf, level, noteSeen, quietRule, sureNow } from "../learning/mastery";
 import { LANG, T, withKeys } from "../i18n";
+import { type TextAt, textAt } from "./text-at";
 import type { CoachSettings } from "../settings/settings";
 
 /** What is actually shown for a suggestion once settings are considered. */
@@ -38,26 +39,15 @@ export interface SuggestionDeps {
   seen(): void;
   /** AI answers taken before (kept in the habits). */
   memory(): AiMemory;
+  /**
+   * Requests typed in the note itself (";;…" + Tab, before 0.5.3). The plugin says no: a request is written in the
+   * request box only (editor/ask-box.ts), and a ";;" line in a note is plain text. Left out = yes (older tests).
+   */
+  lineRequests?(): boolean;
 }
 
 /** Where a formula for these words can come from without asking AI (empty lists = nowhere). */
 export interface LocalFormula { own: { name: string; tex: string }[]; named: { name: string; tex: string }[]; learned: { tex: string }[]; kept: Remembered | null }
-
-/** The text around the cursor. scene = the note's folder (habits are also remembered per folder). */
-export interface TextAt { textBefore: string; lineBefore: string; lineAfter: string; nextLine: string | null; pos: number; scene: string; ctx?: MathCtx }
-
-/** The text around the cursor of an editor state. */
-export function textAt(state: EditorState, scene = ""): TextAt {
-  const pos = state.selection.main.head;
-  const line = state.doc.lineAt(pos);
-  return {
-    textBefore: state.doc.sliceString(0, pos),
-    lineBefore: line.text.slice(0, pos - line.from),
-    lineAfter: line.text.slice(pos - line.from),
-    nextLine: line.number < state.doc.lines ? state.doc.line(line.number + 1).text : null,
-    pos, scene, ctx: contextAt(state.doc, pos), // the scan shared with the rest of this keystroke
-  };
-}
 
 export class SuggestionService {
   private lastSeen = "";
@@ -85,11 +75,11 @@ export class SuggestionService {
   private run(t: TextAt): { items: Suggestion[]; ctx: MathCtx; fm: boolean } {
     const r = this.find(t);
     // A table put on a line right under other text (or above it) gets the empty line Markdown needs between them
-    const lineStart = t.pos - t.lineBefore.length;
-    const before = t.textBefore.slice(0, lineStart);
+    const lineStart = t.pos - t.lineBefore.length, off = t.offset ?? 0;
+    const before = t.textBefore.slice(0, lineStart - off);
     const prevLine = lineStart > 0 ? before.slice(before.lastIndexOf("\n", before.length - 2) + 1, -1) : null;
     for (const s of r.items) {
-      if (!s.insert || s.math || t.textBefore.slice(lineStart, s.from).trim() || t.lineAfter.trim()) continue;
+      if (!s.insert || s.math || t.textBefore.slice(lineStart - off, s.from - off).trim() || t.lineAfter.trim()) continue;
       const spaced = spaceTable(s.insert, prevLine, t.nextLine);
       if (spaced !== s.insert) Object.assign(s, { insert: spaced });
     }
@@ -97,21 +87,22 @@ export class SuggestionService {
   }
 
   private find(t: TextAt): { items: Suggestion[]; ctx: MathCtx; fm: boolean } {
-    const { textBefore, lineBefore, lineAfter, nextLine, pos } = t;
-    const fm = this.properties(textBefore, lineBefore, pos);
+    const { textBefore, lineBefore, lineAfter, nextLine, pos } = t, off = t.offset ?? 0;
+    const fm = off ? null : this.properties(textBefore, lineBefore, pos); // far below the top: never in the properties
     const ctx = t.ctx ?? mathContext(textBefore); // one scan of the text before the cursor per keystroke; reused below
     // ";;request": the editor as an input box (services/ask.ts) — nothing else on this line
-    const asked = !fm && (ctx.zone === "text" || ctx.zone === "math") ? askedOn(lineBefore, this.d.settings().askTrigger) : null;
+    const lines = this.d.lineRequests?.() ?? true;
+    const asked = lines && !fm && (ctx.zone === "text" || ctx.zone === "math") ? askedOn(lineBefore, this.d.settings().askTrigger) : null;
     if (asked) return { items: askItems(asked, pos - lineBefore.length + asked.start, pos, { words: this.d.settings().habits.words, memory: this.d.memory(), aiOn: this.d.aiAskOn?.() ?? false, ownLine: !lineBefore.slice(0, asked.start).trim() && !lineAfter.trim(), inMath: ctx.zone === "math" }), ctx, fm: false };
     // ";;" alone (nothing asked yet): one line says what it can do right here
-    const bare = !fm && (ctx.zone === "text" || ctx.zone === "math") ? bareOn(lineBefore, this.d.settings().askTrigger) : null;
-    const long = !asked && !bare && !fm && (ctx.zone === "text" || ctx.zone === "math") ? tooLongOn(lineBefore, this.d.settings().askTrigger) : null;
+    const bare = lines && !fm && (ctx.zone === "text" || ctx.zone === "math") ? bareOn(lineBefore, this.d.settings().askTrigger) : null;
+    const long = lines && !asked && !bare && !fm && (ctx.zone === "text" || ctx.zone === "math") ? tooLongOn(lineBefore, this.d.settings().askTrigger) : null;
     if (long) return { items: tooLongItems(long, pos, pos), ctx, fm: false };
     if (bare) return { items: bareItems(bare.deep, placeOf(textBefore, lineBefore, bare.start, ctx.zone === "math"), pos - lineBefore.length + bare.start, pos, this.d.aiAskOn?.() ?? false), ctx, fm: false };
     // Code blocks, `inline code`, the ``` line: only what suggest() allows there, nothing learned or guessed
-    if (!fm && ctx.zone !== "text" && ctx.zone !== "math") return { items: suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, fm: false };
+    if (!fm && ctx.zone !== "text" && ctx.zone !== "math") return { items: suggest(textBefore, lineBefore, lineAfter, nextLine, ctx, off), ctx, fm: false };
     const s = this.d.settings(), habits = this.d.habits();
-    let raw = fm ?? this.withLearned(suggest(textBefore, lineBefore, lineAfter, nextLine, ctx), ctx, textBefore, lineBefore, lineAfter, pos);
+    let raw = fm ?? this.withLearned(suggest(textBefore, lineBefore, lineAfter, nextLine, ctx, off), ctx, textBefore, lineBefore, lineAfter, pos, off);
     // Your own words: a shortcut you taught ("sxgl"), or your formula right after the words you write it after
     if (!fm) raw = [...ownItems({ lineBefore, lineAfter, pos, zone: ctx.zone === "math" ? "math" : "text", inFormula: ctx.mode !== "none",
       mine: habits.d.mine, short: habits.d.short, byName: n => formulaByName(n)?.tex ?? null }), ...raw];
@@ -123,10 +114,10 @@ export class SuggestionService {
     // A line that is only math in words: that formula, when nothing else is offered
     if (!fm && ctx.mode === "none" && !raw.some(x => x.insert)) raw = [...lineSpokenItems(lineBefore, lineAfter, pos), ...raw];
     // Just opened $ / $$ with nothing inside: guess the whole formula (named formula, your notes, AI)
-    const guesses = !fm && ctx.mode !== "none" && pos === ctx.start && (!lineAfter.trim() || lineAfter.startsWith("$")) ? this.guessWhole(textBefore, ctx, lineAfter, pos) : [];
+    const guesses = !fm && ctx.mode !== "none" && pos === ctx.start && (!lineAfter.trim() || lineAfter.startsWith("$")) ? this.guessWhole(guessContext(textBefore, ctx.start, ctx.mode, off), lineAfter, pos, ctx) : [];
     // Long, messy plain-text math the rules leave alone: the same math you took before (free), else AI's formula
     // for it once asked (see the watcher)
-    const span = fm ? null : messySpan(textBefore, lineBefore, ctx);
+    const span = fm ? null : messySpan(textBefore, lineBefore, ctx, off);
     if (span) {
       const kept = this.d.memory().find("rewrite", span.text);
       const g = !kept && this.d.aiFormulaOn() ? this.d.aiGuess(span.key) : undefined;
@@ -140,7 +131,7 @@ export class SuggestionService {
     // the rest of your habits order the ones still equal. Only a $ so far: "write a formula" comes before a guessed whole formula unless
     // the words before say which one ("由勾股定理可得 $", or the words of an answer you took) or lead to one ("可得 $").
     // Formulas from your notes come once you have typed a little of one (learner.math)
-    const leads = guesses.length > 0 && LEADS_TO_FORMULA.test(guessContext(textBefore, ctx.start, ctx.mode));
+    const leads = guesses.length > 0 && LEADS_TO_FORMULA.test(guessContext(textBefore, ctx.start, ctx.mode, off));
     const all = [...guesses.map(g => leads && (g.id === "ai-formula" || g.id === "learned-guess") ? { ...g, sure: g.id === "ai-formula" ? 85 : 80 } : g), ...raw];
     const key = contextKey(lineBefore);
     const items = byFit(bySure(this.yourWay(rank(all)), x => sureNow(x, s.learned) + habits.boost(x, key, t.scene))).filter(x => !quietRule(s.learned, x.id));
@@ -204,14 +195,14 @@ export class SuggestionService {
     return [];
   }
 
-  private withLearned(items: Suggestion[], ctx: MathCtx, textBefore: string, lineBefore: string, lineAfter: string, pos: number): Suggestion[] {
+  private withLearned(items: Suggestion[], ctx: MathCtx, textBefore: string, lineBefore: string, lineAfter: string, pos: number, off = 0): Suggestion[] {
     if (!this.d.settings().learnFromVault) return items;
     const learner = this.d.learner();
     if (ctx.mode !== "none") {
       // Changing something inside a formula that goes on after the cursor ("\frac{3}{2│}\,p…"): the rest of a formula
       // written before would be put in the middle of it, a second time. Only at its end (closing brackets and $ may follow)
       if (/[^\s)\]}$]/.test(lineAfter)) return items;
-      return [...items, ...learner.math(textBefore.slice(ctx.start), pos)]; // after the rules, before "close the $" (confidence.ts)
+      return [...items, ...learner.math(textBefore.slice(ctx.start - off), pos)]; // after the rules, before "close the $" (confidence.ts)
     }
     return items.length ? items : [...learner.phrase(lineBefore, pos), ...learner.word(lineBefore, pos)];
   }
@@ -235,8 +226,7 @@ export class SuggestionService {
     return l.kept ? "memory" : l.own.length || l.named.length || l.learned.length ? "local" : null;
   }
 
-  private guessWhole(textBefore: string, ctx: MathCtx, lineAfter: string, pos: number): Suggestion[] {
-    const key = guessContext(textBefore, ctx.start, ctx.mode);
+  private guessWhole(key: string, lineAfter: string, pos: number, ctx: MathCtx): Suggestion[] {
     const local = this.localFormula(key);
     const ai = this.d.aiFormulaOn() ? this.d.aiGuess(key) ?? null : null;
     const intent = intentOf(key);

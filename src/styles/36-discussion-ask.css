@@ -1,0 +1,124 @@
+/* The line to ask in: stays at the bottom of the box, "↳" in front, no frame of its own */
+.tl-talk-ask { padding: 3px 10px 4px; border-top: 1px solid var(--tl-talk-edge); }
+.tl-talk-line { display: flex; align-items: flex-start; gap: 6px; }
+.tl-talk-prompt { color: var(--text-faint); line-height: 1.6; }
+.tl-talk-ask:focus-within .tl-talk-prompt { color: var(--interactive-accent); }
+.tl-talk .tl-talk-input, .tl-talk .tl-talk-input:focus, .tl-talk .tl-talk-input:hover {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  resize: none;
+  font: inherit;
+  font-size: 1em;
+  line-height: 1.6;
+  color: var(--text-normal);
+}
+.tl-talk .tl-talk-send { color: var(--text-muted); padding: 0 4px; }
+.tl-talk .tl-talk-send.has-text { color: var(--interactive-accent); }
+/* The lantern bunny (editor/talk-pet.ts). It is only drawn: it takes no clicks, never covers a word (its corner in
+   the ask line and a narrow strip left of the chosen answer are kept free for it; it glides only along that strip)
+   and no move takes over 0.3 s.
+   Switched off in the settings there is no bunny and no room kept; with "reduce motion" it is not shown */
+.tl-talk-pet { display: none; flex: none; width: 28px; height: 1.6em; }
+.tl-talk.is-open .tl-talk-pet { display: block; }
+.tl-pet-still { display: block; width: 28px; height: 28px; max-width: none; margin: 0; opacity: 0.8; }
+.tl-talk.has-pet .tl-pet-still { display: none; }
+.tl-talk.has-pet .tl-talk-round.is-picked .tl-talk-a:not(.tl-talk-asked) { padding-left: 32px; }
+.tl-pet { position: absolute; top: 0; left: 0; z-index: 2; width: 28px; height: 28px; pointer-events: none; user-select: none; visibility: hidden; transform: translate(var(--tl-pet-x, 0), var(--tl-pet-y, 0)); }
+.tl-pet.is-set { visibility: visible; transition: transform 0.12s ease-out, opacity 0.25s; }
+.tl-pet.is-set.is-snap { transition: opacity 0.25s; }
+.tl-pet.is-away { opacity: 0; }
+.tl-pet-hop { position: relative; width: 100%; height: 100%; }
+.tl-pet .tl-pet-f { position: absolute; top: 0; left: 0; width: 100%; height: 100%; max-width: none; margin: 0; opacity: 0; }
+.tl-pet[data-pose="stand"] .is-step-a, .tl-pet[data-pose="jump"] .is-jump, .tl-pet[data-pose="glow"] .is-glow, .tl-pet[data-pose="sleep"] .is-sleep { opacity: 1; }
+.tl-pet[data-pose="wait"] .is-step-a { animation: tl-pet-a 1.4s steps(1) infinite; }
+.tl-pet[data-pose="wait"] .is-step-b { animation: tl-pet-b 1.4s steps(1) infinite; }
+.tl-pet[data-pose="run"] .is-run-a { animation: tl-pet-a 0.18s steps(1) infinite; }
+.tl-pet[data-pose="run"] .is-run-b { animation: tl-pet-b 0.18s steps(1) infinite; }
+@keyframes tl-pet-a { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes tl-pet-b { 0% { opacity: 0; } 50%, 100% { opacity: 1; } }
+/* Enter: its double runs to the right of the cursor in the note, stays a moment, fades */
+.tl-pet.is-runner { visibility: visible; z-index: 5; }
+.tl-pet.is-runner.is-go { transition: transform 0.26s ease-out, opacity 0.3s; }
+.tl-pet.is-runner.is-gone { opacity: 0; }
+/* The box closes: its double fades where it stood */
+.tl-pet.is-fade { visibility: visible; transition: opacity 0.3s; }
+.tl-pet.is-fade.is-gone { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .tl-pet { display: none; }
+  .tl-talk.has-pet .tl-pet-still { display: block; }
+  .tl-talk.has-pet .tl-talk-round.is-picked .tl-talk-a:not(.tl-talk-asked) { padding-left: 0; }
+}
+.tl-talk .tl-talk-keyall { visibility: hidden; color: var(--text-muted); cursor: pointer; background: none; border: none; box-shadow: none; padding: 0 4px; height: auto; }
+.tl-talk .tl-talk-keyall:hover, .tl-talk .tl-talk-ask.is-keys .tl-talk-keyall { color: var(--text-accent); background: none; }
+.tl-talk-ask:focus-within .tl-talk-keyall, .tl-talk-ask.is-keys .tl-talk-keyall { visibility: visible; }
+.tl-talk-keysheet { display: grid; grid-template-columns: max-content 1fr; column-gap: 14px; row-gap: 2px; margin: 6px 0 2px 1.4em; padding: 8px 12px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-primary); font-size: var(--font-ui-smaller); color: var(--text-normal); max-width: 30em; }
+.tl-talk-keyhead { grid-column: 1 / -1; color: var(--text-muted); margin-top: 4px; }
+.tl-talk-keyhead:first-child { margin-top: 0; }
+.tl-talk-keysheet kbd { font-family: var(--font-monospace); color: var(--text-accent); background: none; border: none; box-shadow: none; padding: 0; white-space: nowrap; }
+.tl-talk-keys { display: none; font-size: 0.85em; color: var(--text-faint); }
+.tl-talk-ask:focus-within .tl-talk-keys { display: block; }
+.tl-talk-say { font-size: 0.85em; color: var(--text-muted); }
+.tl-talk-say:empty, .tl-talk-quote:empty, .tl-talk-pics:empty { display: none; }
+/* Quoted parts: small numbered cards that wrap onto a second row */
+.tl-talk-quote { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 3px; }
+.tl-talk-qcard { display: inline-flex; align-items: baseline; gap: 4px; max-width: 12em; padding: 0 3px 0 6px; font-size: 0.9em; color: var(--text-muted); border-left: 2px solid var(--interactive-accent); background: var(--tl-talk-tint); border-radius: 0 3px 3px 0; }
+.tl-talk-qcard > i { font-style: normal; font-weight: 600; color: var(--text-accent); }
+.tl-talk-quote-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-talk-qcard > .tl-talk-x { flex: none; cursor: pointer; color: var(--text-muted); }
+.tl-talk-round { position: relative; }
+.tl-talk-abar { position: absolute; left: var(--tl-abar-x, 0); top: var(--tl-abar-y, 0); transform: translate(-50%, -100%); z-index: 3; }
+.tl-talk-abar.is-below { transform: translate(-50%, 0); }
+.is-mobile .tl-talk-abar .tl-selbar-btn { padding: 8px 10px; }
+/* an ignored sentence (answer bar 忽略这句): still there to bring back, left out of what goes into the note */
+.tl-talk-s.is-ignored { opacity: 0.45; text-decoration: line-through; text-decoration-color: var(--text-faint); }
+.tl-talk-abar .tl-abar-more { color: var(--text-muted); }
+.tl-talk-pics { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; color: var(--text-muted); font-size: 0.9em; }
+.tl-talk-pic { height: 1.4em; width: auto; max-width: 3em; object-fit: cover; border-radius: 3px; cursor: zoom-in; }
+.tl-talk-pic.is-big { height: auto; max-height: 240px; max-width: 100%; cursor: zoom-out; }
+.is-mobile .tl-talk button { min-height: 36px; padding: 4px 12px; }
+/* Phones: the line to ask in has buttons a finger can hit, all on one line */
+.is-mobile .tl-talk:not(.in-tab) .tl-talk-line { align-items: center; gap: 4px; }
+.is-mobile .tl-talk:not(.in-tab) .tl-talk-clip { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 40px; }
+.is-mobile .tl-talk:not(.in-tab) .tl-talk-send { flex: none; min-width: 40px; min-height: 40px; padding: 0; font-size: 1.3em; line-height: 1; }
+.is-mobile .tl-talk .tl-talk-pet { height: 28px; }
+.is-mobile .tl-talk-fold { padding: 6px 10px; }
+body.tl-popup-open .tl-talk.is-line { display: none; }
+
+/* An answer is ready while its request is out of sight: a small bubble at the editor's edge points the way */
+
+/* Selected text that a ";;" request is about: it stays marked like a selection while the request is written and
+   while AI works on it (the real selection is gone once the cursor stands in the request) */
+.tl-sel-target {
+  background: var(--text-selection);
+  border-radius: 2px;
+}
+.tl-setup-form { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.tl-setup-form input { flex: 1; min-width: 160px; }
+.tl-setup-lines { white-space: pre-line; }
+.tl-setup-group { margin: 16px 0 4px; font-size: var(--font-ui-small); font-weight: 600; color: var(--text-muted); }
+.tl-setup-head { display: flex; align-items: baseline; gap: 8px; }
+.tl-setup-key .tl-setup-form select { flex: 0 0 auto; max-width: 46%; }
+.tl-setup-key .tl-setup-model { flex: 0 1 30%; min-width: 120px; }
+.tl-setup-key a { color: var(--text-accent); }
+/* What goes with the next question: pictures, notes and text files as small cards (one row, wrapping) */
+.tl-talk-card { display: inline-flex; align-items: center; gap: 4px; max-width: 16em; padding: 1px 4px 1px 5px; font-size: 0.9em; color: var(--text-muted); background: var(--tl-talk-tint); border: 1px solid var(--background-modifier-border); border-radius: 4px; }
+.tl-talk-card > i { font-style: normal; }
+.tl-talk-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-normal); }
+.tl-talk-card-cost { color: var(--text-faint); font-size: 0.9em; }
+.tl-talk-card > .tl-talk-x { flex: none; cursor: pointer; color: var(--text-muted); }
+.tl-talk-card.is-pic .tl-talk-pic:not(.is-big) { height: 1.5em; max-width: 2.6em; }
+.tl-talk-sugg { display: none; color: var(--text-muted); font-size: 0.9em; cursor: pointer; }
+.tl-talk-ask:focus-within .tl-talk-sugg { display: inline; }
+.tl-talk-sugg:hover { color: var(--text-accent); }
+.tl-talk-clip { color: var(--text-muted); cursor: pointer; padding: 0 2px; line-height: 1.6; filter: grayscale(1); opacity: 0.7; }
+.tl-talk-clip:hover, .is-mobile .tl-talk-clip { opacity: 1; }
+/* Something dragged over the box: the whole box is where it is let go */
+.tl-talk-box.is-drop { position: relative; }
+.tl-talk-box.is-drop::after { content: attr(data-drop); position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; color: var(--text-accent); font-weight: 600; background: color-mix(in srgb, var(--background-primary) 82%, var(--interactive-accent)); border: 2px dashed var(--interactive-accent); border-radius: 6px; pointer-events: none; }
+.tl-talk-box.is-drop.is-refuse::after { color: var(--text-warning, #c77700); border-color: var(--color-orange, #e08a00); background: color-mix(in srgb, var(--background-primary) 86%, var(--color-orange, #e08a00)); }
+.tl-recent-about { font-size: var(--font-ui-smaller); color: var(--text-muted); }

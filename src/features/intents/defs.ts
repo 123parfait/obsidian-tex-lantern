@@ -15,6 +15,9 @@ const items = (prefix: (i: number) => string, n: number) => Array.from({ length:
 const block = (body: string) => "$$\n" + body + "\n$$";
 const fence = (lang: string, body: string) => "```" + lang + "\n" + body + "\n```";
 
+/** Today on this device, as Obsidian writes dates: 2026-01-31. */
+const today = () => { const d = new Date(), two = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+
 function table(p: Params): Built {
   const sized = p.rows !== undefined || p.cols !== undefined;
   const r = p.rows ?? 2, c = p.cols ?? 2;
@@ -79,9 +82,12 @@ export const DEFS: Def[] = [
   fixed("piecewise", block("f(x) = \\begin{cases}\n§ & \\text{if } \\\\\n & \\text{otherwise}\n\\end{cases}"), "分段函数", "A piecewise function"),
   fixed("fraction", "$\\frac{§}{}$", "分数：上面分子，下面分母", "A fraction: top, then bottom"),
   fixed("sqrt", "$\\sqrt{§}$", "根号", "A square root"),
+  fixed("square", "$§^{2}$", "平方", "Squared"),
   fixed("sum", "$\\sum_{§}^{}$", "求和符号", "A sum sign"),
   fixed("integral", "$\\int_{§}^{} \\,\\mathrm{d}x$", "积分", "An integral"),
+  fixed("partial", "$\\frac{\\partial §}{\\partial x}$", "偏导数", "A partial derivative"),
   fixed("limit", "$\\lim_{x \\to §}$", "极限", "A limit"),
+  { id: "date", build: () => ({ tpl: today() + "§", zh: "今天的日期", en: "Today's date" }) },
   fixed("link", "[[§]]", "链到另一篇笔记", "Link to another note"),
   fixed("heading-link", "[[§#]]", "链到另一篇笔记里的某个标题", "Link to a heading in a note"),
   fixed("block-link", "[[§#^]]", "链到另一篇笔记里的某一段", "Link to one paragraph in a note"),

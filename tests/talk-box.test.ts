@@ -7,7 +7,7 @@ import { setup, tick } from "./task-kit";
 import { talkStatus } from "../src/editor/talk-block";
 import { foldTalk, openTalk, talkAt, talkBlocks } from "../src/editor/talk-ui";
 import { effectiveKeys } from "../src/settings/keys";
-import { bubbleHost, talkBlockHost } from "../src/services/task-hosts";
+import { talkBlockHost } from "../src/services/task-hosts";
 
 await (async () => {
   // ";;;" opens its box as it is sent; the box says it all (no gray text); Esc folds; leaving folds; it never opens by itself
@@ -35,12 +35,12 @@ await (async () => {
     eq("box: a click on its line opens it again", [blocks()[0]?.open, e.ghost?.id], [true, "task-box"]);
     // the cursor leaves: folded with that very step, and coming back does not open it
     e.moveTo(1);
-    eq("leave: writing somewhere else folds it to its line (the request stays where it is)", [blocks().map(b => b.open), e.open, tasks.board.size], [[false], [], 1]);
+    eq("leave: writing somewhere else folds it; away from it only its marks show (the request stays where it is)", [blocks().map(b => b.open), e.open, tasks.board.size], [[], [], 1]);
     e.moveTo(end);
     eq("leave: coming back does not open it by itself", [blocks().map(b => b.open), e.ghost?.id], [[false], "task-fold"]);
     e.v.dispatch({ effects: openTalk.of(talk) });
     e.type("\n");
-    eq("leave: Enter at the end of the request (going on writing) folds it as well", [blocks().map(b => b.open), e.open], [[false], []]);
+    eq("leave: Enter at the end of the request (going on writing) folds it as well", [blocks().map(b => b.open), e.open], [[], []]);
   }
 
   // Tab with the box open puts the chosen answer into the note: one step to undo
@@ -69,7 +69,7 @@ await (async () => {
     sent[1].ok("短"); await tick();
     eq("small: two rounds → a folded line", talkBlocks(e.v.state, host).map(b => b.open), [false]);
     e.moveTo(e.doc.length);
-    eq("small: its line says how far it is, so no second mark at the line end", [e.decos(), talkBlocks(e.v.state, host).length], [[], 1]);
+    eq("small: away from it, no folded line; the mark at its line end says how far it is", [e.decos(), talkBlocks(e.v.state, host).length], [["✓ 已就绪"], 0]);
     e.moveTo(e.doc.indexOf("\n"));
     const v = tasks.desk.view(tasks.board.list()[0].talk);
     eq("small: its rounds, the newest chosen", v.rounds.map(r => [r.request, r.shown]), [["一句话", false], ["更短", true]]);
@@ -130,14 +130,14 @@ await (async () => {
     sent[1].ok("一、开头（细）\n二、结尾（细）"); await tick();
     eq("ask: an empty line sends nothing", box.followUp(e.view, talk, "  "), "no");
     eq("ask: Tab in the empty line puts the chosen answer into the note", [box.insert(e.view, talk), e.doc.startsWith("一、开头（细）"), tasks.board.size], [true, true, 0]);
-    // The answer is taken: its line shows while the cursor is in that answer, and the box goes on from there
+    // The answer is taken: no folded line even in that answer (its 灯痕 and the AI key open it), the box goes on from there
     const host = { talkOf: (id: number) => tasks.board.get(id)?.talk, view: (t: number) => tasks.desk.view(t) };
     e.moveTo(3);
-    eq("ask: in the taken answer its folded line shows", talkBlocks(e.v.state, host).map(b => [b.talk, b.open]), [[talk, false]]);
+    eq("ask: in the taken answer no folded line shows (user 12-20)", talkBlocks(e.v.state, host).map(b => [b.talk, b.open]), []);
     e.moveTo(e.doc.length);
     eq("ask: away from it, nothing shows", talkBlocks(e.v.state, host).length, 0);
     tasks.follow.drafts.set(talk, "写了一半");
-    eq("ask: something typed there and not sent keeps its line in view (and says so)", [talkBlocks(e.v.state, host).map(b => b.open), tasks.desk.view(talk).draft], [[false], true]);
+    eq("ask: something typed there and not sent stays with the discussion (its line shows when you are at it)", [talkBlocks(e.v.state, host).map(b => b.open), tasks.desk.view(talk).draft], [[], true]);
     tasks.follow.drafts.delete(talk);
     e.moveTo(3);
     e.v.dispatch({ effects: openTalk.of(talk) });
@@ -146,25 +146,8 @@ await (async () => {
     eq("ask: it goes on with the discussion, deep like it", [sent[2].prompt.includes("Earlier in this discussion"), sent[2].prompt.includes("写个提纲"), tasks.board.list()[0].talk, sent[2].how.kind], [true, true, talk, "deep"]);
     sent[2].ok("1. Start"); await tick(); await tick();
     eq("ask: its answer came while the box is open → it is the chosen round, and the first one says it is in the note", tasks.desk.view(talk).rounds.map(r => [r.taken, r.shown]), [[false, false], [true, false], [false, true]]);
-    // Out of sight it is the bubble at the editor's edge that says so, until the box was looked at
-    const bubble = bubbleHost(tasks);
-    eq("bubble: an answer that came into the box of a taken answer counts as new, by its question", bubble.unread(talk), { request: "翻成英文", asks: false });
-    box.read(talk);
-    eq("bubble: once the box showed it, no more", bubble.unread(talk), undefined);
     e.v.dispatch({ effects: foldTalk.of(talk) });
   }
-  // The bubble's click: a deep request (or one with several rounds) opens its box there, a quick one shows its gray text
-  {
-    const { tasks, sent, editor } = setup();
-    const e = editor(";;;分析这个问题\n\n;;短的");
-    e.moveTo(e.doc.indexOf("\n"));
-    const deep = tasks.send(e.view, 0, "分析这个问题", true)!;
-    e.moveTo(e.doc.length);
-    const quick = tasks.send(e.view, e.doc.indexOf(";;短的"), "短的")!, bubble = bubbleHost(tasks);
-    sent[0].ok("甲"); sent[1].ok("乙"); await tick();
-    eq("bubble: which answers open a box when you jump to them", [bubble.boxOf(deep.id), bubble.boxOf(quick.id), bubble.boxOf(999)], [deep.talk, undefined, undefined]);
-  }
-
   // Something typed in a box and not sent keeps its discussion from being let go
   {
     const { tasks, sent, editor } = setup();
@@ -174,7 +157,7 @@ await (async () => {
     const talk = tasks.board.list()[0].talk;
     e.tab();
     tasks.follow.drafts.set(talk, "还没发的话");
-    for (let i = 0; i < 40; i++) tasks.talks.answered(1000 + i, "b.md", 1000 + i, "q", "x".repeat(10_000));
+    for (let i = 0; i < 40; i++) tasks.talks.answered(1000 + i, "b.md", 1000 + i, "q", "x".repeat(100_000));
     eq("draft: kept while the oldest finished ones go", [!!tasks.talks.get(talk), tasks.talks.size < 41], [true, true]);
   }
   // Pictures pasted into the box go with that one question only; Stop ends the round at work
@@ -209,10 +192,3 @@ await (async () => {
   }
 })();
 
-// The bubble at the editor's edge when an answer is ready out of sight
-{
-  const { bubbleText } = await import("../src/editor/ready-bubble");
-  eq("bubble: one answer, by its request, pointing the way", [bubbleText([{ request: "写个提纲", side: "up" }]), bubbleText([{ request: "x", side: "down" }])], ["↑ ✓ 写个提纲 好了", "↓ ✓ x 好了"]);
-  eq("bubble: several, by how many", bubbleText([{ request: "a", side: "down" }, { request: "b", side: "up" }]), "↑ ✓ 2 个好了");
-  eq("bubble: a long request is cut", bubbleText([{ request: "很".repeat(40), side: "up" }]).includes("…"), true);
-}

@@ -5,9 +5,9 @@ import { mathEn } from "./en";
 import { mathRules } from "./rules";
 
 export const math: Feature = {
-  id: "math",
+  id: "math", order: 30,
   name: "Formulas",
   zones: ["math"],
-  rules: ({ pos, textBefore, lineBefore, lineAfter, ctx }) => mathRules(pos, textBefore.slice(ctx.start), ctx.mode, lineBefore, lineAfter),
+  rules: ({ pos, textBefore, offset = 0, lineBefore, lineAfter, ctx }) => mathRules(pos, textBefore.slice(ctx.start - offset), ctx.mode, lineBefore, lineAfter),
   en: mathEn,
 };

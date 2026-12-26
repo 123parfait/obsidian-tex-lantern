@@ -1,0 +1,66 @@
+/* Spec v0.9 T4 逐处审阅: the changes in your text, one at a time. The change you are on shows your words struck
+   through and the new ones on a light green; the others show only the new words over a faint line (orange = an
+   important change: look at it, it is not "wrong"); taken ones read as plain text. One quiet bar above the note. */
+.tl-rv-old { text-decoration: line-through; text-decoration-color: var(--text-faint); color: var(--text-faint); }
+.tl-rv-new.is-at { background: color-mix(in srgb, var(--color-green, #16a34a) 16%, transparent); border-radius: 3px; padding: 0 1px; }
+.tl-rv-new.is-other { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-faint) 70%, transparent); text-decoration-thickness: 1px; text-underline-offset: 4px; cursor: pointer; }
+.tl-rv-new.is-other.is-important { text-decoration-color: color-mix(in srgb, var(--color-orange, #ea580c) 75%, transparent); text-decoration-thickness: 2px; }
+.tl-rv-new.is-at.is-important { background: color-mix(in srgb, var(--color-orange, #ea580c) 16%, transparent); }
+.tl-rv-old.is-important { text-decoration-color: var(--color-orange, #ea580c); }
+.tl-rv-new.is-taken { color: inherit; }
+.tl-rv-new.is-empty.is-other::before { content: "⌫"; font-size: 0.8em; color: var(--text-faint); }
+.tl-rv-compare { flex-basis: 100%; display: flex; border: 1px solid var(--background-modifier-border); border-radius: 6px; overflow: hidden; color: var(--text-normal); font-size: var(--font-text-size, 15px); line-height: 1.6; margin-top: 4px; }
+.tl-rv-side { flex: 1; padding: 6px 10px; min-width: 0; }
+.tl-rv-side + .tl-rv-side { border-left: 1px solid var(--background-modifier-border); }
+.tl-rv-side-k { font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.tl-rv-old { text-decoration: line-through; color: var(--text-muted); }
+.tl-rv-ins { background: rgba(var(--color-green-rgb, 22, 163, 74), 0.18); border-radius: 2px; }
+.tl-rv-imp-w { background: rgba(var(--color-orange-rgb, 234, 88, 12), 0.18); border-radius: 2px; }
+.tl-rv-b.is-compare.is-on { color: var(--text-accent); }
+.tl-rv-bar { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; padding: 5px 10px; border-bottom: 1px solid var(--background-modifier-border); background: var(--background-primary); font-size: var(--font-ui-small); color: var(--text-muted); }
+.tl-rv-title { color: var(--text-normal); font-weight: 600; }
+.tl-rv-note { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.tl-rv-imp { color: var(--color-orange, #ea580c); }
+.tl-rv-why { color: var(--color-orange, #ea580c); font-size: var(--font-ui-smaller); }
+.tl-rv-say { color: var(--text-accent); }
+.tl-rv-stale { color: var(--text-faint); }
+.tl-rv-gap { flex: 1; }
+.tl-rv-b { cursor: pointer; padding: 1px 4px; border-radius: 5px; white-space: nowrap; }
+.tl-rv-b:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.tl-rv-b.is-take { color: var(--text-accent); }
+.is-mobile .tl-rv-b { padding: 6px 10px; }
+
+/* AI 痕迹 (spec v0.9 T5): only while shown; restrained, never a plagiarism-report look */
+.tl-trace { background: color-mix(in srgb, var(--color-purple, #8a5cf5) 11%, transparent); border-radius: 2px; cursor: pointer; }
+.tl-trace.is-checked { background: none; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--color-purple, #8a5cf5) 45%, transparent); text-underline-offset: 4px; }
+.tl-trace-bar { display: flex; gap: 14px; align-items: baseline; padding: 4px 12px; font-size: var(--font-ui-small); color: var(--text-muted); border-bottom: 1px solid var(--background-modifier-border); background: var(--background-primary); }
+.tl-trace-title { color: var(--text-normal); font-weight: 600; }
+.tl-trace-b { cursor: pointer; }
+.tl-trace-b:hover, .tl-trace-b.is-on { color: var(--text-normal); }
+.tl-trace-b.is-on { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: color-mix(in srgb, var(--color-purple, #8a5cf5) 60%, transparent); }
+.tl-trace-gap { flex: 1; }
+.tl-trace-card { max-width: 360px; padding: 8px 10px; font-size: var(--font-ui-small); line-height: 1.5; }
+.tl-trace-kind { color: var(--text-muted); }
+.tl-trace-req { margin-top: 2px; }
+.tl-trace-note { margin-top: 2px; color: var(--text-muted); }
+.tl-trace-cmp { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin-top: 6px; }
+.tl-trace-cmp-k { color: var(--text-faint); }
+.tl-trace-cmp-old { text-decoration: line-through; color: var(--text-muted); }
+.tl-trace-acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.tl-trace-act { font-size: var(--font-ui-smaller); padding: 2px 8px; height: auto; }
+.tl-past-traces { display: flex; gap: 6px; align-items: center; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.tl-talk-used { font-size: 0.85em; color: var(--text-muted); padding: 0 10px; }
+.tl-talk-used .tl-talk-link { margin-left: 6px; }
+.tl-talk-need { margin: 6px 10px 4px; padding-left: 10px; border-left: 2px solid var(--interactive-accent); }
+.tl-talk-need-say { line-height: 1.7; }
+.tl-talk-need-acts { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.tl-talk-need-b { font-size: var(--font-ui-small); height: auto; padding: 3px 12px; }
+
+/* 整理格式 preview */
+.tl-tidy-sub { color: var(--text-muted); font-size: var(--font-ui-small); margin-top: 0; }
+.tl-tidy-list { margin: 4px 0 10px; padding-left: 1.2em; }
+.tl-tidy-list li { margin: 2px 0; }
+.tl-tidy-text { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: var(--font-ui-small); background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 8px 10px; }
+.tl-talk-grip { cursor: grab; color: var(--text-faint); padding: 0 6px 0 0; user-select: none; touch-action: none; }
+.tl-talk-basket-item:focus-visible { outline: 1px solid var(--interactive-accent); border-radius: 4px; }
+.tl-talk-basket-item.is-dragging { opacity: 0.75; background: var(--background-secondary); position: relative; z-index: 2; }

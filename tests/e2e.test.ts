@@ -2,7 +2,7 @@
 // pressing Tab when gray text shows up. Covers titles, lists, to-dos, bold, tables, callouts, links, footnotes,
 // formulas (inline / display, fractions, ^10, a/b, \left, sums, matrices), plain-text math, typos, pinyin, full-width
 // symbols, whole-formula guesses, messy math (must stay quiet without AI) and quiet places (code, `code`, money).
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq } from "./harness";
 import { Sim } from "./sim";
 

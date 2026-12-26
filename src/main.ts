@@ -16,48 +16,37 @@ import type { AiProvider, ModelChoice } from "./ai/provider";
 import { AiSetupModal } from "./ui/ai-setup";
 import { CoachSettings, DEFAULTS, migrateSettings } from "./settings/settings";
 import { forDevice, forFile } from "./settings/device";
+import { noteTrouble } from "./platform/trouble";
+import { settingsFromOutside, snapshot } from "./settings/external";
 import { CoachSettingTab } from "./settings/tab";
-import { Ghost, slotField } from "./editor/state";
-import { attachPreview } from "./editor/widget";
-import { makeGhostField } from "./editor/ghost-field";
+import { Ghost } from "./editor/state";
+import { attachPreview, setBoxSize } from "./editor/widget";
 import { makeKeymap } from "./editor/keys";
-import { makeWatcher } from "./editor/watcher";
-import { makeSelectionWatcher } from "./editor/selection";
-import { makeLineCheck } from "./editor/line-check";
-import { makeLineLeave } from "./editor/line-leave";
-import { makeMathView, pairDeleteKeymap } from "./editor/math-assist";
 import { installPreviewRenderer } from "./ui/preview";
-import { setBoxSize } from "./editor/widget";
 import { registerCommands } from "./commands";
 import { addStatusLight } from "./ui/status-light";
 import { watchTableDelete } from "./editor/table-delete";
-import { makePracticeCards } from "./editor/practice-cards";
 import { Shown, SuggestionService } from "./services/suggestion-service";
 import { LearningService } from "./services/learning-service";
-import type { AutoAi } from "./services/ai-gate";
+import { learnedFiles, vaultNotes } from "./services/learning-vault";
+import type { AutoAi } from "./editor/ai-gate";
 import { AiService } from "./services/ai-service";
 import { PracticeService } from "./services/practice-service";
-import { pictureHost } from "./services/image-load";
+import { pictureHost } from "./services/image-load"; import { sourceHost, watchNotes } from "./services/source-host";
 import { TaskService } from "./services/task-service";
-import { fileIo } from "./services/task-history";
-import { makeTaskView } from "./editor/task-view";
-import { makeTalkBlocks } from "./editor/talk-block";
-import { makeReadyPanel } from "./editor/ready-panel";
-import { makeReadyBubble } from "./editor/ready-bubble";
-import { notesHost } from "./services/attach-notes";
-import { bubbleHost, panelHost, taskViewHost } from "./services/task-hosts";
-import { makeSelGuard } from "./editor/sel-guard";
-import { AiProblem, checkAi } from "./services/ai-health";
-import { getApiKey, setApiKey } from "./settings/api-key";
-import { contextCarry } from "./editor/context-carry";
+import { TalkStore } from "./services/talk-store";
+import { AiProblem, checkAi } from "./ai/health";
+import { type KeyPlace, getApiKey, keepKey, moveKeysOnLoad } from "./settings/key-store";
+import { registerTalkTabs } from "./services/talk-tab-open"; import { readyLight } from "./services/ready-light";
+import { editorParts } from "./editor-setup";
 import { getProvider } from "./ai/providers";
+import { registerImageRows } from "./extras/image-rows";
 import type { PluginContext } from "./plugin-context";
 
 export type { Shown } from "./services/suggestion-service";
-
 export default class TexLantern extends Plugin implements PluginContext {
   settings: CoachSettings = DEFAULTS;
-  paintLight: () => void = () => {};
+  paintLight: () => void = () => {}; lightUp?: PluginContext["lightUp"];
   /** What is wrong with the chosen AI right now (shown as a small ⚠ next to the status light), or null. */
   aiProblem: AiProblem | null = null;
   /** For other plugins / future add-on packs: app.plugins.plugins["tex-lantern"].api.registerPack({...}) */
@@ -68,38 +57,24 @@ export default class TexLantern extends Plugin implements PluginContext {
   dismissNow: (view: EditorView) => boolean = () => false;
   taskDo: PluginContext["taskDo"] = () => false;
 
-  readonly learning = new LearningService({
-    list: () => this.app.vault.getMarkdownFiles().map(f => f.path),
-    read: async path => { const f = this.app.vault.getAbstractFileByPath(path); return f instanceof TFile ? this.app.vault.cachedRead(f) : ""; },
-    enabled: () => this.settings.learnFromVault,
-    stamp: path => { const f = this.app.vault.getAbstractFileByPath(path); return f instanceof TFile ? `${f.stat.mtime}:${f.stat.size}` : ""; },
-  }, () => this.settings, () => this.saveSoon(), {
-    // what was learned from your notes, kept next to the settings in a few small files (this device only)
-    load: async k => { const p = this.learnedPath(k); return await this.app.vault.adapter.exists(p) ? this.app.vault.adapter.read(p) : null; },
-    save: async (k, text) => {
-      const a = this.app.vault.adapter, p = this.learnedPath(k), dir = p.slice(0, p.lastIndexOf("/"));
-      if (!text) { if (await a.exists(p)) await a.remove(p); return; }
-      if (!(await a.exists(dir))) await a.mkdir(dir);
-      await a.write(p, text);
-    },
-  });
+  readonly learning = new LearningService(vaultNotes(this.app, () => this.settings.learnFromVault), () => this.settings, () => this.saveSoon(),
+    learnedFiles(this.app, () => this.ownDir));
   private get ownDir() { return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`; }
-  private learnedPath(k: number) { return `${this.ownDir}/learned/${k}.json`; }
   readonly aiService = new AiService(this);
   /** AI tasks: ";;" and ";;;" requests that work in the background and wait at their place. */
-  readonly tasks = new TaskService({
+  readonly tasks: TaskService = new TaskService({
     settings: () => this.settings,
     saveSoon: () => this.saveSoon(),
     ask: (prompt, how) => this.aiService.client.ask(prompt, how),
     mayAsk: auto => (auto ? this.aiService.askOn() : this.aiService.manualAllowed()),
-    aiOn: () => this.aiService.askOn(),
+    aiOn: () => this.aiService.askOn(), ready: readyLight(this),
     failure: code => this.aiService.noteFailure(code),
     styleNote: () => this.styleNote(),
     noteOf: state => this.noteOf(state),
-    preview: (state, items) => attachPreview(state, items),
-    took: kind => this.aiService.client.usage.accepted(kind),
-    historyIo: fileIo(this.app.vault.adapter, this.ownDir), // deep discussions kept on this device (plugin folder only)
-    ...pictureHost(() => this.app, () => this.settings, () => this.saveSoon()),
+    preview: (state, items) => attachPreview(state, items), took: kind => this.aiService.client.usage.accepted(kind),
+    noteExists: path => !!this.app.vault.getAbstractFileByPath(path),
+    historyIo: new TalkStore(this.app.vault.adapter, this.ownDir, () => this.settings, () => this.saveNow()), // discussions: plugin folder, or a vault folder you chose
+    ...pictureHost(() => this.app, () => this.settings, () => this.saveSoon()), ...sourceHost(() => this.app, () => this.settings),
   });
   readonly practice = new PracticeService(this);
   readonly suggestions = new SuggestionService({
@@ -111,7 +86,7 @@ export default class TexLantern extends Plugin implements PluginContext {
     aiGuess: k => this.aiService.formulaCache.get(k),
     preview: attachPreview,
     seen: () => this.saveSoon(),
-    memory: () => this.learning.memory,
+    memory: () => this.learning.memory, lineRequests: () => false,
   });
 
   // Short names the editor, settings and windows use
@@ -140,11 +115,9 @@ export default class TexLantern extends Plugin implements PluginContext {
   aiFormulaOn(): boolean { return this.aiService.formulaOn(); }
   aiSuggest(view: EditorView, auto = false, gate: AutoAi = "prose") { return this.aiService.suggest(view, auto, gate); }
   aiAsk(view: EditorView, from: number, request: string, auto = false, deep = false, pics?: "once" | "always" | "none") { this.tasks.send(view, from, request, deep, auto, pics); }
-  /** ";;request" at the cursor, sent with the AI key. */
-  sendTask(view: EditorView, from: number, request: string, deep: boolean) { this.tasks.send(view, from, request, deep); }
   taskGhost(state: EditorState) { return this.tasks.ghost(state); }
   aiOffAt(state: EditorState): boolean { return aiOffFor(this.noteOf(state), this.settings.aiOffPaths) || state.selection.main.head < bodyStart(state.doc); }
-  private noteOf(state: EditorState): string { return state.field(editorInfoField, false)?.file?.path ?? ""; }
+  noteOf(state: EditorState): string { return state.field(editorInfoField, false)?.file?.path ?? ""; }
   modelList(provider: AiProvider): ModelChoice[] { return this.aiService.modelList(provider); }
   refreshModels(provider: AiProvider, exe: string, version: string | null) { return this.aiService.refreshModels(provider, exe, version); }
   /** A suggestion was taken with Tab (counts it; keeps AI formulas you took). */
@@ -156,7 +129,7 @@ export default class TexLantern extends Plugin implements PluginContext {
   rebuildIndex() { return this.learning.rebuild(); }
   learnAll() { return this.learning.learnAll(); }
   practiceFolder(): string { return this.practice.folder(); }
-  openPractice(moveHere = false) { return this.practice.open(moveHere); }
+  openPractice(moveHere = false) { return this.practice.open(moveHere); } openTrial() { return this.practice.openTrial(); }
   restartPractice() { return this.practice.restart(); }
   isPracticeFile(f: TFile | null | undefined): boolean { return this.practice.isPracticeFile(f); }
   /** Check the chosen AI quietly (no request, no quota) and show or clear the ⚠. */
@@ -172,8 +145,8 @@ export default class TexLantern extends Plugin implements PluginContext {
 
   /** The API key for the web AI service whose address is in the settings ("" = none yet). */
   apiKey(): string { return getApiKey(this.app, this.settings, this.settings.aiBaseUrl); }
-  /** Keep a new API key for that address (empty = forget it); saves. */
-  async setApiKey(key: string) { setApiKey(this.app, this.settings, this.settings.aiBaseUrl, key); await this.saveNow(); }
+  /** Keep a new API key for that address (empty = forget it). Never into data.json (settings/key-store.ts). */
+  setApiKey(key: string): Promise<KeyPlace> { return keepKey(this.app, this.settings, key, () => this.saveNow()); }
 
   /** A real request found the AI signed out: show the ⚠ until it is fixed. */
   reportSignedOut() {
@@ -203,7 +176,7 @@ export default class TexLantern extends Plugin implements PluginContext {
    * The key bindings, in their own slot of the registered editor extensions: Obsidian's way to change extensions is
    * to change the registered array in place and call updateOptions(), so new keys apply without a restart.
    */
-  private keymapSlot: Extension[] = [];
+  readonly keymapSlot: Extension[] = [];
   /** Use the keys from the settings: rebuild the editor key bindings and the key names shown in hints. */
   applyKeys(refresh = true) {
     setKeyLabels(effectiveKeys(this.settings.keys));
@@ -233,9 +206,23 @@ export default class TexLantern extends Plugin implements PluginContext {
     if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
     if (this.unloaded) return Promise.resolve();
     this.tasks.history.settingsChanged(); // AI switched off somewhere, or kept for fewer days: those discussions go
-    return this.saveData(forFile(this.settings, !platform.cli));
+    const now = snapshot(this.settings);
+    return this.saveData(forFile(this.settings, !platform.cli)).then(() => { this.fileSeen = now; });
   }
   private unloaded = false;
+  private fileSeen = ""; // the settings file as last read or written here: what differs from it was changed here
+  /** The settings file changed outside this window (another device, a sync service): settings/external.ts */
+  async onExternalSettingsChange() {
+    if (this.unloaded) return;
+    const raw: unknown = await this.loadData().catch((e: unknown) => { noteTrouble("settings file", e); return null; });
+    if (this.unloaded) return;
+    const r = settingsFromOutside(this.settings, this.fileSeen, raw, !platform.cli, id => !!getProvider(id));
+    if (!r) return; // no settings in it (half written, damaged): what is in use stays, nothing is written over it
+    this.fileSeen = r.seen;
+    Object.assign(this.settings, r.next);
+    this.learning.load(this.settings.habits); this.applyLanguage(); this.applyKeys(); this.tasks.history.settingsChanged();
+    if (r.writeBack) this.saveSoon();
+  }
 
   /** A note you opened or are editing: learn it once you leave it alone a moment (notes not open are left alone). */
   private relearn(f: TAbstractFile | null, delay?: number) {
@@ -250,20 +237,18 @@ export default class TexLantern extends Plugin implements PluginContext {
     if (Platform.isMobile) usePlatform(mobile); // phones/tablets: tap to accept, AI only with an API key
     registerBuiltIns();
     this.settings = forDevice(migrateSettings(await this.loadData()), !platform.cli, id => !!getProvider(id));
+    this.fileSeen = snapshot(this.settings);
     this.learning.load(this.settings.habits);
     this.applyLanguage();
+    moveKeysOnLoad(this.app, this.settings, () => this.saveNow());
 
     installPreviewRenderer(this);
     setBoxSize({ get: () => this.settings.previewSize, set: sz => { this.settings.previewSize = sz; this.saveSoon(); } });
-    const field = makeGhostField(this);
+    const { field, boxes, extensions } = editorParts(this);
     this.ghostField = field;
-    this.keymapSlot.push(makeKeymap(this, field));
-    // The discussion boxes, in place and in the side-by-side panel: one host, one state per discussion
-    const boxes = panelHost(this.tasks, () => this.settings.aiPet, notesHost(this.app, () => this.settings.aiOffPaths), v => this.noteOf(v.state));
-    this.registerEditorExtension([contextCarry, field, slotField, makeWatcher(this, field), makeTaskView(taskViewHost(this.tasks, st => this.noteOf(st), () => this.settings.readyTell === "none"), field), makeTalkBlocks(boxes), makeReadyPanel(boxes), makeReadyBubble(bubbleHost(this.tasks, () => this.settings.readyTell === "panel")),
-      makeSelGuard({ on: () => this.settings.enabled && this.aiService.askOn(), trigger: () => this.settings.askTrigger, warm: () => this.aiWarm() }), this.keymapSlot, pairDeleteKeymap(this), makeMathView(this, field), makeSelectionWatcher(this, field), makeLineCheck(this, field), makeLineLeave(this), makePracticeCards(this.practice, field, () => this.settings.enabled)]);
+    this.registerEditorExtension(extensions);
     this.applyKeys(false);
-    registerCommands(this);
+    registerCommands(this); registerImageRows(this); registerTalkTabs(this, boxes); // the commands; discussions in tabs of their own (services/talk-tab-open.ts)
     this.addSettingTab(new CoachSettingTab(this.app, this));
     addStatusLight(this);
     watchTableDelete(this);
@@ -276,10 +261,10 @@ export default class TexLantern extends Plugin implements PluginContext {
       this.practice.firstRun();
       void this.tasks.loadHistory();
       // Once Obsidian has settled: build what the first keystroke would otherwise wait for
-      this.registerInterval(window.setTimeout(() => this.suggestions.warmUp(), 1500));
+      this.registerInterval(window.setTimeout(() => (window.requestIdleCallback ?? ((f: () => void) => f()))(() => this.suggestions.warmUp(), { timeout: 400 }), 150));
     });
     this.registerEvent(this.app.workspace.on("file-open", f => this.relearn(f, 1500)));
-    this.registerEvent(this.app.vault.on("modify", f => this.relearn(f)));
+    this.registerEvent(this.app.vault.on("modify", f => this.relearn(f))); watchNotes(this, this.tasks.sources);
     this.registerEvent(this.app.vault.on("delete", f => { this.learning.remove(f.path); this.tasks.deleted(f.path); }));
     this.registerEvent(this.app.vault.on("rename", (f, old) => { this.learning.rename(old, f.path); this.tasks.renamed(old, f.path); }));
   }

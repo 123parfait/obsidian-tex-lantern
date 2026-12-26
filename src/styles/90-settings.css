@@ -1,0 +1,10 @@
+/* A typed value that is not kept (settings: a model name with other characters) */
+.setting-item-control input.tl-bad-input, input.tl-bad-input:focus { border-color: var(--text-error); }
+/* 「用哪个 AI」: the pickers and buttons go under the words and wrap (real-device test 12-23: they squeezed the words to
+   nothing and ran out of the box) */
+.setting-item.tl-ai-row { flex-wrap: wrap; }
+.setting-item.tl-ai-row > .setting-item-info { flex: 1 1 100%; margin-inline-end: 0; }
+.setting-item.tl-ai-row > .setting-item-control { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin-top: 8px; }
+/* A choice in long words wraps inside its button; on a phone it made the whole page wider than the screen (iPhone test 12-23);
+   beside a box to type in it keeps room for a few words (12-25: they stood one under another) */
+.setting-item-control button.tl-picker { max-width: 100%; min-width: 8em; height: auto; min-height: var(--input-height); white-space: normal; overflow-wrap: anywhere; line-height: 1.4; padding-block: 5px; }

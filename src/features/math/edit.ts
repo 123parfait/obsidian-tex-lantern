@@ -1,4 +1,4 @@
-// Small editing helpers for formulas (pure functions, tested in tests/run.ts):
+// Small editing helpers for formulas (pure functions, tested in math.test.ts):
 // Tab out of brackets, Backspace deletes an empty pair, the formula around the cursor, bracket colors.
 
 /**

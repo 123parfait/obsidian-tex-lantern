@@ -5,7 +5,7 @@ import { fakeApp } from "./fake-app";
 import { bySure, baseSure, clearPacks, registerPack, suggest, Suggestion } from "../src/core";
 import { sureNow } from "../src/learning/mastery";
 import { contextKey } from "../src/learning/habits";
-import type { TextAt } from "../src/services/suggestion-service";
+import type { TextAt } from "../src/services/text-at";
 
 const at = (before: string): TextAt => ({ textBefore: before, lineBefore: before.split("\n").pop()!, lineAfter: "", nextLine: null, pos: before.length, scene: "" });
 const sug = (id: string, sure?: number): Suggestion => ({ id, from: 0, pos: 0, insert: id, replace: false, hint: "", math: false, sure });

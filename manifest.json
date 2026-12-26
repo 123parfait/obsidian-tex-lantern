@@ -1,9 +1,9 @@
 {
   "id": "tex-lantern",
   "name": "TeX Lantern",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "minAppVersion": "1.8.7",
-  "description": "Write Markdown and LaTeX in plain words: gray suggestions with explanations as you type, Tab to accept, plus optional AI requests that wait in place while you keep writing.",
+  "description": "A typing and thinking helper for focused writing: write Markdown and LaTeX in plain words, gray suggestions appear as you type, Tab accepts. The basics work offline; AI is optional and only used when you ask.",
   "author": "123parfait",
   "authorUrl": "https://github.com/123parfait",
   "isDesktopOnly": false

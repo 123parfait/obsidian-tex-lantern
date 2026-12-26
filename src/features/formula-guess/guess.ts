@@ -39,8 +39,8 @@ export function formulaGuesses(pos: number, mode: Mode, after: string, src: Form
 }
 
 /** The text a guess is based on: everything before the opening $ / $$, trimmed (also the AI cache key). */
-export function guessContext(textBefore: string, start: number, mode: Mode): string {
-  return textBefore.slice(0, Math.max(0, start - (mode === "display" ? 2 : 1))).trimEnd().slice(-300);
+export function guessContext(textBefore: string, start: number, mode: Mode, offset = 0): string {
+  return textBefore.slice(0, Math.max(0, start - offset - (mode === "display" ? 2 : 1))).trimEnd().slice(-300);
 }
 
 /** Sentence endings that usually come right before a formula ("可得", "公式为：", "we get") → worth asking AI early. */
@@ -53,8 +53,8 @@ export interface MessySpan { from: number; text: string; inMath: boolean; key: s
  * The messy plain-text math right before the cursor ("三十除以12，除以16乘以300=200", or inside a formula
  * "π加上20除以百分之16乘以13立方根"), or null when the rules can read it (they handle it) or it is not math.
  */
-export function messySpan(textBefore: string, lineBefore: string, ctx: MathCtx): MessySpan | null {
-  const pos = textBefore.length;
+export function messySpan(textBefore: string, lineBefore: string, ctx: MathCtx, offset = 0): MessySpan | null {
+  const pos = offset + textBefore.length;
   if (ctx.zone === "text") {
     const m = messyMath(lineBefore, false);
     if (!m) return null;
@@ -63,7 +63,7 @@ export function messySpan(textBefore: string, lineBefore: string, ctx: MathCtx):
     return { from: pos - lineBefore.length + m.start, text: m.text, inMath: false, key: "rewrite:" + m.text };
   }
   if (ctx.zone === "math" && ctx.mode !== "none") {
-    const content = textBefore.slice(ctx.start);
+    const content = textBefore.slice(ctx.start - offset);
     if (content.includes("\n") || !messyMath(content, true) || wholeMath(content)) return null;
     return { from: ctx.start, text: content.trimEnd(), inMath: true, key: "rewrite:" + content.trimEnd() };
   }

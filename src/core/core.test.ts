@@ -1,5 +1,5 @@
 // Where the cursor is: quiet zones (code blocks, `code`, money) and the pipeline.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq, first, none } from "../../tests/harness";
 import { clearPacks, enHint, mathContext, registerPack, suggest } from ".";
 

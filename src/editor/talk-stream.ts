@@ -47,7 +47,7 @@ export function drawStream(box: HTMLElement, talk: number, key: string, text: st
   if (whole > k.done.length && now - k.at >= STREAM_EVERY) {
     const piece = text.slice(k.done.length, whole);
     const t0 = performance.now();
-    if (piece.trim()) renderPreviewInto(k.el.createDiv({ cls: "tl-talk-run-piece" }), { md: piece.trim() });
+    if (piece.trim()) void renderPreviewInto(k.el.createDiv({ cls: "tl-talk-run-piece" }), { md: piece.trim() });
     k.done = text.slice(0, whole);
     k.at = now;
     // Too slow to draw while you write: plain text from here on, for this answer

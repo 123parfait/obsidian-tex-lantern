@@ -7,7 +7,7 @@ import { setup, tick } from "./task-kit";
 import { bodyStart } from "../src/context/identity";
 import { picturesNear } from "../src/context/images";
 import { buildNew, textAfter, textBefore } from "../src/context/request";
-import { aiErrorText, aiHintText } from "../src/services/ai-errors";
+import { aiErrorText, aiHintText } from "../src/i18n/ai-errors";
 import { talkBlockHost } from "../src/services/task-hosts";
 import { knownAndOn, runTask } from "../src/services/task-runner";
 

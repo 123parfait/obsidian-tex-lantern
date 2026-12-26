@@ -1,0 +1,41 @@
+// Which key does what, by where the cursor is: the lantern key, Tab, Esc, Enter, an input method, undo.
+import { start } from "../kit.mjs";
+const { page, L, sleep, eq, cdp, finish } = await start("editor", { width: 900, height: 460, scale: 1 });
+const lkey = async () => { await page.keyboard.down("Alt"); await page.keyboard.press("Slash"); await page.keyboard.up("Alt"); await sleep(80); };
+// the lantern key, nothing selected, on a line with text
+await L("set", "# 节\n\n一行正文", 6);
+await lkey();
+eq("lantern key on a line with text: the lantern menu, keys in it", (await L("menu"))?.focused, true);
+await page.keyboard.press("Escape"); await sleep(60);
+eq("Esc: menu gone, note unchanged, keys back in the note", [await L("menu"), await L("doc"), await L("focused"), await L("cur")], [null, "# 节\n\n一行正文", true, 6]);
+await lkey();
+await page.mouse.click(...(await L("item", "table"))); await sleep(80);
+eq("table from the menu: on a new line under it, the line untouched", (await L("doc")).split("\n").slice(0, 4), ["# 节", "", "一行正文", "|  |  |  |"]);
+await L("undo"); await sleep(30);
+eq("one undo: as before", await L("doc"), "# 节\n\n一行正文");
+await L("set", "公式 $x+y$ 这里", 6); await lkey();
+eq("lantern key in a formula: nothing opens", await L("menu"), null);
+// Tab by the real focus
+await L("set", "正文", 2); const t0 = await L("tabs");
+await page.keyboard.press("Tab"); await sleep(40);
+eq("Tab with the keys in the note: TeX Lantern's layer may take it", (await L("tabs")) - t0, 1);
+await cdp.send("Input.imeSetComposition", { text: "zh", selectionStart: 2, selectionEnd: 2 }); await sleep(40);
+await page.keyboard.press("Tab"); await sleep(40);
+eq("Tab while an input method composes: never TeX Lantern's", (await L("tabs")) - t0, 1);
+await cdp.send("Input.insertText", { text: "中" }); await sleep(60);
+await L("set", "正文", 2);
+await page.keyboard.press("Semicolon"); await page.keyboard.press("Semicolon"); await sleep(120);
+eq("request box open, keys in it", (await L("box")) !== null && (await L("active")).includes("tl-askbox"), true);
+const t1 = await L("tabs");
+await page.keyboard.press("Tab"); await sleep(60);
+eq("Tab in the request box: the box's own, the note's layer takes nothing", (await L("tabs")) - t1, 0);
+await page.evaluate(() => document.activeElement.blur()); await sleep(60);
+await page.evaluate(() => document.querySelector(".cm-content").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", keyCode: 9, bubbles: true, cancelable: true })));
+eq("keys nowhere (focus on the page): a Tab reaching the note is not taken", (await L("tabs")) - t1, 0);
+await L("set", "函数的极限定义在这里", 0); await L("select", 0, 5);
+eq("right-click menu: the toolbar's actions for selected text", await L("acts"), ["加粗", "斜体", "删除线", "链到同名的笔记", "变成公式", "✦ 灯笼"]);
+await L("act", 0); await sleep(40);
+eq("right-click 加粗: the same change as the button, one undo", await L("doc"), "**函数的极限**定义在这里");
+await L("undo"); await sleep(30); eq("undo", await L("doc"), "函数的极限定义在这里");
+await L("set", "正文", 2); eq("nothing selected: no lantern items in the menu", await L("acts"), []);
+await finish();

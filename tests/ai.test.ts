@@ -1,5 +1,5 @@
 // AI: reading answers, model lists, the formula cache.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq } from "./harness";
 import { escapeLatex, parseAnswer, parseFormula } from "../src/ai/client";
 import { codexModelIds } from "../src/ai/providers/codex";

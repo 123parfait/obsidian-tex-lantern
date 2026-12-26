@@ -3,10 +3,11 @@
 // and the requests of one discussion run in order. Neutral made-up content only.
 import { eq } from "./harness";
 import { setup, tick } from "./task-kit";
-import { KEEP_TOTAL, MAX_ROUNDS, RECALL_ANSWER, RECALL_LAST, RECALL_TOTAL, Talks, clip } from "../src/discuss/talks";
+import { KEEP_TOTAL, RECALL_ANSWER, RECALL_LAST, RECALL_TOTAL, Talks, clip } from "../src/discuss/talks";
 import { TaskBoard } from "../src/tasks/board";
 import { addAnswer } from "../src/discuss/rounds";
 import { withEarlier } from "../src/context/prompts";
+import { sentText } from "../src/services/follow-sent";
 
 // The memory of a discussion on its own
 {
@@ -16,7 +17,8 @@ import { withEarlier } from "../src/context/prompts";
   eq("talks: the first round and the last few go back", r.map(x => x.request), ["q1", ...[4, 5, 6, 7, 8].map(i => "q" + i)]);
   eq("talks: last few = 5", RECALL_LAST, 5);
   for (let i = 9; i <= 14; i++) talks.answered(1, "a.md", 10 + i, "q" + i, "a" + i);
-  eq("talks: at most 10 rounds kept, the first stays", [talks.get(1)?.rounds.length, talks.get(1)?.rounds[0].request, talks.get(1)?.rounds[1].request], [MAX_ROUNDS, "q1", "q6"]);
+  eq("talks: past 10 rounds every one stays, in order", talks.get(1)?.rounds.map(x => x.request), Array.from({ length: 14 }, (_, i) => "q" + (i + 1)));
+  eq("talks: what goes back does not grow with them", talks.recall(1).map(x => x.request), ["q1", ...[10, 11, 12, 13, 14].map(i => "q" + i)]);
   eq("talks: another discussion knows nothing of it", talks.recall(2), []);
   talks.taken(1, 24, "a14");
   talks.ended(1, 24); talks.ended(1, 23);
@@ -42,11 +44,33 @@ import { withEarlier } from "../src/context/prompts";
   talks.answered(2, "a.md", 2, "q", "x".repeat(40));
   talks.answered(3, "a.md", 3, "q", "x".repeat(40));
   eq("talks: over the cap → the oldest finished one goes, one at work stays", [!!talks.get(1), !!talks.get(2), !!talks.get(3)], [true, false, true]);
+  talks.answered(3, "a.md", 4, "q2", "x".repeat(400));
+  eq("talks: the one just used stays, however long it is", talks.get(3)?.rounds.length, 2);
   eq("talks: the cap is generous by default", KEEP_TOTAL >= 100_000, true);
   talks.moved("a.md", "b.md");
   eq("talks: a renamed note takes its discussions along", talks.inNote("b.md").length, 2);
   talks.deleted("b.md");
   eq("talks: a deleted note takes them away", talks.size, 0);
+}
+
+// Something of the discussion stays behind (user, 12-26): AI is told where, and not to take it for never said
+{
+  const talks = new Talks(), sent = (id: number) => withEarlier("P\nRequest: x", talks.recall(id));
+  const said = "This is not the whole discussion";
+  for (let i = 1; i <= 6; i++) talks.answered(1, "a.md", i, "q" + i, "a" + i);
+  eq("left out: a short discussion goes whole, nothing is said", [talks.recall(1).some(r => r.gap || r.cut), sent(1).includes(said), sent(1).includes("left out")], [false, false, false]);
+  talks.answered(1, "a.md", 7, "q7", "a7");
+  eq("left out: one round", [sent(1).includes("(1 round between [1] and [2] left out here)\n\n[2] Asked: q3"), sent(1).split(said).length], [true, 2]);
+  for (let i = 8; i <= 40; i++) talks.answered(1, "a.md", i, "q" + i, "a" + i);
+  eq("left out: how many, right where they are missing", sent(1).includes("(34 rounds between [1] and [2] left out here)\n\n[2] Asked: q36"), true);
+  eq("left out: never taken for not said, never filled in, a question back when nothing can be said without it", ["never say that it was not discussed", "never fill it in", "<ask>"].every(x => sent(1).includes(x)), true);
+  eq("left out: a round that is in the prompt already does not count", talks.recall(1, r => r.request === "q40").map(r => r.gap ?? 0), [0, 33, 0, 0, 0, 0]);
+  // Few rounds, but too long all together: the older ones stay behind as well
+  for (let i = 1; i <= 6; i++) talks.answered(2, "a.md", 50 + i, "q" + i, "长".repeat(2900));
+  const r = talks.recall(2);
+  eq("left out: for their length too", [r.length, r[1].gap, r.some(x => x.cut)], [4, 2, false]);
+  talks.answered(3, "a.md", 60, "q", "长".repeat(4000));
+  eq("left out: only the middle of a long answer", [talks.recall(3)[0].cut, sent(3).includes("[…] stands where"), sent(3).includes("rounds in the middle")], [true, true, false]);
 }
 
 // What goes along: the rounds before, right before the request
@@ -154,4 +178,17 @@ await (async () => {
     tasks.stop();
     eq("talk: plugin off → every discussion forgotten", tasks.talks.size, 0);
   }
+})();
+
+// 「发送预览」 of a long discussion is word for word what goes out, with what is said about the rounds left out
+await (async () => {
+  const { tasks, sent, editor } = setup();
+  const e = editor("Notes.\n;;;why");
+  tasks.send(e.view, e.doc.indexOf(";;;"), "why", true);
+  const talk = tasks.board.list()[0].talk;
+  sent[0].ok("Because."); await tick(); await tick();
+  for (let i = 2; i <= 9; i++) { tasks.followUp(e.view, talk, "step " + i); await tick(); sent[i - 1].ok("Done " + i + "."); await tick(); await tick(); }
+  const preview = sentText(tasks.follow, e.view, talk, "and then?");
+  tasks.followUp(e.view, talk, "and then?"); await tick();
+  eq("long discussion: the preview is what is sent", [preview === sent[9]?.prompt, preview.includes("(3 rounds between [1] and [2] left out here)")], [true, true]);
 })();

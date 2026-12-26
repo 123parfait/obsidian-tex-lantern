@@ -20,6 +20,7 @@ export const mobile: OsPlatform = {
   freshPath: async () => [],
   childEnv: () => ({}),
   killTree: () => {},
+  launch: () => { throw new Error("Only available in the desktop app"); },
   install: { claude: "", codex: "" },
   quoteExe: exe => exe,
   openTerminal: none,

@@ -1,5 +1,5 @@
 // Fixing a formula after its closing $.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq, first } from "../../../tests/harness";
 import { fixTex } from "./fix";
 

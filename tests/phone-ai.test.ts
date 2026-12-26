@@ -94,9 +94,11 @@ setLang("zh");
 
 // Commands: asking AI is there on a phone (for the toolbar above the keyboard), the program setup is not
 {
-  const ids = (p: typeof was) => { usePlatform(p); const got: string[] = []; registerCommands({ addCommand: (c: { id: string }) => { got.push(c.id); } } as unknown as PluginContext); return got; };
+  const menus: string[] = [];
+  const ids = (p: typeof was) => { usePlatform(p); const got: string[] = []; registerCommands({ addCommand: (c: { id: string }) => { got.push(c.id); }, registerEvent: () => undefined, app: { workspace: { on: (name: string) => { menus.push(name); return {}; } } } } as unknown as PluginContext); return got; };
   eq("commands on a phone", [ids(mobile).includes("ai-suggest"), ids(mobile).includes("ai-setup")], [true, false]);
   eq("commands on a computer", [ids(windows).includes("ai-suggest"), ids(windows).includes("ai-setup")], [true, true]);
+  eq("the lantern is a command too, and the selection actions are in the editor's right-click menu", [ids(windows).includes("open-lantern"), menus.includes("editor-menu")], [true, true]);
 }
 
 // Hints on a phone name the buttons, not keys it does not have

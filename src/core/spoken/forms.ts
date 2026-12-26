@@ -56,6 +56,7 @@ const FORMS: Form[] = [
   { slots: [["当", ""], v("v"), TENDS, e("a"), ["时", "的时候", ""], SEP, o("body"), DE, ["极限"]], out: limit },
   { slots: [e("body"), ["在", "当"], v("v"), TENDS, e("a"), ["时", "的时候", ""], DE, ["极限"]], out: limit },
   { slots: [["极限", "求极限"], SEP, ["当", ""], v("v"), TENDS, e("a"), ["时", ""], SEP, o("body")], out: limit },
+  { slots: [["lim"], v("v"), TENDS, e("a"), ["时", "的时候", ""], SEP, o("body")], out: limit }, // "limx趋于0 sinx/x"
   { slots: [THE, ["limit", "lim"], ["of"], e("body"), ["as", "when"], v("v"), EN_TENDS, e("a")], out: limit },
   { slots: [THE, ["limit as", "limit when", "lim"], v("v"), EN_TENDS, e("a"), ["of", ",", ""], o("body")], out: limit },
   // d/dx: "y对x求导", "f对x的偏导", "y对x的二阶导数", "对x求导", "f的导数", English

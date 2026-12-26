@@ -1,5 +1,5 @@
 // Learning: habits ranking, notes learner, vault index, Chinese phrases, formula guesses from notes.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq } from "./harness";
 import { suggest } from "../src/core";
 import { Habits, emptyHabits, contextKey } from "../src/learning/habits";
@@ -176,4 +176,18 @@ eq("habits page: import only TeX Lantern exports", [readHabits("{}"), readHabits
   for (let i = 0; i < 900; i++) learned["seen:prop-tag:标签" + i] = i;
   const s = migrateSettings({ learned });
   eq("caps: counts for tags from notes kept to 500, the rest of learned untouched", [Object.keys(s.learned).filter(k => k.includes("prop-")).length, s.learned["accepted-any"], s.learned["seen:prop-tag:标签899"]], [500, 3, 899]);
+}
+
+// A formula taken in one note, then another note opened in the same editor: the watch ends quietly (an error here
+// stopped the typing watcher of that editor, and with it the gray text of a phone; iPhone test 12-23)
+{
+  const { EditorState } = await import("@codemirror/state");
+  const ls = new LearningService({ list: () => [], read: async () => "", enabled: () => true }, () => migrateSettings(null), () => {});
+  const view = { state: EditorState.create({ doc: "x".repeat(80) }) } as unknown as Parameters<typeof ls.watchEdit>[0];
+  ls.watchEdit(view, 20, 70, "x".repeat(50));
+  const tr = EditorState.create({ doc: "短" }).update({ changes: { from: 1, insert: "字" }, selection: { anchor: 2 } });
+  (view as { state: unknown }).state = tr.state;
+  let said = "fine";
+  try { ls.trackEdit(view, tr.changes); ls.trackEdit(view, null); } catch (e) { said = String(e); }
+  eq("another note in the same editor: the watched formula is let go, no error", said, "fine");
 }

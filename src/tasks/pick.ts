@@ -149,8 +149,11 @@ export function pickItems(answer: string): PickItem[] {
 const latinEdge = (a: string, b: string) => /[\x21-\x7e]$/.test(a) && /^[\x21-\x7e]/.test(b);
 
 /** The kept items as one text, in the order of the answer: what stood together stays together as it was. */
-export function joinPicked(items: readonly PickItem[], picked: Iterable<number>): string {
-  const order = [...new Set(picked)].filter(k => k >= 0 && k < items.length).sort((a, b) => a - b);
+/** `asGiven`: in the order given (待插入 reordered by you), else in the order of the answer. */
+export function joinPicked(items: readonly PickItem[], picked: Iterable<number>, asGiven = false): string {
+  // an item edited down to nothing ("Ignore" on the answer bar) is left out
+  const order = [...new Set(picked)].filter(k => k >= 0 && k < items.length && items[k].src.trim());
+  if (!asGiven) order.sort((a, b) => a - b);
   let out = "", last = -1;
   for (const k of order) {
     const it = items[k], before = last < 0 ? null : items[last];
@@ -169,6 +172,10 @@ export function joinPicked(items: readonly PickItem[], picked: Iterable<number>)
 /** whole: ←/→ lit the whole paragraph of `at` (Space keeps it all, Enter puts it all in); ↑/↓ go back to items. */
 export interface Picking { at: number; picked: ReadonlySet<number>; anchor?: number; base?: ReadonlySet<number>; whole?: boolean }
 export type PickDir = "up" | "down" | "left" | "right";
+
+/** The kept items: those you put in order first, as you put them, then any kept since, in the answer's order. */
+export const inOrder = (picked: ReadonlySet<number>, order: readonly number[]): number[] =>
+  [...order.filter(k => picked.has(k)), ...[...picked].filter(k => !order.includes(k)).sort((a, b) => a - b)];
 
 /** The items of the paragraph item `at` is in. */
 export const paraOf = (items: readonly PickItem[], at: number): number[] => items.flatMap((x, k) => (x.para === items[at]?.para ? [k] : []));
@@ -242,4 +249,13 @@ export function pickFind(items: readonly PickItem[], words: string, from: number
 }
 
 /** What goes into the note: what is kept, or with nothing kept the lit item alone. */
-export const pickedText = (items: readonly PickItem[], s: Picking): string => (s.picked.size ? joinPicked(items, s.picked) : s.whole ? joinPicked(items, paraOf(items, s.at)) : (items[s.at]?.src ?? "").trim());
+/** `order`: the kept ones in the order you put them in the preview (待插入 ⠿ / Alt+↑↓); left out = the answer's. */
+export const pickedText = (items: readonly PickItem[], s: Picking, order?: readonly number[]): string => (s.picked.size ? (order ? joinPicked(items, inOrder(s.picked, order), true) : joinPicked(items, s.picked)) : s.whole ? joinPicked(items, paraOf(items, s.at)) : (items[s.at]?.src ?? "").trim());
+
+/** Enter (keep) or Shift+Enter (skip): the lit item, or the lit paragraph, is kept or let go; the light goes on to the next one (it stays on the last). */
+export function pickTake(items: readonly PickItem[], s: Picking, keep: boolean): Picking {
+  const ks = litOf(items, s), picked = new Set(s.picked);
+  for (const k of ks) { if (keep) picked.add(k); else picked.delete(k); }
+  const next = Math.max(...ks) + 1, whole = s.whole ? { whole: true } : {};
+  return { at: next < items.length ? next : s.at, picked, ...whole };
+}

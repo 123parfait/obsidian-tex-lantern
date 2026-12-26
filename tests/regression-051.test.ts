@@ -109,7 +109,7 @@ await (async () => {
     const far = note.length;
     e.moveTo(far);
     sent[0].ok("办法是这样。"); await tick();
-    eq("4 fold/open: an answer that comes back opens nothing and moves nothing; its line says it is ready", [open(), e.sel[0], e.doc === note, tasks.desk.view(talk).live?.state], [[false], far, true, "ready"]);
+    eq("4 fold/open: an answer that comes back opens nothing and moves nothing; away from it only its marks say it is ready", [open(), e.sel[0], e.doc === note, tasks.desk.view(talk).live?.state], [[], far, true, "ready"]);
   }
 
   // 4b. The same keys in the note at an answer you took, with its box opened again
@@ -122,7 +122,7 @@ await (async () => {
     e.tab();
     const taken = "上文。\n第一版。\n下文。", at = e.sel[0];
     e.v.dispatch({ effects: openTalk.of(talk) });
-    eq("4b taken: Tab with nothing new to take is the editor's own key; Esc folds the box, the cursor stays", [e.doc, open(), e.tab(), e.esc(), open(), e.sel[0] === at, e.doc], [taken, [true], false, true, [false], true, taken]);
+    eq("4b taken: Tab with nothing new to take is the editor's own key; Esc folds the box to nothing, the cursor stays", [e.doc, open(), e.tab(), e.esc(), open(), e.sel[0] === at, e.doc], [taken, [true], false, true, [], true, taken]);
     e.v.dispatch({ effects: openTalk.of(talk) });
     box.followUp(e.view, talk, "再正式一点");
     eq("4b taken: while the follow-up is at work Tab takes nothing and does not indent the line", [e.tab(), e.doc], [true, taken]);

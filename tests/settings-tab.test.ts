@@ -77,8 +77,8 @@ for (const lang of ["zh", "en"] as const) {
   tab.display();
   const first = drawn.map(r => r.name ?? "").filter(Boolean);
   eq(`first screen: at most 12 named rows (${lang})`, [first.length <= 12, first.length], [true, first.length]);
-  eq(`first screen: which AI, how ready discussions tell you, places without AI (${lang})`,
-    [/用哪个 AI|Which AI/, /讨论好了怎么告诉你|When a discussion is ready/, /这些地方不用 AI|No AI in these places/, /我的习惯|My habits/].map(re => first.some(n => re.test(n))), [true, true, true, true]);
+  eq(`first screen: which AI, places without AI; no 0.5.1 bubble row any more (${lang})`,
+    [/用哪个 AI|Which AI/, /讨论好了怎么告诉你|When a discussion is ready/, /这些地方不用 AI|No AI in these places/, /我的习惯|My habits/].map(re => first.some(n => re.test(n))), [true, false, true, true]);
   eq(`first screen: no pause row, no speed test, no separate yes switch (${lang})`,
     [/停顿多久|Pause before/, /测试速度|Speed test/, /允许 TeX Lantern|Let TeX Lantern/, /程序路径|Program path/].map(re => first.some(n => re.test(n))), [false, false, false, false]);
   tab.advanced = true;
@@ -97,4 +97,26 @@ setLang("zh");
   aiOff(s);
   eq("AI off: nothing is sent, the choice stays", [s.aiConsent, s.aiBackend, s.aiModel, aiShown(s)], [false, "codex", "gpt-x", "off"]);
   eq("settings from before keep a ready-discussion choice", [migrateSettings({ readyTell: "mark" }).readyTell, migrateSettings({ readyTell: "x" }).readyTell, migrateSettings(null).readyTell], ["mark", "panel", "panel"]);
+}
+
+// 12-26: the button that opens 高级 was never drawn (a heading with a note under it lost its button), so nothing in
+// there could be reached. Both ways of drawing have it, and it opens the rows.
+{
+  const pressed: Record<string, () => void> = {}, proto = Setting.prototype as unknown as { addButton: (cb: (b: unknown) => void) => unknown }, was = proto.addButton;
+  proto.addButton = function (cb) {
+    let text = "";
+    const b: unknown = new Proxy({}, { get: (_t, k) => (k === "setButtonText" ? (t: string) => { text = t; return b; } : k === "onClick" ? (f: () => void) => { pressed[text] = f; return b; } : k === "buttonEl" ? anything() : () => b) });
+    cb(b);
+    return this;
+  };
+  for (const [v, draw] of [["1.8.7", (t: CoachSettingTab) => t.display()], ["1.13.0", (t: CoachSettingTab) => { for (const g of t.getSettingDefinitions() as { items?: { render(s: unknown, g: unknown): void }[] }[]) for (const it of g.items ?? []) it.render(new Setting(anything()), anything()); }]] as const) {
+    setApiVersion(v);
+    for (const k of Object.keys(pressed)) delete pressed[k];
+    const tab = new CoachSettingTab({} as never, fakePlugin());
+    draw(tab);
+    pressed["展开 ▾"]?.();
+    eq(`高级 has its button and it opens (Obsidian ${v})`, [!!pressed["展开 ▾"], tab.advanced], [true, true]);
+  }
+  proto.addButton = was;
+  setApiVersion("1.8.7");
 }

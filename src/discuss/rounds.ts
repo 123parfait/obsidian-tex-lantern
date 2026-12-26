@@ -9,6 +9,7 @@ export const MAX_VERSIONS = 10;
 /** A finished answer came back: it is the newest version and the one shown. short = only its whole pieces were kept. */
 export function addAnswer(t: Task, answer: string, short: boolean) {
   t.asked = "";
+  t.looked = false;
   t.versions.push(answer);
   if (short) t.cut = answer;
   if (t.versions.length > MAX_VERSIONS) t.versions.shift();
@@ -16,7 +17,7 @@ export function addAnswer(t: Task, answer: string, short: boolean) {
 }
 
 /** AI asked back instead of answering: the question waits for your reply (the answers it had stay). */
-export function addQuestion(t: Task, question: string) { t.asked = question; }
+export function addQuestion(t: Task, question: string) { t.asked = question; t.looked = false; }
 
 /** Show another version (step = -1 older, +1 newer). False at either end, or while it has no finished answer. */
 export function step(t: Task, by: number): boolean {

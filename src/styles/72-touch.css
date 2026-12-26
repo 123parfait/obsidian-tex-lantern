@@ -1,0 +1,147 @@
+/* Phones and tablets: our own strip above the keyboard, in the place of Obsidian's toolbar (editor/over-keys.ts) */
+.tl-over-keys {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: calc(max(var(--keyboard-height, 0px), var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))) + 6px);
+  z-index: var(--layer-menu, 65);
+  max-width: 760px;
+  margin: 0 auto;
+  font-family: var(--font-interface);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+body.tl-keys-own .mobile-toolbar { visibility: hidden; }
+/* An iPhone's own "close the keyboard" (✕) stands in the right corner over the keyboard: nothing of ours goes under it */
+.tl-over-keys.tl-bar.has-corner { right: 60px; }
+.tl-over-keys.tl-comp.has-corner { left: 3px; right: 3px; bottom: calc(var(--keyboard-height, 0px) + 2px); }
+.tl-over-keys.tl-comp.has-corner .tl-comp-row { padding-right: 46px; }
+.tl-over-keys.tl-comp.has-corner .tl-comp-go { position: absolute; right: 10px; bottom: 58px; }
+.tl-over-keys.tl-comp.has-corner .tl-askbox-line { padding-right: 46px; min-height: 40px; }
+.tl-over-keys.tl-dock.has-corner .tl-talk-line { margin-right: 48px; }
+/* The bar: what to do now, in reach of the thumb (editor/touch-bar.ts) */
+.tl-bar {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 5px;
+  color: var(--text-normal);
+  background: var(--background-primary);
+  border: 1px solid color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+  border-radius: 26px;
+  box-shadow: 0 3px 14px color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+}
+.tl-bar-words { flex: 1; min-width: 0; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tl-bar-b { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-width: 44px; height: 40px; padding: 0 16px; border-radius: 20px; font-size: 16px; font-weight: 500; line-height: 1; white-space: nowrap; background: var(--background-modifier-hover); color: var(--text-normal); }
+.tl-bar-b.is-main { background: var(--interactive-accent); color: var(--text-on-accent, #fff); }
+.tl-bar-b.is-off { opacity: 0.4; }
+.tl-bar-b:active { opacity: 0.6; }
+.tl-bar-b kbd { padding: 2px 5px; border: 1px solid currentColor; border-radius: 5px; background: none; box-shadow: none; color: inherit; font-family: var(--font-interface); font-size: 11px; opacity: 0.65; }
+
+/* A matrix being filled in: boxes over its LaTeX (editor/matrix-cells.ts; it says how wide they are) */
+.cm-line.tl-mx-hidden { height: 0; min-height: 0; padding-top: 0; padding-bottom: 0; line-height: 0; font-size: 0; overflow: hidden; }
+.cm-line.tl-mx-end + :is(.cm-embed-block, .math-block, .tl-live) { display: none; }
+.cm-line.tl-mx-row { position: relative; padding-top: 4px; padding-bottom: 4px; text-align: center; white-space: pre; line-height: 42px; font-size: 18px; color: var(--text-normal); }
+/* (its own boxes stand for the usual small ones) */
+.tl-mx-row .tl-slot { display: none; }
+.tl-cell, .tl-cell-half { box-sizing: border-box; display: inline-block; height: 42px; line-height: 38px; vertical-align: middle; border: 1.5px solid transparent; text-align: center; }
+.tl-cell { width: var(--tl-cell); padding: 0; overflow: hidden; margin: 0 4px; border-radius: 9px; white-space: pre; }
+.tl-cell-half { width: calc(var(--tl-cell) / 2); border-style: dashed; border-color: var(--text-faint); }
+.tl-cell-half.is-left { margin-left: 4px; border-right: none; border-radius: 9px 0 0 9px; }
+.tl-cell-half.is-right { margin-right: 4px; border-left: none; border-radius: 0 9px 9px 0; }
+.tl-cell.is-now, .tl-cell-half.is-now { border-style: solid; border-width: 2px; border-color: var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 9%, transparent); }
+.tl-cell-half.is-now.is-left { border-right: none; }
+.tl-cell-half.is-now.is-right { border-left: none; }
+/* the brackets: a line at each side of the rows, with their hooks on the first and the last row */
+.tl-mx-row::before, .tl-mx-row::after { content: ""; position: absolute; top: 0; bottom: 0; width: 9px; box-sizing: border-box; border: 0 solid var(--text-normal); }
+.tl-mx-row::before { left: calc(50% - var(--tl-mx-half, 100px)); border-left-width: 2px; }
+.tl-mx-row::after { right: calc(50% - var(--tl-mx-half, 100px)); border-right-width: 2px; }
+.tl-mx-row.is-first::before, .tl-mx-row.is-first::after { border-top-width: 2px; }
+.tl-mx-row.is-last::before, .tl-mx-row.is-last::after { border-bottom-width: 2px; }
+.tl-mx-row.is-p::before, .tl-mx-row.is-p.is-first::before { border-top-left-radius: 0; }
+.tl-mx-row.is-p.is-first::before { border-top-left-radius: 9px; }
+.tl-mx-row.is-p.is-first::after { border-top-right-radius: 9px; }
+.tl-mx-row.is-p.is-last::before { border-bottom-left-radius: 9px; }
+.tl-mx-row.is-p.is-last::after { border-bottom-right-radius: 9px; }
+.tl-mx-row:is(.is-v, .is-V)::before, .tl-mx-row:is(.is-v, .is-V)::after { border-top-width: 0; border-bottom-width: 0; }
+.tl-mx-row.is-none::before, .tl-mx-row.is-none::after { display: none; }
+
+/* A phone keeps the note to itself: which lanterns show is in the settings and a command */
+.is-phone .tl-lamp-switch { display: none; }
+
+/* The request, attached to the keyboard (editor/ask-composer.ts) */
+.tl-comp-here { display: inline-block; margin-left: 6px; vertical-align: middle; opacity: 0.8; }
+.tl-over-keys.tl-comp { padding: 12px 12px 10px; box-sizing: border-box; color: var(--text-normal); background: var(--background-primary); border: 1.5px solid color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border)); border-radius: 22px; box-shadow: 0 3px 16px color-mix(in srgb, var(--interactive-accent) 18%, transparent); }
+.tl-comp .tl-askbox { width: auto; min-width: 0; padding: 0; }
+.tl-comp .tl-askbox-line { border-bottom: none; padding: 0 4px 8px; }
+.tl-comp .tl-askbox-sign { display: none; }
+.tl-comp .tl-askbox-input { max-height: 30vh; overflow-y: auto; font-family: var(--font-text); font-size: 17px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+.tl-comp .tl-askbox-say { padding: 0 4px 6px; }
+.tl-comp .tl-askbox-found { max-height: 22vh; overflow-y: auto; margin: 0 0 4px; }
+.tl-comp .tl-askbox { display: flex; flex-direction: column; }
+.tl-comp .tl-comp-row { order: 9; display: flex; align-items: center; gap: 8px; }
+.tl-comp-seg { flex: none; display: flex; padding: 3px; border-radius: 18px; background: var(--background-modifier-hover); }
+.tl-comp-mode { padding: 0 13px; border-radius: 15px; font-size: 15px; font-weight: 500; line-height: 32px; white-space: nowrap; color: var(--text-muted); }
+.tl-comp-mode.is-on { color: var(--text-accent); background: var(--background-primary); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14); }
+.tl-comp-ref { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 38px; color: var(--text-muted); }
+.tl-comp-b { flex: none; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; color: var(--text-muted); }
+.tl-comp-b svg { width: 21px; height: 21px; }
+.tl-comp-go { color: var(--text-on-accent, #fff); background: var(--interactive-accent); }
+.tl-comp-go.is-empty { color: var(--text-accent); background: color-mix(in srgb, var(--interactive-accent) 18%, transparent); }
+
+/* A discussion beside the note (editor/talk-dock.ts): a sheet on a phone, at the right or under the note on a tablet */
+.tl-dock { box-sizing: border-box; display: flex; flex-direction: column; color: var(--text-normal); background: var(--background-primary); font-family: var(--font-interface); }
+.tl-over-keys.tl-dock.is-sheet { left: 0; right: 0; bottom: var(--keyboard-height, 0px); max-width: 640px; height: 54vh; max-height: calc(100vh - var(--keyboard-height, 0px) - var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) - 12px); padding: 0 14px calc(max(var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) - var(--keyboard-height, 0px), 0px) + 10px); border-radius: 26px 26px 0 0; box-shadow: 0 -6px 30px rgba(20, 12, 45, 0.2); transform: translateY(var(--tl-pull, 0px)); animation: tl-dock-up 0.2s ease-out; user-select: auto; -webkit-user-select: auto; border-top: 1px solid var(--background-modifier-border); }
+.tl-over-keys.tl-dock.is-tall { height: 88vh; }
+.tl-over-keys.tl-dock.is-away { display: none; }
+@keyframes tl-dock-up { from { transform: translateY(40%); opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .tl-over-keys.tl-dock.is-sheet { animation: none; } }
+.cm-editor > .tl-dock { position: absolute; z-index: 6; }
+.cm-editor > .tl-dock.is-right { top: var(--tl-dock-top, 0px); right: 0; bottom: var(--tl-dock-under, 0px); width: 34%; min-width: 300px; padding: 0 16px 12px; background: var(--background-secondary); border-left: 1px solid var(--background-modifier-border); }
+.cm-editor > .tl-dock.is-below { left: 0; right: 0; bottom: var(--tl-dock-under, 0px); height: var(--tl-dock-h, 300px); padding: 0 max(16px, calc(50% - 400px)) 12px; background: var(--background-secondary); border-top: 1px solid var(--background-modifier-border); }
+.cm-editor[data-tl-docked="right"] > .cm-scroller { margin-right: max(34%, 300px); }
+.cm-editor[data-tl-docked="below"] > .cm-scroller { margin-bottom: calc(var(--tl-dock-h, 300px) + var(--tl-dock-under, 0px)); }
+.tl-dock-grab { flex: none; height: 22px; display: flex; align-items: center; justify-content: center; cursor: ns-resize; touch-action: none; }
+.tl-dock-grab::after { content: ""; width: 42px; height: 5px; border-radius: 3px; background: var(--background-modifier-border-hover, var(--text-faint)); }
+.tl-dock-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 46px; border-bottom: 1px solid var(--background-modifier-border); }
+.tl-dock-lamp { flex: none; padding: 0 6px 0 4px; }
+.tl-dock-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 600; }
+.tl-dock-status { flex: 1 0 auto; padding-left: 8px; font-size: 13px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-dock-b { flex: none; display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 12px; color: var(--text-muted); }
+.tl-dock-b svg { width: 20px; height: 20px; }
+.tl-dock-b.is-turn { color: var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 13%, transparent); }
+/* the box of the discussion in it: no frame, the conversation scrolls, buttons and the line to ask in stay */
+.tl-dock .tl-talk { flex: 1; min-height: 0; width: auto; min-width: 0; margin: 0; display: flex; flex-direction: column; font-size: 16px; }
+.tl-dock .tl-talk.is-open .tl-talk-box { flex: 1; min-height: 0; display: flex; flex-direction: column; border: none; border-radius: 0; background: none; }
+.tl-dock :is(.tl-talk-head, .tl-talk-keys, .tl-talk-roundkeys, .tl-talk-prompt) { display: none; }
+.tl-dock .tl-talk-body { flex: 1; min-height: 0; max-height: none; padding: 8px 0 0; line-height: 1.65; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.tl-dock .tl-talk-round { margin: 0; padding-left: 2px; padding-right: 2px; }
+.tl-dock .tl-talk-round.is-picked { background: none; margin: 0; padding: 0; }
+.tl-dock .tl-talk.is-picking .tl-talk-round.is-picked:not(.is-off) { box-shadow: none; }
+.tl-dock .tl-talk-round.is-picked > .tl-talk-a { flex: 1 0 100%; box-sizing: border-box; }
+/* a diagram is taken as a whole: no words of it to select, no menu of the system over it */
+.tl-dock .tl-talk-a :is(.mermaid, svg, img), .tl-dock .tl-talk-a .mermaid * { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tl-dock .tl-talk-s { cursor: pointer; }
+.tl-dock .tl-talk .tl-talk-s.is-kept, .tl-dock .tl-talk.is-picking .tl-talk-round.is-picked .tl-talk-s.is-lit.is-kept { background: color-mix(in srgb, var(--color-yellow, #e0ac00) 32%, transparent); box-shadow: none; border-radius: 6px; }
+.tl-dock .tl-talk.is-picking .tl-talk-round.is-picked .tl-talk-s.is-lit:not(.is-kept) { background: none; box-shadow: none; }
+.tl-dock .tl-talk-round.is-picked > .tl-talk-actions { flex: 1 0 100%; margin: 0; position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: nowrap; gap: 8px; padding: 8px 0; background: linear-gradient(transparent, var(--tl-dock-back) 8px); --tl-dock-back: var(--background-primary); }
+.cm-editor > .tl-dock .tl-talk-round.is-picked > .tl-talk-actions { --tl-dock-back: var(--background-secondary); }
+.tl-dock .tl-talk .tl-talk-actions button { flex: none; display: flex; align-items: center; justify-content: center; margin: 0; min-height: 42px; padding: 0 16px; border-radius: 21px; font-size: 16px; font-weight: 500; color: var(--text-normal); background: var(--background-modifier-hover); }
+.tl-dock .tl-talk .tl-talk-actions button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-dock .tl-talk .tl-talk-actions button:not(.tl-talk-insert) { flex-shrink: 1; min-width: 56px; }
+.tl-dock .tl-talk .tl-talk-actions button.tl-talk-insert { flex: 1 0 auto; max-width: calc(100% - 130px); min-width: 0; overflow: hidden; color: var(--text-on-accent, #fff); background: var(--interactive-accent); }
+.tl-dock .tl-talk-ask { flex: none; margin-top: auto; padding: 6px 0 0; border-top: none; }
+.tl-dock .tl-talk .tl-talk-line { align-items: center; gap: 4px; min-height: 46px; padding: 0 4px 0 14px; border: 1px solid var(--background-modifier-border); border-radius: 24px; background: var(--background-primary); }
+.tl-dock .tl-talk .tl-talk-line:focus-within { border-color: color-mix(in srgb, var(--interactive-accent) 60%, var(--background-modifier-border)); }
+.tl-dock .tl-talk .tl-talk-input { font-size: 16px; }
+.tl-dock .tl-talk .tl-talk-send { order: 9; width: 38px; min-width: 38px; min-height: 38px; height: 38px; border-radius: 50%; color: var(--text-accent); background: color-mix(in srgb, var(--interactive-accent) 16%, transparent); }
+.tl-dock .tl-talk .tl-talk-send.has-text { color: var(--text-on-accent, #fff); background: var(--interactive-accent); }
+.tl-dock .tl-talk .tl-talk-pet { position: absolute; right: 60px; bottom: 100%; width: 0; }
+/* only the line to ask in while the on-screen keyboard is up (a tablet, under the note) */
+.cm-editor > .tl-dock.is-line { height: auto; padding-top: 6px; }
+.tl-dock.is-line :is(.tl-dock-grab, .tl-dock-head, .tl-talk-body) { display: none; }
+.tl-dock.is-line .tl-talk { flex: none; }
+.cm-editor[data-tl-docked="below"]:has(> .tl-dock.is-line) > .cm-scroller { margin-bottom: calc(66px + var(--tl-dock-under, 0px)); }

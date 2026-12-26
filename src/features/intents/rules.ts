@@ -23,7 +23,8 @@ const NEGATED = /不要|先不|不用|不必|无需|不需要|没必要|别(?:�
 
 export function intentRules(lineBefore: string, lineAfter: string, pos: number, userWords: Record<string, string>, atTop = false): Suggestion[] {
   if (lineAfter.trim()) return [];
-  if (!lineBefore.trim() || lineBefore !== lineBefore.trimStart()) return [];
+  // One or two spaces in front are a slip (phones, 12-23) and go with the words; more is an indented line, left alone
+  if (!/^[ \u3000]{0,2}\S/.test(lineBefore)) return [];
   const line = lineBefore.trim();
   if (/[#$`*>|[\-=_%!~]/.test(line[0])) return []; // already typing syntax
   const zh = /[一-龥]/.test(line);
@@ -69,7 +70,10 @@ export function intentRules(lineBefore: string, lineAfter: string, pos: number, 
     if (f) out.push(remember({ id: "format:" + f.kind, from, pos, insert: f.out + "§", replace: true, hint: formatHint(f), math: false, label: "format:" + f.kind }, formatHintEn(f)));
   }
   // Guesses while still typing, or with a small typo
-  for (const m of found.filter(f => !f.sure)) { const b = DEF_BY_ID.get(m.id)!.build(m.params); add(m.id, b.tpl, b.zh + "？", b.en + "?", 30); }
+  for (const m of found.filter(f => !f.sure && f.id !== "date")) { // "今天" begins half of all diary lines: the date only when asked for in full
+    const b = DEF_BY_ID.get(m.id)!.build(m.params);
+    add(m.id, b.tpl, b.zh + "？", b.en + "?", 30);
+  }
   return out;
 }
 

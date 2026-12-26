@@ -2,6 +2,7 @@
 import { node } from "./node";
 import { OsPlatform } from "./types";
 import { envPath, run, unique } from "./shared";
+import { launchDirect } from "./launch";
 
 /** Usual install folders: official installers, Homebrew, npm global. */
 const binDirs = () => {
@@ -22,6 +23,7 @@ export const unixBase: Omit<OsPlatform, "id" | "cli" | "touch" | "keyLabels" | "
   },
   childEnv: () => ({ ...process.env, PATH: [...binDirs(), process.env.PATH ?? ""].join(":") }),
   killTree(child) { child.kill(); },
+  launch: launchDirect,
   install: {
     claude: "curl -fsSL https://claude.ai/install.sh | bash",         // code.claude.com/docs/en/setup
     codex: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",   // github.com/openai/codex README

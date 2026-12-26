@@ -40,6 +40,12 @@ await (async () => {
     made[0].finish(); const out = await r;
     eq("warm-up: the first request is answered warm", out, { reply: "答案", warm: true });
   }
+  // Refused before it ran (an argument cmd.exe would act on): starting ahead throws nothing, and nothing is left open
+  {
+    const pool = new WarmPool((_c, _m, l) => { const f = fake(l); f.start = () => { throw new Error("unsafe-argument"); }; return f; }, () => clock);
+    pool.warmUp("claude", "haiku");
+    eq("warm-up refused: no error, no process kept", pool.sweep(), false);
+  }
   // No warm-up: the first request has to start it (reported as not warm)
   {
     const made: Fake[] = [];

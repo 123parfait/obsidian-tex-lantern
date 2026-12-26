@@ -1,0 +1,54 @@
+/* The one-minute try: the three steps at the top of its note, then what happened and where to go */
+.tl-trial { margin: 4px 0 14px; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-primary)); border: 1px solid color-mix(in srgb, var(--interactive-accent) 25%, transparent); font-size: var(--font-ui-small); }
+.tl-trial-steps { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--text-muted); }
+.tl-trial-step.is-done { color: var(--color-green); }
+.tl-trial-mark { margin-right: 6px; font-weight: 600; }
+.tl-trial-said { margin-top: 10px; color: var(--text-normal); font-weight: 600; }
+.tl-trial-acts { display: flex; gap: 8px; margin-top: 8px; }
+.tl-trial-ai { margin-top: 8px; color: var(--text-faint); font-size: var(--font-ui-smaller); }
+
+/* Printing the editor (design baseline 1.0, "正文纯净"): no part of TeX Lantern goes on paper. Everything it draws is
+   hidden; the few marks it puts on your own words (bracket colors, underlines, the text a request is about) print as
+   plain text. Reading view and PDF export never show any of it in the first place. */
+/* 面板一行模式 (spec v0.9 T6) */
+.tl-panel.is-oneline { min-height: 0; max-height: none; }
+.tl-panel.is-oneline > :not(.tl-panel-bar):not(.tl-panel-edge) { display: none; }
+.tl-panel.is-going-low { opacity: 0.6; }
+.tl-panel-one-mark { margin: 0 2px 0 6px; }
+.tl-panel-one.is-fail { color: var(--color-orange); }
+.tl-panel-chip.is-dragging { opacity: 0.6; cursor: grabbing; }
+.tl-panel-col.is-drop { outline: 2px dashed var(--interactive-accent); outline-offset: -2px; }
+.tl-panel-one { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--radius-s); color: var(--text-muted); cursor: pointer; white-space: nowrap; }
+.tl-panel-one:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.tl-panel-one .tl-lamp svg { width: 12px; height: 12px; }
+.tl-panel-one-more { color: var(--text-faint); font-size: var(--font-ui-smaller); }
+.tl-panel-unfold { background: none; box-shadow: none; padding: 0 6px; color: var(--text-muted); }
+
+/* 讨论搜索 (spec v0.9 T6) */
+.tl-search-hit { display: block; }
+.tl-search-group { font-size: var(--font-ui-smaller); color: var(--text-muted); margin: 2px 0 4px; }
+.tl-search-top { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.tl-search-top svg { width: 12px; height: 12px; flex: none; }
+.tl-search-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-search-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-search-snip { font-size: var(--font-ui-smaller); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-search-snip mark { background: var(--text-highlight-bg); color: var(--text-normal); }
+.tl-search-more { color: var(--text-muted); }
+.modal.tl-search-modal { position: relative; }
+.tl-search-scope { position: absolute; top: var(--size-4-3); right: var(--size-4-12); font-size: var(--font-ui-smaller); color: var(--text-muted); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 1px 6px; pointer-events: none; }
+
+/* The note's own pictures side by side (tl-ir) are the note, not an addition: they print */
+@media print {
+  [class^="tl-"]:not(.tl-br):not(.tl-underline):not(.tl-sel-target):not(.tl-task-req):not(.tl-will-replace):not(.tl-rv-old):not(.tl-trace):not(.tl-cell):not(.tl-mx-row):not(.tl-mx-hidden):not([class*="tl-ir"]),
+  [class*=" tl-"]:not(.tl-br):not(.tl-underline):not(.tl-sel-target):not(.tl-task-req):not(.tl-will-replace):not(.tl-rv-old):not(.tl-trace):not(.tl-cell):not(.tl-mx-row):not(.tl-mx-hidden):not([class*="tl-ir"]) { display: none !important; }
+  .tl-br, .tl-underline, .tl-sel-target, .tl-task-req, .tl-will-replace, .tl-rv-old, .tl-trace, .tl-cell {
+    color: inherit !important; background: none !important; text-decoration: none !important; border: none !important; box-shadow: none !important; opacity: 1 !important;
+  }
+  /* a matrix still being filled in prints as the text it is */
+  .cm-line.tl-mx-hidden { height: auto; line-height: inherit; font-size: inherit; }
+  .cm-line.tl-mx-row { text-align: inherit; line-height: inherit; font-size: inherit; }
+  .tl-cell { display: inline; }
+  .tl-mx-row::before, .tl-mx-row::after { display: none; }
+}
+.is-mobile .tl-import-body { grid-template-columns: 1fr; }
+.tl-notice-quiet { margin-top: 6px; font-size: var(--font-ui-smaller); }

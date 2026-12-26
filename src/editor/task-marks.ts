@@ -2,10 +2,16 @@
 // task stays at its own request however much you write above or below it. Changing or deleting the request itself
 // takes its mark away: the task is cancelled then, and its answer can never land on text you have changed.
 import { StateEffect, StateField, Transaction } from "@codemirror/state";
+import { linedUp } from "./table-range";
 
-/** One task's request in the text: [from, to). */
+/**
+ * One task's request in the text: [from, to). A request from the request box (0.5.3) is not in the text at all: its
+ * mark is a point (point = true, from = to), the place its answer goes. Your edits move the point; nothing you
+ * write cancels it (the request is not there to be changed).
+ */
 export interface TaskMark {
   id: number; from: number; to: number;
+  point?: true;
   /**
    * Where the request ended when it was sent. On a finished answer you may type a change right after it
    * (";;换成标幺值"): that text, [base, to), is not sent yet. Left out = the same as `to`.
@@ -36,6 +42,8 @@ export interface MarkRules {
 let rules: MarkRules = { open: () => false, follows: () => false };
 export function setMarkRules(r: MarkRules) { rules = r; }
 
+const touches = (tr: Transaction, from: number, to: number) => { let hit = false; tr.changes.iterChanges((a, b) => { if (a < to && b > from) hit = true; else if (a === b && a > from && a < to) hit = true; }); return hit; };
+
 /**
  * A mark after this change, or null when the request itself (or the selected text it is about) was changed: then
  * its task is cancelled, so an answer can never land on text that is not what was asked about any more.
@@ -43,6 +51,28 @@ export function setMarkRules(r: MarkRules) { rules = r; }
  * Text typed right after it does, unless the task has an answer and the text begins a change to it.
  */
 function moved(tr: Transaction, m: TaskMark): TaskMark | null {
+  if (m.point) {
+    if (m.sel !== undefined && touches(tr, m.sel, m.from)) {
+      const sel = tr.changes.mapPos(m.sel, -1), at = tr.changes.mapPos(m.from, 1);
+      if (linedUp(tr.startState.doc.sliceString(m.sel, m.from), tr.newDoc.sliceString(sel, at))) return { ...m, from: at, to: at, sel };
+    }
+    // About selected text: changing that text cancels it (the answer must never land on text that is not what was asked about)
+    if (m.sel !== undefined) {
+      let hit = false;
+      tr.changes.iterChanges((a, b) => { if (a === b ? a > m.sel! && a < m.from : a < m.from && b > m.sel!) hit = true; });
+      if (hit) return null;
+    }
+    // Text around it replaced or deleted as a whole (another note shown, a paragraph cut), or all its line's text before
+    // it (the sentence it was asked after is gone: it must not slide onto the paragraph above): its place is gone
+    let gone = false;
+    const start = tr.startState.doc.lineAt(m.from).from;
+    tr.changes.iterChanges((a, b) => { if ((a < m.from && b > m.from) || (start < m.from && a <= start && b >= m.from)) gone = true; });
+    if (gone) return null;
+    // it stays before what you write right at its place after sending (you go on writing; the answer goes where you asked)
+    const at = tr.changes.mapPos(m.from, -1), sel = m.sel === undefined ? undefined : tr.changes.mapPos(m.sel, 1);
+    if (sel !== undefined && sel >= at) return null;
+    return at === m.from && sel === m.sel ? m : { ...m, from: at, to: at, ...(sel === undefined ? {} : { sel }) };
+  }
   const base = m.base ?? m.to, start = m.sel ?? m.from;
   let hit = false, grows = false;
   tr.changes.iterChanges((a, b, _fromB, _toB, text) => {
@@ -78,7 +108,7 @@ export const taskMarks = StateField.define<readonly TaskMark[]>({
     for (const e of tr.effects) {
       if (e.is(markTask)) {
         const m = e.value, len = tr.state.doc.length;
-        if (m.from < 0 || m.to > len || m.to <= m.from) continue;
+        if (m.from < 0 || m.to > len || (m.point ? m.to !== m.from : m.to <= m.from)) continue;
         out = [...out.filter(x => x.id !== m.id), m].sort((a, b) => a.from - b.from);
       } else if (e.is(unmarkTask)) out = out.filter(x => x.id !== e.value);
     }
@@ -95,7 +125,7 @@ export function lostMarks(before: readonly TaskMark[], after: readonly TaskMark[
 
 /** The task whose request the cursor is on: inside it or at its end (where you stand after writing it). */
 export function markAt(marks: readonly TaskMark[], pos: number): TaskMark | null {
-  for (const m of marks) if (pos > m.from && pos <= m.to) return m;
+  for (const m of marks) if (m.point ? pos === m.from : pos > m.from && pos <= m.to) return m;
   return null;
 }
 

@@ -1,5 +1,5 @@
 // Guessing the whole formula after $.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq } from "../../../tests/harness";
 import { mathContext } from "../../core";
 import { FORMULAS, formulaByName, formulasNamedIn } from "./library";

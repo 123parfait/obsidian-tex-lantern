@@ -1,6 +1,6 @@
 // Which keys TeX Lantern uses while gray text is showing. Defaults come from the platform file;
-// the user can change each one in the settings. Keys only act while a suggestion is visible, except "ai" (ask AI at
-// the cursor), which is TeX Lantern's own editor key instead of an Obsidian default hotkey.
+// the user can change each one in the settings. Keys only act while a suggestion is visible, except "ai" (the lantern
+// key: toolbar / discussion / lantern menu), which is TeX Lantern's own editor key instead of an Obsidian default hotkey.
 import { platform } from "../platform";
 
 export type KeyAction = "accept" | "word" | "next" | "prev" | "dismiss" | "ai";
@@ -9,7 +9,7 @@ export const KEY_ACTIONS: KeyAction[] = ["accept", "word", "next", "prev", "dism
 
 export const defaultKeys = (): KeyMap => ({
   accept: "Tab", word: platform.keyBindings.word, next: platform.keyBindings.next, prev: platform.keyBindings.prev, dismiss: "Escape",
-  ai: platform.keyBindings.ai, // the one key that works any time (asks AI at the cursor); none on phones
+  ai: platform.keyBindings.ai, // the lantern key, the one key that works any time; none on phones (the command instead)
 });
 
 /** Defaults with the user's changes on top (an empty value means "use the default"). */

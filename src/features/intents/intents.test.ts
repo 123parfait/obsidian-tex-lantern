@@ -1,6 +1,6 @@
 // "Say what you want": words → structures, details (size, count, level, language, color), format commands, and
 // a corpus that measures how often a request is understood and how often an ordinary line stays quiet.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq } from "../../../tests/harness";
 import { ASKS, QUIET } from "../../../tests/intent-corpus";
 import { intentOf, intentRules } from "./rules";
@@ -98,8 +98,10 @@ eq("every listed word works alone", wrong, []);
   eq("plain math → formula first", convertSelection("3平方+4平方", true, false)[0].out, "$3^{2}+4^{2}$");
   eq("already bold: nothing", ids("**重点**"), []);
   eq("code-looking lines → code block offered", ids("x = 1;\ny = 2;").includes("code"), true);
-  const s = selectionSuggestions(" 重点 ", 10, 14, 14, false, false)[0];
-  eq("selection suggestion replaces the selection, keeps spaces", [s.from, s.to, s.pos, s.insert], [10, 14, 14, " **重点** "]);
+  const tips = (t: string, start = true) => selectionSuggestions(t, 10, 10 + t.length, 10 + t.length, start);
+  eq("a word, a sentence selected: no tip by itself", [tips("重点"), tips("原文中必须保留 25 ℃ 和 500 mV。"), tips("很长的一句话".repeat(12))], [[], [], []]);
+  eq("plain math selected: the formula, and only that; it replaces the selection, spaces stay", tips(" 3平方+4平方 ", false).map(s => [s.from, s.to, s.pos, s.insert]), [[10, 19, 19, " $3^{2}+4^{2}$ "]]);
+  eq("lines selected: as before", tips("买牛奶\n交作业").map(s => s.id), ["sel:ul", "sel:ol", "sel:todo", "sel:quote"]);
 }
 
 // A short word in front of a known thing is still that thing: 个人清单, 旅行清单, 成绩表格, guest list, budget table
@@ -124,4 +126,11 @@ eq("every listed word works alone", wrong, []);
   eq("topic: words that also name something else are still the topic (0.4.4)", ["请帮我做个学习计划表格", "请帮我做个微积分表格", "给我列一份公式推导清单"].map(l => ins(l)?.split("\n")[0]), ["## 学习计划", "## 微积分", "## 公式推导"]);
   eq("no topic: only the structure named", [ins("表格"), ins("待办清单"), ins("有序列表"), ins("to do list"), ins("三行五列的表格"), ins("代办清单"), ins("个人清单")].map(x => x?.startsWith("## ")), [false, false, false, false, false, false, false]);
   eq("no topic: a sentence about a table stays quiet", [ins("我觉得这个表格"), ins("表格里的数据不对"), ins("标题是读书笔记，先别改")], [null, null, null]);
+}
+
+// A space or two in front by mistake (phones, 12-23): the same table, and the spaces go with the words
+{
+  const at = (l: string) => intentRules(l, "", 10 + l.length, {})[0];
+  eq("space in front: still understood, replaced from the line's start", [" 给我一个表格", "　三行四列的表格"].map(l => [at(l)?.label, at(l)?.from]), [["table", 10], ["table", 10]]);
+  eq("an indented line is left alone", at("    表格"), undefined);
 }

@@ -5,9 +5,11 @@ import type { AiCtx, AppCtx } from "../plugin-context";
 import { openTerminal } from "../ai/cli/setup";
 import type { AiProvider, ToolState } from "../ai/provider";
 import { listProviders } from "../ai/providers";
-import { KEYS, LANG, T } from "../i18n";
+import { LANG, T } from "../i18n";
 import { chooseAi, noteCheck } from "../settings/settings";
 import { drawKeyCard, newKeyCard } from "./ai-setup-key";
+import { LOCAL_MODELS, aiWayOf, chooseWay } from "../settings/ai-way";
+import { platform } from "../platform";
 
 type State = ToolState | "checking" | Error;
 
@@ -57,20 +59,21 @@ export class AiSetupModal extends Modal {
   private draw() {
     const el = this.contentEl;
     el.empty();
-    const how = KEYS.ai ? `${KEYS.ai} ${T("或", "or")} ;;` : ";;";
+    const how = ";;";
     el.createEl("p", { cls: "tl-setup-why", text: T(
-      `公式、清单、表格这些提示都在本地，不用 AI。AI 用来回答 ${how} 后面写的要求，比如续写、改写、解释。选一种方式开启；跳过的话笔记内容什么都不会发出去。`,
-      `Formula, list and table hints all work locally, without AI. AI answers what you write after ${how}: go on writing, rewrite, explain. Pick one way to turn it on; if you skip, nothing from your notes is ever sent.`) });
+      `公式、清单、表格这些提示都在本地，不用 AI。AI 用来回答你在请求框里写的要求（${how} 打开），比如续写、改写、解释。选一种方式开启；跳过的话笔记内容什么都不会发出去。`,
+      `Formula, list and table hints all work locally, without AI. AI answers what you write in the request box (${how} opens it): go on writing, rewrite, explain. Pick one way to turn it on; if you skip, nothing from your notes is ever sent.`) });
     el.createEl("p", { cls: "tl-setup-why", text: T(
       "下面先看看这台电脑上有没有装 Claude Code 或 Codex、有没有登录：可能会让它回答一句很短的测试，不带任何笔记内容。",
       "Below, it looks whether Claude Code or Codex is installed and signed in on this computer: it may ask one very short test question, with nothing from your notes.") });
     const tools = listProviders().filter(x => !x.http && !x.advanced);
     if (tools.length) {
-      el.createDiv({ cls: "tl-setup-group", text: T("用电脑上的程序（走你的订阅）", "Use a program on this computer (your subscription)") });
+      el.createDiv({ cls: "tl-setup-group", text: T("用电脑上已有的 AI（走你的订阅）", "Use an AI already on this computer (your subscription)") });
       for (const pr of tools) this.row(el, pr);
     }
-    el.createDiv({ cls: "tl-setup-group", text: T("用 API key（电脑和手机都能用）", "Use an API key (computer and phone)") });
+    el.createDiv({ cls: "tl-setup-group", text: T("用自己的 API Key（电脑和手机都能用）", "Use your own API key (computer and phone)") });
     drawKeyCard(el, this.plugin, this.key, () => { if (!this.closed) this.draw(); });
+    if (platform.cli) this.localGroup(el);
     if (this.hint) el.createEl("p", { cls: "tl-setup-hint", text: this.hint });
     const foot = el.createDiv({ cls: "tl-setup-actions" });
     const checking = Object.values(this.states).some(x => x === "checking");
@@ -80,6 +83,24 @@ export class AiSetupModal extends Modal {
     const on = this.plugin.settings.aiConsent && this.plugin.settings.aiBackend !== "off";
     foot.createEl("button", { text: on ? T("完成", "Done") : T("先不用 AI，以后在设置里开", "Not now, turn it on later in settings"), cls: on ? "mod-cta" : "" })
       .onclick = () => this.close();
+  }
+
+  /** A model on this computer (Ollama, LM Studio): no key, nothing leaves it; its model is picked in the settings. */
+  private localGroup(el: HTMLElement) {
+    const s = this.plugin.settings;
+    el.createDiv({ cls: "tl-setup-group", text: T("用本地模型（不联网）", "Use a local model (offline)") });
+    const row = el.createDiv({ cls: "tl-setup-tool" + (aiWayOf(s) === "local" ? " is-chosen" : "") });
+    const info = row.createDiv({ cls: "tl-setup-info" });
+    info.createDiv({ cls: "tl-setup-name", text: "Ollama / LM Studio" });
+    info.createDiv({ cls: "tl-setup-sub", text: T("先装好并打开它、下载一个模型；选好后在设置里挑模型、点「检测」", "Install and open it and download a model first; then pick the model in the settings and click Check") });
+    const acts = row.createDiv({ cls: "tl-setup-acts" });
+    for (const m of LOCAL_MODELS) {
+      const b = acts.createEl("button", { text: T(`用 ${m.name}`, `Use ${m.name}`) });
+      b.onclick = async () => {
+        this.plugin.ai.stop(); s.aiBaseUrl = m.base; chooseWay(s, "local", () => true);
+        await this.plugin.saveNow(); this.hint = T(`已选 ${m.name}：在设置 → TeX Lantern → 用哪个 AI 里挑模型、点「检测」。`, `${m.name} chosen: pick its model under Settings → TeX Lantern → Which AI, then click Check.`); this.draw();
+      };
+    }
   }
 
   private row(el: HTMLElement, pr: AiProvider) {

@@ -1,5 +1,5 @@
 // Practice levels: right answers pass, common mistakes get a tip.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq } from "../../../tests/harness";
 import { LEVELS, levelsFor } from "./levels";
 import { addLevel, levelHeadings, levelLine, practiceArea, practiceNote, prepareNote } from "./note";
@@ -55,9 +55,9 @@ eq("level phrase ok", lvl("phrase", "读书笔记很难\n读书笔记要写\n读
 eq("level phrase: twice → says how many and that Tab indents without gray text", [lvl("phrase", "读书笔记\n读书笔记")?.includes("2 遍"), lvl("phrase", "读书笔记\n读书笔记")?.includes("缩进")], [true, true]);
 eq("level phrase: nothing yet → quiet", lvl("phrase", "你好"), null);
 eq("level ask ok", lvl("ask", "$$\n\\begin{bmatrix}\n1 & 0 \\\\\n0 & 1\n\\end{bmatrix}\n$$"), "ok");
-eq("level ask: ;; typed, no Tab yet", lvl("ask", ";;三阶矩阵"), "写完按 Tab");
-eq("level ask: no ;;", lvl("ask", "三阶矩阵"), "前面先打两个分号 ;;");
-eq("level ask: full-width ；； works like ;; (no input-method hint)", lvl("ask", "；；三阶矩阵"), "写完按 Tab");
+eq("level ask: an old request line → says ;; opens the box now", lvl("ask", ";;三阶矩阵")?.includes("请求框"), true);
+eq("level ask: typed in the note, no box", lvl("ask", "三阶矩阵"), "先打两个分号 ;; 打开请求框，在框里写");
+eq("level ask: full-width ；； the same", lvl("ask", "；；三阶矩阵")?.includes("请求框"), true);
 eq("ask level works without AI (phones too)", levelsFor(false).some(l => l.id === "ask"), true);
 eq("basic levels come first", LEVELS.findIndex(l => l.stage === "advanced") > LEVELS.filter(l => l.stage === "basic").length - 1 && LEVELS.slice(LEVELS.findIndex(l => l.stage === "advanced")).every(l => l.stage === "advanced"), true);
 eq("no AI level without AI (phones)", [levelsFor(false).some(l => l.id === "ai"), levelsFor(true).at(-1)?.id], [false, "ai"]);

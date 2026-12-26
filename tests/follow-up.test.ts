@@ -6,8 +6,8 @@ import { eq } from "./harness";
 import { setup, tick } from "./task-kit";
 import { talkStatus } from "../src/editor/talk-block";
 import { talkBlocks } from "../src/editor/talk-ui";
-import { talkBlockHost } from "../src/services/task-hosts";
-import { joinQuotes, QUOTES_MAX } from "../src/services/task-follow";
+import { lampsIn, talkBlockHost } from "../src/services/task-hosts";
+import { joinQuotes, QUOTES_MAX } from "../src/context/quotes";
 
 const QUESTION = /answer only that/, CHANGE = /new version of that answer in full/;
 
@@ -35,12 +35,12 @@ await (async () => {
     eq("taken: a follow-up from the box is the next round, and the note is not touched", [box.followUp(e.view, talk, "make it shorter"), sent.length, e.doc === taken, e.marks.length], ["sent", 3, true, 0]);
     eq("taken: the very same prompt as before taking", [QUESTION.test(sent[2].prompt), CHANGE.test(sent[2].prompt), sent[2].prompt.includes("Earlier in this discussion"), sent[2].prompt.endsWith("Request: make it shorter")], [true, true, true, true]);
     eq("taken: AI is told which answer is in the note", sent[2].prompt.includes('Answer (the user put it into the note):\n"""Apples are red."""'), true);
-    eq("taken: it shows in the box of that answer while it works", [tasks.desk.view(talk).live?.asking, tasks.desk.view(talk).live?.loose, talkBlocks(e.v.state, box).map(b => b.talk)], ["make it shorter", true, [talk]]);
+    eq("taken: while it works its 灯痕 says so, no folded line (user 12-20)", [tasks.desk.view(talk).live?.asking, tasks.desk.view(talk).live?.loose, talkBlocks(e.v.state, box).map(b => b.talk), lampsIn(tasks, e.v.state).map(l => l.kind)], ["make it shorter", true, [], ["think"]]);
     sent[2].ok("Red apples."); await tick(); await tick();
     eq("taken: the answer is kept by the discussion, not put anywhere by itself", [e.doc === taken, tasks.board.size, tasks.desk.view(talk).rounds.length, tasks.desk.view(talk).rounds[2]?.answer], [true, 0, 3, "Red apples."]);
     // away from the answer its line still shows, because there is something new
     e.moveTo(e.doc.length);
-    eq("taken: its line says an answer waits, wherever the cursor is", [talkBlocks(e.v.state, box).map(b => [b.talk, b.open]), talkStatus(tasks.desk.view(talk))], [[[talk, false]], "✓ 好了"]);
+    eq("taken: away from it, its 灯痕 says an answer waits (no folded line)", [talkBlocks(e.v.state, box).length, lampsIn(tasks, e.v.state).map(l => l.kind), talkStatus(tasks.desk.view(talk))], [0, ["fresh"], "✓ 好了"]);
     box.read(talk);
     eq("taken: looked at → the line shows only at the answer again", talkBlocks(e.v.state, box).length, 0);
     // the round takes the place of the answer you took, as it still stands unchanged (0.5.2, user 12-18), as one step
@@ -64,7 +64,7 @@ await (async () => {
     sent[1].no(new Error("NO_NETWORK")); await tick();
     eq("failed: nothing went into the note; the question is its own message with the reason; nothing is left at work", [e.doc === note, held().map(h => [h.text, h.why]), tasks.desk.view(talk).live, tasks.board.size], [true, [["and in French?", "NO_NETWORK"]], undefined, 0]);
     eq("failed: what you were typing meanwhile is untouched", tasks.follow.drafts.get(talk), "typing the next one");
-    eq("failed: its line stays in view wherever the cursor is, saying one was not sent", (e.moveTo(e.doc.length), talkBlocks(e.v.state, box).map(b => [b.talk, b.open])), [[talk, false]]);
+    eq("failed: away from it, its 灯痕 says one was not sent", (e.moveTo(e.doc.length), [talkBlocks(e.v.state, box).length, lampsIn(tasks, e.v.state).map(l => l.kind)]), [0, ["fail"]]);
     eq("failed: Try again sends the same question, and it is no longer waiting as a message", [box.retry(e.view, talk, held()[0].id), sent.length, sent[2].prompt === sent[1].prompt, held().length, e.doc === note], ["sent", 3, true, 0, true]);
     sent[2].no(new Error("NO_NETWORK")); await tick();
     eq("failed again: back as a message", held().map(h => h.text), ["and in French?"]);

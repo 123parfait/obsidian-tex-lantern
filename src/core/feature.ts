@@ -1,5 +1,5 @@
 // One way to plug things in: every built-in feature (src/features/*) and any future add-on registers here.
-// The core never imports a feature; features register themselves through src/features/index.ts.
+// The core never imports a feature; features are found by their folder (scripts/generate.mjs) and registered in src/features/index.ts.
 import type { MathCtx, Zone } from "./context";
 import type { Suggestion } from "./types";
 
@@ -8,7 +8,8 @@ export interface Intent { id: string; tpl: string; zh: string; en: string; words
 
 /** What a feature's rules get to look at. */
 export interface RuleInput {
-  textBefore: string;      // whole note up to the cursor
+  textBefore: string;      // the note up to the cursor (a long note: its last part, see `offset`)
+  offset?: number;         // where textBefore starts in the note (0 = the top); positions (pos, ctx) stay the note's
   lineBefore: string;
   lineAfter: string;
   nextLine: string | null;
@@ -20,6 +21,8 @@ export interface RuleInput {
 export interface Feature {
   id: string;
   name?: string;
+  /** When it is asked, among the built-in ones: smaller = earlier (the first with something to say wins). None = 50. */
+  order?: number;
   /** Zones its rules run in (default: text and math). See Zone in context.ts. */
   zones?: Zone[];
   /** Only active when this returns true. */

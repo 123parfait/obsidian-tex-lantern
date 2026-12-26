@@ -4,7 +4,7 @@
 // request was waiting (300 ms after "we have $") still sent it.
 import { EditorState, StateField, TransactionSpec } from "@codemirror/state";
 import { eq } from "./harness";
-import { autoAiAllowed, wantsMath } from "../src/services/ai-gate";
+import { autoAiAllowed, wantsMath } from "../src/editor/ai-gate";
 import { migrateSettings } from "../src/settings/settings";
 import { FormulaCache } from "../src/ai/formula-cache";
 import { asksHere, makeWatcher } from "../src/editor/watcher";

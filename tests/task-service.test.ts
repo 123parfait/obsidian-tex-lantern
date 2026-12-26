@@ -131,7 +131,7 @@ await (async () => {
     const from = doc.indexOf(";;;"), to = from + ";;;分析梯度下降算法的收敛条件".length;
     const e = editor(doc, to);
     e.v.dispatch({ changes: { from: to - 1, to, insert: "件" }, selection: { anchor: to }, userEvent: "input.type" });
-    eq("deep: the request says what Tab does", [e.ghost?.id, /仔细想/.test(e.ghost?.hint ?? "")], ["ask-deep", true]);
+    eq("deep: the request says what Tab does", [e.ghost?.id, /按 Tab 问 AI/.test(e.ghost?.hint ?? "")], ["ask-deep", true]);
     eq("deep: Tab sends it", [e.tab(), sent.length], [true, 1]);
     const how = sent[0].how;
     eq("deep: thinks harder, may run long while it writes (stopped when quiet), its own model", [how.kind, how.effort, how.timeoutMs, how.model, how.parallel], ["deep", "high", 600000, "opus", true]);
@@ -140,7 +140,7 @@ await (async () => {
     e.fold(); e.moveTo(e.v.state.selection.main.head);
     eq("deep: box folded, at the request: one short line, never the old gray text", [e.ghost?.id, e.ghost?.hint, e.ghost?.insert], ["task-fold", "AI 在想 · Tab 打开", ""]);
     e.moveTo(0);
-    eq("deep: its line counts the seconds, so there is no second mark at the line end", [/^正在想 · \d+s$/.test(talkStatus(tasks.desk.view(tasks.board.list()[0].talk))), e.decos()], [true, []]);
+    eq("deep: away from it, the mark at the end of its line counts the seconds (its folded line shows only at it)", [/^正在想 · \d+s$/.test(talkStatus(tasks.desk.view(tasks.board.list()[0].talk))), e.decos().map(x => x.replace(/\d+s$/, "Ns"))], [true, ["分析中 Ns"]]);
     sent[0].ok("**收敛条件**\n\n$$\n0 < \\eta < \\frac{2}{L}\n$$"); await tick();
     e.moveTo(e.marks[0].to);
     eq("deep: ready, folded: the line says so, nothing gray to take", [e.ghost?.id, e.ghost?.hint, e.ghost?.preview], ["task-fold", "讨论好了 · Tab 打开", undefined]);
@@ -153,7 +153,7 @@ await (async () => {
     f.moveTo(14); tasks.send(f.view, 8, "证明二", true);
     f.moveTo(22); tasks.send(f.view, 16, "三阶矩阵");
     f.moveTo(0);
-    eq("deep: the second deep waits, the quick one runs", [tasks.board.list().filter(t => t.mode === "deep").map(t => talkStatus(tasks.desk.view(t.talk)).replace(/ · \d+s$/, "")), f.decos(), sent.slice(1).map(x => x.how.kind)], [["正在想", "排队中"], ["生成中"], ["deep", "quick"]]);
+    eq("deep: the second deep waits, the quick one runs", [tasks.board.list().filter(t => t.mode === "deep").map(t => talkStatus(tasks.desk.view(t.talk)).replace(/ · \d+s$/, "")), f.decos(), sent.slice(1).map(x => x.how.kind)], [["正在想", "排队中"], ["排队中", "生成中"], ["deep", "quick"]]);
     eq("deep: a deep request has no model of its own unless you chose one", (s.aiModelDeep = null, tasks.send(editor(";;;x y", 6).view, 0, "x y", true), sent.length), 3);
   }
   // Another note: the task goes on; when its note is opened again the request is found by its text

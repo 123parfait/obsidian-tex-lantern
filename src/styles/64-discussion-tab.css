@@ -1,0 +1,77 @@
+/* ---- A discussion in a tab of its own (stage 3 S7): one column to read, like the user's prototype 12-20 ----------
+   The row under the title says where it is from and what it reads; the rounds read one after the other (question in
+   bold, answer, a thin rule); the box to go on asking stays at the bottom. No bubbles, no avatars */
+.workspace-leaf-content .view-content.tl-tab-view { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.tl-tab-row { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 3%; border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-small); color: var(--text-muted); min-height: 34px; }
+.tl-tab-row button { background: none; border: none; box-shadow: none; height: auto; padding: 3px 8px; border-radius: 6px; color: var(--text-muted); cursor: pointer; white-space: nowrap; font: inherit; }
+.tl-tab-row button:hover, .tl-tab-row button:focus-visible { background: var(--background-modifier-hover); color: var(--text-normal); }
+.tl-tab-source { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tl-tab-row .tl-tab-source.is-lost { color: var(--color-orange, #e8a33d); }
+.tl-tab-row .tl-tab-source.is-link { color: var(--text-accent); }
+.tl-tab-place { color: var(--text-faint); }
+.tl-tab-push { flex: 1; }
+.tl-tab-rename { flex: 1; min-width: 8em; font-size: var(--font-ui-medium); }
+.tl-tab-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tl-talk.in-tab { flex: 1; min-height: 0; width: auto; min-width: 0; margin: 0; display: flex; flex-direction: column; font-size: var(--font-text-size, 16px); color: var(--text-normal); }
+.tl-talk.in-tab .tl-talk-box { flex: 1; min-height: 0; display: flex; flex-direction: column; border: none; border-radius: 0; background: transparent; overflow: visible; }
+.tl-talk.in-tab .tl-talk-head, .tl-talk.in-tab .tl-talk-keys, .tl-talk.in-tab .tl-talk-roundkeys:not(.is-all):not(.is-kept), .tl-talk.in-tab .tl-talk-prompt, .tl-talk.in-tab .tl-talk-keyall { display: none; }
+.tl-talk.in-tab .tl-talk-body { flex: 1; min-height: 0; max-height: none; padding: 22px max(5%, calc((100% - 720px) / 2)) 12px; line-height: 1.75; }
+.tl-talk.in-tab .tl-talk-round { margin: 0; padding: 0 0 4px; background: none; border-radius: 0; box-shadow: none; }
+.tl-talk.in-tab .tl-talk-round + .tl-talk-round, .tl-talk.in-tab .tl-talk-round + .tl-talk-held, .tl-talk.in-tab .tl-talk-round + .tl-talk-queued { border-top: 1px solid var(--background-modifier-border); margin-top: 18px; padding-top: 18px; }
+/* Earlier rounds, one line each: a plain list, no rule between them */
+.tl-talk.in-tab .tl-talk-round.is-folded { padding-bottom: 2px; }
+.tl-talk.in-tab .tl-talk-round.is-folded + .tl-talk-round.is-folded { border-top: none; margin-top: 0; padding-top: 2px; }
+.tl-tab-q { font-weight: var(--font-bold, 700); font-size: 1.12em; line-height: 1.5; margin: 0 0 10px; color: var(--text-normal); white-space: pre-wrap; }
+.tl-talk.in-tab .tl-talk-round:first-child .tl-tab-q { font-size: 1.25em; }
+.tl-talk.in-tab .tl-talk-a { color: var(--text-normal); }
+.tl-talk.in-tab .tl-talk-a .math-block, .tl-talk.in-tab .tl-talk-a mjx-container[display="true"] { text-align: center; margin: 0.6em 0; }
+.tl-talk.in-tab .tl-talk-quoted { margin: 0 0 8px; }
+.tl-talk.in-tab .tl-talk-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 2px; margin-top: 8px; font-size: var(--font-ui-small); }
+.tl-talk.in-tab .tl-talk-actions button { padding: 3px 9px; border-radius: 7px; }
+.tl-talk.in-tab .tl-talk-actions button:hover { background: color-mix(in srgb, var(--interactive-accent) 12%, transparent); color: var(--text-accent); }
+body:not(.is-mobile) .tl-tab-view:not(.is-touch) .tl-talk-round:not(.is-picked) .tl-talk-actions { opacity: 0.75; }
+/* The bunny's room at the line start only while you pick with the keys (it stands by the action row otherwise) */
+.tl-talk.in-tab.has-pet:not(.is-picking) .tl-talk-round.is-picked .tl-talk-a:not(.tl-talk-asked) { padding-left: 0; }
+/* words picked with the mouse: the bunny comes to their line, in its own room (never over the words) */
+.tl-talk.in-tab.has-pet .tl-talk-round.is-picked .tl-talk-a.has-mouse:not(.tl-talk-asked) { padding-left: 32px; }
+.tl-talk.in-tab .tl-talk-round { position: relative; }
+.tl-talk-menu { position: absolute; right: 0; bottom: -4px; transform: translateY(100%); z-index: 5; padding: 4px; min-width: 9em; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 8px; box-shadow: var(--shadow-s); font-size: var(--font-ui-small); }
+.tl-talk-menu-item { padding: 5px 10px; border-radius: 5px; cursor: pointer; }
+.tl-talk-menu-item:hover { background: var(--background-modifier-hover); }
+/* The box to go on asking: at the bottom, as wide as the text, a light frame; purple only while you type in it */
+.tl-talk.in-tab .tl-talk-ask { flex: none; width: min(90%, 720px); margin: 0 auto 14px; padding: 8px 10px 6px; border: 1px solid var(--background-modifier-border); border-radius: 14px; background: var(--background-primary); box-shadow: 0 3px 16px rgba(0, 0, 0, 0.04); }
+.tl-talk.in-tab .tl-talk-ask:focus-within { border-color: var(--interactive-accent); }
+.tl-talk.in-tab .tl-talk-line { align-items: flex-end; }
+.tl-talk.in-tab .tl-talk-input { font-size: var(--font-text-size, 16px); min-height: 2.6em; }
+.tl-talk.in-tab .tl-talk-send { order: 9; margin-left: auto; padding: 4px 12px; border-radius: 8px; background: var(--background-modifier-hover); color: var(--text-muted); font-size: var(--font-ui-small); }
+.tl-talk.in-tab .tl-talk-send.has-text { background: var(--interactive-accent); color: var(--text-on-accent); }
+.tl-tab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 2px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.tl-tab-view .tl-tab-foot button { padding: 2px 8px; border-radius: 6px; }
+.tl-tab-info { font-size: var(--font-ui-smaller); color: var(--color-orange, #e8a33d); margin-bottom: 4px; }
+/* New, nothing asked yet */
+.tl-tab-empty { flex: 1; width: min(90%, 720px); margin: 0 auto; padding-top: 18vh; }
+.tl-tab-empty h2 { margin: 0 0 6px; font-size: 1.4em; }
+.tl-tab-hint { color: var(--text-muted); margin: 0; }
+.tl-tab-compose { flex: none; display: flex; align-items: flex-end; gap: 6px; width: min(90%, 720px); margin: 0 auto 14px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 14px; }
+.tl-tab-compose:focus-within { border-color: var(--interactive-accent); }
+.tl-tab-compose textarea { flex: 1; resize: none; border: none; box-shadow: none; background: transparent; font-size: var(--font-text-size, 16px); }
+.tl-tab-compose button { background: var(--interactive-accent); color: var(--text-on-accent); border-radius: 8px; padding: 4px 12px; font-size: var(--font-ui-small); }
+.tl-tab-say { width: 100%; font-size: var(--font-ui-smaller); color: var(--text-error); }
+/* 回到原文: the text there is lit for a moment */
+.cm-line.tl-flash { animation: tl-flash 1.6s ease-out; border-radius: 3px; }
+@keyframes tl-flash { 0%, 30% { background: color-mix(in srgb, var(--color-yellow, #e0ac00) 30%, transparent); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .cm-line.tl-flash { animation: none; background: color-mix(in srgb, var(--color-yellow, #e0ac00) 22%, transparent); } }
+/* The way into a tab from the box and from the panel (shown on hover, like their other second things) */
+.tl-panel .tl-panel-totab { appearance: none; border: none; background: none; box-shadow: none; height: auto; padding: 0 4px; border-radius: 4px; color: var(--text-muted); cursor: pointer; flex: none; }
+.tl-panel .tl-panel-totab:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+body:not(.is-mobile) .tl-talk:not(:hover):not(:focus-within) .tl-talk-totab { opacity: 0; }
+body:not(.is-mobile) .tl-panel-col:not(:hover):not(:focus-within) .tl-panel-totab { opacity: 0; }
+/* Phone: the same column; every action shows (nothing waits for a hover), the box stays above the keyboard */
+.is-mobile .tl-tab-row button, .tl-tab-view.is-touch .tl-tab-row button, .tl-tab-view.is-touch .tl-talk-actions button { min-height: 40px; }
+.tl-tab-view.is-touch .tl-talk.in-tab .tl-talk-ask { width: auto; margin: 0 8px 8px; }
+.tl-tab-view.is-touch .tl-talk.in-tab .tl-talk-body { padding: 16px 14px 10px; }
+
+/* Stage 3 S8: related notes (found on this computer) */
+.tl-related-row .tl-related-name { font-weight: 500; }
+.tl-related-row .tl-related-why { color: var(--text-muted); font-size: var(--font-ui-smaller); margin-top: 2px; }
+.tl-related-row .tl-related-path { color: var(--text-faint); font-size: var(--font-ui-smaller); }

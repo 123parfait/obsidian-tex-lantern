@@ -1,6 +1,7 @@
 // Pictures of the vault for a deep request: found by their link the way Obsidian finds them, read from disk, and
 // made smaller when a side is longer than LONG_SIDE (nothing is downloaded, nothing is written into the vault).
 // Also which AI can see pictures (found out by the Check button, or by a refusal) and what pictures cost with it.
+import { noteTrouble } from "../platform/trouble";
 import type { App, TFile } from "obsidian";
 import type { AskImage } from "../ai/provider";
 import { apiBase, presetOf } from "../ai/providers/openai-services";
@@ -35,7 +36,7 @@ export function toBase64(buf: ArrayBuffer): string {
 async function shrink(buf: ArrayBuffer, mime: string, w: number, h: number): Promise<ArrayBuffer | null> {
   if (Math.max(w, h) <= LONG_SIDE || typeof createImageBitmap !== "function" || typeof document === "undefined") return null;
   const k = LONG_SIDE / Math.max(w, h), bmp = await createImageBitmap(new Blob([buf], { type: mime }));
-  const c = document.createElement("canvas");
+  const c = createEl("canvas"); // Obsidian's own helper (the plugin review asks for it)
   c.width = Math.round(w * k); c.height = Math.round(h * k);
   c.getContext("2d")?.drawImage(bmp, 0, 0, c.width, c.height);
   bmp.close();
@@ -51,7 +52,7 @@ export function pictureHost(getApp: () => App, settings: () => CoachSettings, sa
   const sizeOf = async (f: TFile) => {
     if (sizes.has(f.path)) return;
     sizes.set(f.path, null);
-    try { sizes.set(f.path, imageSize(new Uint8Array(await getApp().vault.readBinary(f)))); } catch { /* stays unknown */ }
+    try { sizes.set(f.path, imageSize(new Uint8Array(await getApp().vault.readBinary(f)))); } catch (e) { noteTrouble("image-size", e); /* stays unknown */ }
   };
 
   return {
@@ -68,7 +69,7 @@ export function pictureHost(getApp: () => App, settings: () => CoachSettings, sa
           // A program that reads files gets the file itself when it went unchanged
           const path = small ? undefined : fullPath(f.path);
           out.push({ name: e.link, mime, data: toBase64(small ?? buf), ...(path ? { path } : {}) });
-        } catch { /* left out: it is named as not sent */ }
+        } catch (e) { noteTrouble("image-read", e); /* left out: it is named as not sent */ }
       }
       return out;
     },

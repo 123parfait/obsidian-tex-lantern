@@ -5,7 +5,7 @@ Thanks for helping! Start with "Where things live" below to find the file you wa
 ## Ground rules
 1. **TeX Lantern fully owns Markdown and formulas, and only Obsidian's built-in syntax.** It does not detect, depend on, or hand off to any other plugin. `registerPack` is only an interface kept for later.
 2. **Keep the layers clean.** Features never import each other, and OS-specific code lives only in `src/platform/`. The rules and the reasons are in [ARCHITECTURE.md](ARCHITECTURE.md); `npm test` checks them.
-3. **New features go in `src/features/<name>/`**, with their own rules, both languages and tests, registered through the `Feature` interface. **New AI back ends go in `src/ai/providers/`** and implement `AiProvider`.
+3. **New features go in `src/features/<name>/`**, with their own rules, both languages and tests, found by their folder (nothing to register). **New AI back ends go in `src/ai/providers/`** and implement `AiProvider`.
 4. **Hints are written for beginners.** No jargon (LaTeX, inline, YAML…), one thing per hint, and say what the user gets; the preview shows the result. Chinese text lives in the rule, English in the feature's own `en.ts`. Both languages are required.
 5. **Stay quiet where it matters.** Where the cursor is (text, formula, code block, inline code, money amount) is decided once, in `src/core/context.ts`. To add a "no hints here" case, change it there and add a test.
 6. **Don't steal keys.** Tab, Esc and Backspace are only taken while gray text or a template box is showing; never during IME composition, with a multi-line selection, in Canvas or inside table cells (`src/editor/guard.ts`).
@@ -16,10 +16,12 @@ Thanks for helping! Start with "Where things live" below to find the file you wa
    npm run check
    npm run lint
    npm test
+   npm run test:ui   # when you changed something you can see or click
    npm run build
    npm run smoke
    ```
    If you change a rule, add a matching check in that feature's `*.test.ts`.
+10. **Say it in the changelog.** One line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md), from the user's side.
 
 ## No Mac or Linux to test on?
 If you change `mac.ts`, `unix.ts` or `linux.ts` and can't test it yourself, say so in the pull request so someone with that machine can try it.
@@ -37,7 +39,8 @@ Layers and rules are in [ARCHITECTURE.md](ARCHITECTURE.md). By what you want to 
 | Guessing a whole formula (formula library, matching by name) | `src/features/formula-guess/` (library in `library.ts`) |
 | Practice levels: levels, checks, the card | `src/features/practice/` |
 | Where the cursor is, where to stay quiet | `src/core/context.ts` |
-| Feature order | `src/features/index.ts` |
+| Feature order | `order` in each feature's `index.ts` |
+| Styles | `src/styles/` (never `styles.css`: it is made from these) |
 | Habit ranking, learning from notes | `src/learning/` |
 | Gray text, hint box, keys | `src/editor/` |
 | Settings page, custom keys | `src/settings/` |
@@ -55,7 +58,7 @@ Layers and rules are in [ARCHITECTURE.md](ARCHITECTURE.md). By what you want to 
    - `stop()`: stop a long-running process (leave empty if there is none)
 2. Add it to the list in `src/ai/providers/index.ts`.
 
-The settings dropdown, the check / install / sign-in buttons and the AI key all pick it up; no other file needs to change.
+The settings dropdown, the check / install / sign-in buttons and the request box all pick it up; no other file needs to change.
 
 ## Mac, Windows, Linux and mobile
 All OS-specific code is in `src/platform/`, one file per system. Everything else uses `platform.xxx` and never checks the OS itself. So:
@@ -68,7 +71,7 @@ Current differences:
 | Use it | Tab | Tab | Tab | Tap "✓ Use it" (Tab on an external keyboard) |
 | Next / previous guess | Alt+] / Alt+[ | ⌃] / ⌃[ | Alt+] / Alt+[ | External keyboard Alt+] / Alt+[ |
 | Take one word | Ctrl+→ | ⌥→ | Ctrl+→ | External keyboard Ctrl+→ |
-| Ask AI (TeX Lantern's own key, changeable in settings) | Alt+/ | ⌃/ | Alt+/ | No key: `;;` and the "✓ Ask AI" button |
+| Lantern key (toolbar / discussion / lantern menu, changeable in settings) | Alt+/ | ⌃/ | Alt+/ | No key: the command "Open the lantern" on the editing toolbar; `;;` box has "Send ↵" / "✕" |
 | On an AI answer: one piece / piece back | Ctrl+→ / Ctrl+← | ⌥→ / ⌥← | Ctrl+→ / Ctrl+← | Buttons "↓ One piece" / "↶ Piece back" |
 | On an AI answer: version before / after | Alt+[ / Alt+] | ⌃[ / ⌃] | Alt+[ / Alt+] | Buttons "‹ Older" / "Newer ›" |
 | Which AI can run | Claude Code, Codex, API key | Same | Same | API key only (kept apart from the computer's choice) |
@@ -80,6 +83,7 @@ Current differences:
 ```
 npm install
 npm test         # structure check + all behavior tests
+npm run test:ui  # browser tests (needs Chrome)
 npm run build    # builds main.js (whitespace removed, names kept for readable errors)
 npm run smoke    # checks that main.js loads on desktop and mobile
 npm run dev      # unminified main.js for debugging

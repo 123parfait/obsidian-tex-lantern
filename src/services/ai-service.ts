@@ -1,6 +1,7 @@
 // The AI (Claude Code / Codex on this computer, or a web API with the user's key): asking it at the cursor (the AI hotkey), the cache of whole-
 // formula guesses, and the model lists for the settings. Whether AI may run by itself is decided in settings.ts
 // (aiMayRunByItself: the user agreed, AI found and working).
+import { noteTrouble } from "../platform/trouble";
 import { Notice } from "obsidian";
 import type { EditorState, StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
@@ -17,10 +18,10 @@ import { T } from "../i18n";
 import { CoachSettings, aiAnswersShown, aiMay } from "../settings/settings";
 import type { AiKind } from "../ai/usage";
 import type { AiMemory } from "../learning/ai-memory";
-import { AutoAi, autoAiAllowed } from "./ai-gate";
+import { AutoAi, autoAiAllowed } from "../editor/ai-gate";
 import { MAX_SELECTION, readSelectionAnswer, selectionPrompt, whereOf } from "./selection-rewrite";
 import { askedOn } from "./ask";
-import { NEEDS_FIX, aiErrorText, aiHintText } from "./ai-errors";
+import { NEEDS_FIX, aiErrorText, aiHintText } from "../i18n/ai-errors";
 
 /** What the AI part needs from the app. */
 export interface AiHost {
@@ -129,6 +130,7 @@ export class AiService {
 
   /** A request failed in a way the settings can fix: show the small ⚠ (and stop asking by itself with a wrong key). */
   noteFailure(msg: string) {
+    noteTrouble("ai", msg);
     if (NEEDS_FIX.includes(msg)) {
       this.host.reportSignedOut?.();
       // A wrong key stays wrong: no more requests by itself until it is changed in the settings
@@ -250,7 +252,7 @@ export class AiService {
       const list = await provider.models(exe);
       const was = this.host.settings.aiModels[provider.id]; // the model "default" used stays known until a new version
       if (list.length) { this.host.settings.aiModels[provider.id] = { version, list, actual: was?.version === version ? was.actual : undefined }; await this.host.saveNow(); }
-    } catch { /* keep the old list */ }
+    } catch (e) { noteTrouble("model-list", e); /* keep the old list */ }
   }
 
   /** Stop the AI programs (another model or program was chosen). */

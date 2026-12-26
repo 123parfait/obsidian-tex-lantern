@@ -1,0 +1,15 @@
+name: An idea / 想法
+description: Something that would make writing easier
+labels: [idea]
+body:
+  - type: textarea
+    id: moment
+    attributes:
+      label: When you were writing, what got in the way? / 写的时候，什么地方不顺手？
+      description: The moment itself, before any solution. 先说当时的情形，再说办法。
+    validations:
+      required: true
+  - type: textarea
+    id: wish
+    attributes:
+      label: What would you like to type or press, and what should happen? / 你想打什么、按什么，希望出现什么？

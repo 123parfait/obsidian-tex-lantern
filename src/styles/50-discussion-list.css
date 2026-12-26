@@ -1,0 +1,53 @@
+/* 「这篇笔记的讨论」: the list under the note (editor/past-panel.ts) */
+/* The list: a light frame, as tall as its rows, plain ⋯ (user 12-20); the row you are on is only a little darker */
+.tl-past-list { overflow: auto; min-height: 0; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: var(--background-primary); outline: none; }
+.tl-past-row { display: flex; gap: 10px; align-items: center; padding: 4px 8px 4px 10px; cursor: pointer; border-bottom: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border)); white-space: nowrap; }
+.tl-past-row:last-child { border-bottom: none; }
+.tl-past-row:hover, .tl-past-list:focus .tl-past-row.is-at { background: var(--background-modifier-hover); }
+.tl-past-req { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-normal); }
+.tl-past-where { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.tl-past-where.is-lost { color: var(--color-orange); }
+.tl-past-when { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tl-past-row button, .tl-past-acts button { display: inline-block; appearance: none; margin: 0; border: none; background: none; box-shadow: none; height: auto; min-height: 0; font: inherit; text-align: inherit; box-sizing: content-box; cursor: pointer; font-size: var(--font-ui-smaller); padding: 0 6px; border-radius: 4px; line-height: 1.6; color: var(--text-muted); }
+.tl-past-row button:hover, .tl-past-acts button:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.tl-past-row .tl-past-relink, .tl-past-acts .tl-past-relink { color: var(--color-orange); }
+.tl-past-row .tl-past-more { color: var(--text-muted); }
+.tl-past-row:not(:hover):not(.is-at) .tl-past-more { opacity: 0; }
+.tl-past-acts { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 2px 10px 6px 30px; border-bottom: 1px solid var(--background-modifier-border); }
+.tl-past-acts button.mod-warning { color: var(--text-error); }
+.tl-panel.is-list { min-height: 0; }
+.tl-past-empty { padding: 10px; color: var(--text-faint); }
+.tl-past-foot { padding-top: 4px; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+
+/* Clean up old request lines: the list to choose from */
+.tl-old-list { max-height: 50vh; overflow: auto; margin: 8px 0; border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 4px 8px; }
+.tl-old-row { display: flex; gap: 10px; align-items: center; padding: 6px 2px; border-bottom: 1px solid var(--background-modifier-border); }
+.tl-old-row:last-child { border-bottom: none; }
+.tl-old-text { flex: 1; min-width: 0; }
+.tl-old-unsure { font-size: var(--font-ui-smaller); color: var(--color-orange); white-space: nowrap; }
+.tl-old-do { flex: none; max-width: 45%; }
+.tl-old-foot { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.is-mobile .tl-old-row { flex-wrap: wrap; }
+.tl-old-req { font-family: var(--font-monospace); overflow-wrap: anywhere; }
+.tl-old-keep { color: var(--text-muted); font-size: var(--font-ui-smaller); margin-top: 1px; }
+.tl-import-total { font-weight: 500; margin-bottom: 4px; }
+.tl-import-sum { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.tl-import-sum li { display: flex; align-items: center; gap: 8px; }
+.tl-import-sum li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.tl-import-fresh::before { background: var(--color-green); }
+.tl-import-same::before { border: 1.5px solid var(--text-faint); box-sizing: border-box; }
+.tl-import-clash::before { background: var(--color-orange); }
+.tl-import-safe { color: var(--text-muted); font-size: var(--font-ui-smaller); margin-bottom: 4px; }
+.tl-import-list { max-height: 50vh; overflow: auto; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.tl-import-row { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 6px; }
+.tl-import-ask { grid-column: 1; font-weight: 500; overflow-wrap: anywhere; }
+.tl-import-side { grid-column: 1; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.tl-import-pick { grid-column: 2; grid-row: 1 / span 4; align-self: center; }
+.tl-import-look { grid-column: 1; justify-self: start; margin-top: 4px; padding: 0; border: none; background: none; box-shadow: none; color: var(--text-accent); font-size: var(--font-ui-smaller); cursor: pointer; }
+.tl-import-body { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.tl-import-side-col { min-width: 0; max-height: 260px; overflow: auto; }
+.tl-import-side-name { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: 4px; }
+.tl-import-round { padding: 4px 8px; margin-bottom: 4px; border-left: 2px solid var(--background-modifier-border); font-size: var(--font-ui-smaller); overflow-wrap: anywhere; }
+.tl-import-round.is-diff { border-left-color: var(--color-orange); }
+.tl-import-q { color: var(--text-muted); }
+.tl-import-a { white-space: pre-wrap; }

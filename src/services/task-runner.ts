@@ -3,13 +3,16 @@
 // long keeps only its whole pieces. Knows nothing about editors or what the note looks like.
 import type { AskHow } from "../ai/client";
 import { AskImage, NO_IMAGES } from "../ai/provider";
+import { type Tag, hideTags, lettersIn, readTags } from "../context/cite";
 import { hideSeen, splitSeen } from "../context/images";
 import { aiOffFor } from "../context/privacy";
-import { askedBack, needsContext } from "../context/prompts";
+import { askedBack, neededBack, needsContext } from "../context/prompts";
+import { T } from "../i18n";
 import { parallelFor } from "../settings/settings";
 import type { CoachSettings } from "../settings/settings";
 import type { RunHandle } from "../tasks/board";
 import { wholePieces } from "../tasks/pieces";
+import { thinkOf } from "../tasks/think";
 import type { Task } from "../tasks/types";
 import { ASK_TIMEOUT, DEEP_TIMEOUT, MAX_ANSWER, MAX_DEEP_ANSWER, readAskAnswer } from "./ask";
 
@@ -34,9 +37,10 @@ export const NO_NOTE = "NO_NOTE";
 
 /**
  * The one check right before anything is sent, as the settings are at that moment: a request that waited in the
- * queue, a retry and a follow-up all pass here, whatever was allowed when they were typed.
+ * queue, a retry and a follow-up all pass here, whatever was allowed when they were typed. Other notes that go along
+ * (「会读」) are checked the same way: one of them where AI is off now, and nothing is sent.
  */
-export const maySend = (host: RunnerHost, t: Pick<Task, "paths" | "auto">) => knownAndOn(t.paths, host.settings().aiOffPaths) && host.mayAsk(t.auto);
+export const maySend = (host: RunnerHost, t: Pick<Task, "paths" | "auto" | "read">) => knownAndOn([...t.paths, ...(t.read ?? []).map(r => r.path)], host.settings().aiOffPaths) && host.mayAsk(t.auto);
 
 /**
  * May anything of a note that had these paths leave? Only when each one is known and none is a place where AI is
@@ -60,13 +64,23 @@ const CHANGE_TIMEOUT = 90000;
  * long keeps its whole pieces. Claude Code / Codex have no such limit: there the prompt asks for a short answer.
  */
 const QUICK_TOKENS = 1200, LONG_TOKENS = 4000;
+/** An answer that says where its sentences come from (context/cite.ts) is this much longer before the tags are taken out. */
+const TAGS_ROOM = 1.6;
+
+/** Handed over apart from an answer (never for a question back): what AI said its sentences rest on, and what it read in pictures. */
+export interface Told { tags: Tag[]; seen: string }
+/** The answer without its tags; the tags count from its first letter (a ```markdown wrapper is not part of it). */
+export function untagged(raw: string): { answer: string; tags: Tag[] } {
+  const { text, tags } = readTags(raw), answer = readAskAnswer(text, Infinity) ?? "", skip = lettersIn(text.slice(0, Math.max(0, text.indexOf(answer))));
+  return { answer, tags: tags.map(t => ({ ...t, at: t.at - skip })) };
+}
 
 /**
  * Ask the AI for one task (prompt = what is sent, with its pictures); resolves with the answer, rejects with an Error
  * whose message is a short code. What AI read in the pictures, and a question back, are handed over apart (h.also).
  */
-export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prompt, images?: AskImage[]): Promise<string> {
-  const deep = t.mode === "deep", s = host.settings();
+export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prompt, images?: AskImage[], told?: (x: Told) => void): Promise<string> {
+  const deep = t.mode === "deep", s = host.settings(), think = thinkOf(t, !!images?.length), hard = think?.used === "high";
   if (!t.paths.length || t.paths.some(x => !x)) return Promise.reject(new Error(NO_NOTE)); // not known: never taken as allowed
   if (!maySend(host, t)) return Promise.reject(new Error(AI_OFF)); // nothing leaves, and no ⚠: nothing is broken
   // Selected text, or a change to an answer, comes back whole: it may be as long as what went in. The same for a
@@ -81,8 +95,8 @@ export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prom
   const arm = () => { window.clearTimeout(watch); watch = window.setTimeout(() => { quiet = true; stop?.(); }, sofar ? host.quiet?.idle ?? DEEP_IDLE : host.quiet?.first ?? DEEP_TIMEOUT); };
   if (deep) arm();
   return host.ask(prompt, {
-    kind: t.mode, auto: t.auto, parallel: true, effort: deep ? "high" : "low", model: deep ? s.aiModelDeep ?? undefined : undefined,
-    timeoutMs: deep ? DEEP_MAX : long ? CHANGE_TIMEOUT : ASK_TIMEOUT, maxTokens: long ? LONG_TOKENS : QUICK_TOKENS,
+    kind: t.mode, auto: t.auto, parallel: true, effort: hard ? "high" : "low", model: hard || images?.length ? s.aiModelDeep ?? undefined : undefined, // (pictures: the model that was asked whether it can see them)
+    timeoutMs: deep ? DEEP_MAX : long ? CHANGE_TIMEOUT : ASK_TIMEOUT, maxTokens: Math.round((long ? LONG_TOKENS : QUICK_TOKENS) * (t.sent?.length ? TAGS_ROOM : 1)),
     onStop: fn => { stop = fn; h.onCancel(fn); }, ...(images?.length ? { images } : {}), lanes: parallelFor(s),
     onCut: () => { stopped = true; },
     onPartial: text => {
@@ -90,18 +104,23 @@ export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prom
       const now = Date.now();
       if (now - shownAt < PARTIAL_EVERY) return;
       shownAt = now;
-      const part = readAskAnswer(hideSeen(text), max);
-      if (part) h.partial(part);
+      const part = readAskAnswer(hideTags(hideSeen(text)), max);
+      if (part && !/^\s*<(need|ask)>/i.test(part)) h.partial(part);
     },
   }).then(raw => {
     if (h.cancelled()) return ""; // cancelled, or the plugin was turned off meanwhile: touch nothing
     if (s.aiReady !== true) { s.aiReady = true; host.saveSoon(); } // it works (whether it may run by itself stays your choice)
     const { seen, answer: rest } = splitSeen(raw);
     if (seen) h.also({ seen });
+    if (think) h.also({ think });
     // AI asked back instead of answering: its question waits for your reply (never put into the note)
+    // …or said what it lacks from other notes: looked for on this computer (services/task-need.ts)
+    const need = neededBack(rest);
+    if (need) { h.also({ asked: true, need }); return T(`还缺：${need}`, `Missing: ${need}`); }
     const question = askedBack(rest);
     if (question) { h.also({ asked: true }); return question; }
-    const answer = readAskAnswer(rest, Infinity) ?? "";
+    const { answer, tags } = untagged(rest);
+    told?.({ tags, seen });
     if (!stopped && answer.length <= max) return answer;
     // Too long: what is whole is kept. Text that takes the place of your own (selected text, a formula) is
     // never put in half
@@ -112,8 +131,8 @@ export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prom
   }).catch((e: unknown) => {
     // Stopped by the watch: what is whole so far is the answer, said to be cut short; nothing yet = timed out
     if (quiet && !h.cancelled()) {
-      const part = t.selected !== undefined || t.math ? "" : wholePieces(readAskAnswer(splitSeen(sofar).answer, Infinity) ?? "", max, true);
-      if (part && !askedBack(part)) { h.short(); return part; }
+      const part = t.selected !== undefined || t.math ? "" : wholePieces(untagged(splitSeen(sofar).answer).answer, max, true);
+      if (part && !askedBack(part) && !neededBack(part)) { told?.({ ...untagged(splitSeen(sofar).answer), seen: "" }); h.short(); return part; }
       e = new Error("timeout");
     }
     const code = e instanceof Error ? e.message : String(e);

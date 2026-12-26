@@ -7,6 +7,7 @@ import type { SettingsCtx } from "../plugin-context";
 import { MathCtx, contextAt } from "../core";
 import { bracketMarks, emptyPairAt, formulaEnd, tabOutSkip } from "../features/math/edit";
 import { linkTabOutSkip } from "../features/markdown";
+import { matrixAt } from "./matrix-cells";
 import { renderPreviewInto } from "./widget";
 import { Ghost } from "./state";
 import { mayTakeKey, normalEditor } from "./guard";
@@ -63,7 +64,7 @@ class FormulaPreview extends WidgetType {
   toDOM() {
     const wrap = createSpan({ cls: "tl-ghost-wrap tl-live" });
     const box = wrap.createDiv({ cls: "tl-hint" });
-    renderPreviewInto(box.createDiv({ cls: "tl-preview" }), { tex: this.tex.replace(/\{\s*\}/g, "{\\square}"), display: this.display });
+    void renderPreviewInto(box.createDiv({ cls: "tl-preview" }), { tex: this.tex.replace(/\{\s*\}/g, "{\\square}"), display: this.display });
     return wrap;
   }
   ignoreEvent() { return true; }
@@ -90,7 +91,7 @@ export function makeMathView(plugin: SettingsCtx, ghost: StateField<Ghost | null
         ranges.push({ from: f.from + m.from, to: f.from + m.to, deco: Decoration.mark({ class: `tl-br tl-br-${m.depth % 3}` + (m.match ? " tl-br-match" : "") }) });
       // Obsidian's Live Preview already renders a $$ block under it while you edit, so only inline formulas need ours
       const own = !f.display || !view.state.field(editorLivePreviewField, false);
-      if (s.mathPreview && own && !view.state.field(ghost, false) && tex.trim() && view.hasFocus)
+      if (s.mathPreview && own && !matrixAt(view.state) && !view.state.field(ghost, false) && tex.trim() && view.hasFocus)
         ranges.push({ from: head, to: head, deco: Decoration.widget({ widget: new FormulaPreview(tex, f.display), side: 1 }) });
       return Decoration.set(ranges.map(r => r.deco.range(r.from, r.to)), true); // true = sort for us
     }

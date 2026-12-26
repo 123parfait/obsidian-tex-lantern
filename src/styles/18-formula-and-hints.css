@@ -1,0 +1,38 @@
+/* Live preview of the formula under the cursor (no "Tab" text, a little lighter than the hint box) */
+.tl-live .tl-hint {
+  opacity: 0.92;
+}
+/* Brackets in the formula you are in: one color per depth; the pair around the cursor stands out */
+.tl-br-0 { color: var(--color-blue); }
+.tl-br-1 { color: var(--color-purple); }
+.tl-br-2 { color: var(--color-orange); }
+.tl-br-match {
+  font-weight: 700;
+  background: var(--background-modifier-hover);
+  border-radius: 2px;
+}
+/* What a request sends along (note title, headings, tags, the discussion it goes on with): a quieter line */
+.tl-hint .tl-sends {
+  white-space: pre-line;
+  opacity: 0.75;
+  font-size: 0.95em;
+  margin-top: 1px;
+}
+/* Phones: the words wrap, but the box keeps the width they need (up to most of the screen). Its place is a
+   zero-width spot at the cursor, so without a width of its own it would shrink to one letter per line. */
+.is-mobile .tl-hint {
+  white-space: normal;
+  width: max-content;
+  max-width: min(80vw, 420px);
+}
+/* No room above the keyboard: over the line instead (editor/box-place.ts) */
+.is-mobile .tl-hint.tl-above { top: auto; bottom: calc(100% + 4px); }
+/* Moved left when it would run past the right edge of the note (editor/box-place.ts) */
+.tl-hint {
+  margin-left: var(--tl-shift, 0px);
+}
+/* Text after the cursor that Tab will replace */
+.tl-will-replace {
+  text-decoration: line-through;
+  opacity: 0.6;
+}

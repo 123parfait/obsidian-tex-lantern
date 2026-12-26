@@ -65,6 +65,7 @@ export const FORMULAS: [string[], string][] = [
   [["条件概率", "conditional probability"], "P(A \\mid B) = \\frac{P(A \\cap B)}{P(B)}"],
   [["全概率公式", "law of total probability"], "P(B) = \\sum_i P(B \\mid A_i)\\,P(A_i)"],
   [["期望", "数学期望", "expected value", "expectation"], "\\mathbb{E}[X] = \\sum_i x_i\\, p_i"],
+  [["平均值公式", "算术平均值", "算术平均数", "arithmetic mean", "mean formula"], "\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i"],
   [["方差", "variance"], "\\mathrm{Var}(X) = \\mathbb{E}[X^2] - (\\mathbb{E}[X])^2"],
   [["标准差", "standard deviation"], "\\sigma = \\sqrt{\\frac{1}{N} \\sum_{i=1}^{N} (x_i - \\mu)^2}"],
   [["样本均值", "sample mean"], "\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i"],

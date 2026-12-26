@@ -31,6 +31,9 @@ const make = (kind: string, text: string): Formatted => ({ kind, text: text.trim
 export function formatCommand(line: string): Formatted | null {
   const s = line.normalize("NFKC").replace(/[。.!！]+$/, "").trim();
   if (!s || s.length > MAX_TEXT + 16) return null;
+  // "二级标题 实验方法", "level 2 heading: Method": that heading, with the words in it
+  const h = /^([一二三四五六1-6])\s*级标题(?:\s*[:：]\s*|\s+)(.+)$/.exec(s) ?? /^(?:level\s*([1-6])\s*heading|h([1-6]))(?:\s*:\s*|\s+)(.+)$/i.exec(s);
+  if (h) { const name = h[h.length - 1].trim(), l = "一二三四五六".indexOf(h[1]) + 1 || Number(h[1] ?? h[2]); if (name.length <= MAX_TEXT && !/^#/.test(name)) return { kind: "heading", text: name, out: "#".repeat(l) + " " + name }; }
   for (const [kind, w] of Object.entries(FORMAT_WORDS)) {
     const zhVerb = alt(w.zhVerbs), zhNoun = alt(w.zhNouns), into = alt(ZH_INTO);
     // 把X加粗 / 把X变成粗体 / 将X设为标题

@@ -8,7 +8,7 @@ export { selectionSuggestions } from "./selection";
 export { hasTopic } from "./parse";
 
 export const intents: Feature = {
-  id: "intents",
+  id: "intents", order: 40,
   name: "Say what you want",
   zones: [],               // no rules in the main pipeline
   intents: INTENTS,
