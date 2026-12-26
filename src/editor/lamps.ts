@@ -71,11 +71,13 @@ export function lampWord(kind: LampKind): string {
  *  tablet, where nothing can be pointed at: an iPhone user took the green lantern for a lost answer (12-23). */
 const besideWord = (kind: LampKind) => !platform.touch && kind !== "fresh" ? "" : kind === "think" ? T("正在想…", "thinking…") : kind === "fresh" ? T("好了，点开看", platform.touch ? "ready, tap to read" : "ready, click to read") : kind === "fail" ? T("没问成，点开看", "failed, tap to see") : "";
 
-/** The lantern drawn once, then copied for every mark (none where there is no DOMParser: tests). */
+/** The lantern drawn once, then copied for every mark (none where there is no DOMParser: tests). Only the drawing: what a
+ *  picture file says about itself (where it comes from) stays in the file, or it would be text inside every mark. */
 let lampPic: Element | null | undefined;
 function lampPicture(): Element | null {
   if (lampPic === undefined) {
     const svg = typeof DOMParser === "undefined" ? null : new DOMParser().parseFromString(lampSvg, "image/svg+xml").documentElement;
+    svg?.querySelectorAll("metadata").forEach(m => m.remove());
     lampPic = svg && svg.nodeName.toLowerCase() === "svg" ? svg : null;
   }
   return lampPic;
