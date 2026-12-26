@@ -89,11 +89,11 @@ export class HabitsModal extends Modal {
         forget: () => { d.answers = d.answers.filter(x => x !== r); } })));
 
     section(T("你写在自己说法后面的公式", "Formulas you write after your own words"),
-      T("还没有。在同一个说法后面写过两次同一条公式（比如「三相功率 $P=…$」），再打这个说法就会提示它。", "Nothing yet. Write the same formula after the same words twice (like “Ohm's law: $V=IR$”), and those words bring it back."),
+      T("还没有。在同一个说法后面写过两次同一条公式（比如「欧姆定律 $U=IR$」），再打这个说法就会提示它。", "Nothing yet. Write the same formula after the same words twice (like “Ohm's law: $V=IR$”), and those words bring it back."),
       [...d.mine].sort((a, b) => b.t - a.t).map(e => ({ text: `${e.name}  →  ${e.tex.length > 60 ? e.tex.slice(0, 60) + "…" : e.tex}` + (e.lines.length < 2 ? T("（写过 1 次，再写一次就会提示）", " (written once; once more and it is offered)") : ""),
         forget: () => { d.mine = d.mine.filter(x => x !== e); } })));
 
-    section(T("你教的缩写", "Shortcuts you taught"), T(`还没有。打 ${p.settings.askTrigger}sxgl 就是三相功率 再按 Tab，就能教它一个。`, `None yet. Type ${p.settings.askTrigger}ohm means Ohm’s law and press Tab to teach one.`),
+    section(T("你教的缩写", "Shortcuts you taught"), T(`还没有。打 ${p.settings.askTrigger}，在框里写「omdl 就是欧姆定律」按 Enter，就能教它一个。`, `None yet. Type ${p.settings.askTrigger}, write “ohm means Ohm’s law” in the box and press Enter to teach one.`),
       Object.entries(d.short).reverse().map(([a, to]) => ({ text: `${a}  →  ${to}`, forget: () => { delete d.short[a]; } })));
 
     section(T("你自己的说法", "Your own words"), T("还没有。", "Nothing yet."),
@@ -113,7 +113,12 @@ export class HabitsModal extends Modal {
     section(T("不再提示的", "Hints you turned off"), T("没有。", "None."),
       d.muted.map(id => ({ text: labelOf(id) + T("（点 × 恢复）", " (× brings it back)"), forget: () => { d.muted = d.muted.filter(x => x !== id); delete d.skips[id]; } })));
 
-    // Export / import / reset
+    this.backup(el);
+  }
+
+  /** Export / import / reset. */
+  private backup(el: HTMLElement) {
+    const d = this.d, p = this.plugin;
     new Setting(el).setName(T("带到别的设备 / 重新开始", "Move to another device / start over")).setHeading();
     new Setting(el).setName(T("导出", "Export")).setDesc(T("复制成一段文字，在另一台设备的这里粘贴导入", "Copies everything as text; paste it here on another device"))
       .addButton(b => b.setButtonText(T("复制", "Copy")).onClick(() => {

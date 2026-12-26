@@ -1,6 +1,7 @@
 import { node } from "./node";
 import { OsPlatform } from "./types";
 import { envPath, plusFormat, run, unique } from "./shared";
+import { launchPlan, windowsPlan } from "./launch";
 
 export const windows: OsPlatform = {
   id: "windows",
@@ -22,9 +23,13 @@ export const windows: OsPlatform = {
     return unique(dirs);
   },
   childEnv: () => process.env,
-  // With shell: true, kill() only stops cmd.exe; take the whole tree down
+  // A .cmd runs inside cmd.exe, where kill() would only stop cmd.exe: take the whole tree down
   killTree(child) {
     if (child.pid) node.cp().spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+  },
+  launch(command, args, o) {
+    const dirs = unique([...windows.binDirs(), ...(o.env.PATH ?? o.env.Path ?? "").split(";")]);
+    return launchPlan(windowsPlan(command, args, dirs, p => node.fs().existsSync(p)), o);
   },
 
   install: {

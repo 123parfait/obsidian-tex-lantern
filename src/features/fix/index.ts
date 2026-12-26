@@ -6,7 +6,7 @@ export { lineProblem, noteProblems } from "./line-check";
 export type { LineFix } from "./line-check";
 
 export const fix: Feature = {
-  id: "fix",
+  id: "fix", order: 10,
   name: "Fix formulas",
   zones: ["text"],
   rules: ({ ctx, lineBefore, pos }) => ctx.mode === "none" && lineBefore.endsWith("$") ? fixJustClosed(lineBefore, pos) : null,

@@ -4,7 +4,7 @@
 import { eq } from "./harness";
 import { fakeApp } from "./fake-app";
 import { setLang } from "../src/i18n";
-import type { TextAt } from "../src/services/suggestion-service";
+import type { TextAt } from "../src/services/text-at";
 
 /** Text before the cursor (the last line is the current line), optional text after it on the same line. */
 const at = (before: string, after = "", nextLine: string | null = null): TextAt =>

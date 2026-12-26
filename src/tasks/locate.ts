@@ -47,3 +47,25 @@ export function locate(doc: string, source: string, last: number, taken: Place[]
   }
   return tie ? null : best;
 }
+
+/**
+ * Where a request from the request box stood (it was never in the text): the one place where the text on its left
+ * and on its right are as they were when last seen. Several such places: the nearest, unless two are equally near.
+ * Not found (the text around it was changed while the note was closed): null, never a guess.
+ */
+export function locatePoint(doc: string, around: Around | undefined, last: number, taken: Place[] = [], middle = ""): number | null {
+  if (!around || (!around.left && !around.right && !middle)) return null;
+  let best: number | null = null, bestGap = Infinity, tie = false;
+  // `middle`: the selected text a request is about, between the left text and the place
+  const key = around.left + middle + around.right;
+  for (let i = doc.indexOf(key); i >= 0; i = doc.indexOf(key, i + 1)) {
+    const at = i + around.left.length + middle.length;
+    // the left text must reach the start of the note when it was shorter than it could be, and the same for the right
+    if (around.left.length < AROUND && i !== 0) continue;
+    if (around.right.length < AROUND && at + around.right.length !== doc.length) continue;
+    if (taken.some(p => p.from === at && p.to === at)) continue;
+    const gap = Math.abs(at - last);
+    if (gap < bestGap) { best = at; bestGap = gap; tie = false; } else if (gap === bestGap) tie = true;
+  }
+  return tie ? null : best;
+}

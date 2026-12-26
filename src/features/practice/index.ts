@@ -7,4 +7,4 @@ export type { PracticeProgress } from "./progress";
 export { welcomeName, welcomeNames, welcomeText } from "./welcome";
 
 /** Registered like every feature; its checks run from the practice service, not the suggestion pipeline. */
-export const practice: Feature = { id: "practice", name: "Practice levels", zones: [] };
+export const practice: Feature = { id: "practice", order: 60, name: "Practice levels", zones: [] };

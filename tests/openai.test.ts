@@ -4,9 +4,9 @@
 import { eq } from "./harness";
 import { API_PRESETS, apiBase, httpError, modelsFor, openai, openAiUsage, presetOf, setPost } from "../src/ai/providers/openai";
 import { AiClient } from "../src/ai/client";
-import { getApiKey, secretId, setApiKey } from "../src/settings/api-key";
-import { checkAi, problemText } from "../src/services/ai-health";
-import { aiErrorText } from "../src/services/ai-errors";
+import { forgetSessionKeys, getApiKey, moveOldKeys, secretId, setApiKey } from "../src/settings/api-key";
+import { checkAi, problemText } from "../src/ai/health";
+import { aiErrorText } from "../src/i18n/ai-errors";
 import { migrateSettings } from "../src/settings/settings";
 import { getProvider } from "../src/ai/providers";
 import { setLang } from "../src/i18n";
@@ -87,24 +87,38 @@ await (async () => {
 })();
 g.window = oldWindow;
 
-// Keys: Obsidian's secret storage when it has one, else the plugin's settings
+// Keys: Obsidian's secret storage when it has one; never data.json (0.5.3, design baseline 1.0)
 {
+  forgetSessionKeys();
   eq("secret id from the address", secretId("https://api.deepseek.com/v1"), "tex-lantern-api-deepseek-com");
   eq("secret id for no address", secretId(""), "tex-lantern-api");
   const store: Record<string, string> = {};
   const newApp = { secretStorage: { getSecret: (id: string) => store[id] ?? null, setSecret: (id: string, v: string) => { store[id] = v; } } } as unknown as App;
   const s = migrateSettings(null);
-  eq("new Obsidian: key goes to the secret storage", [setApiKey(newApp, s, "https://api.deepseek.com", " sk-1 "), store["tex-lantern-api-deepseek-com"], Object.keys(s.aiKeys).length], [true, "sk-1", 0]);
+  eq("new Obsidian: key goes to the secret storage", [setApiKey(newApp, s, "https://api.deepseek.com", " sk-1 "), store["tex-lantern-api-deepseek-com"], Object.keys(s.aiKeys).length], ["secret", "sk-1", 0]);
   eq("new Obsidian: read back", getApiKey(newApp, s, "https://api.deepseek.com/"), "sk-1");
   eq("each service keeps its own key", getApiKey(newApp, s, "https://api.moonshot.cn/v1"), "");
   const oldApp = {} as App;
-  eq("old Obsidian: kept in the settings", [setApiKey(oldApp, s, "https://api.moonshot.cn/v1", "sk-2"), s.aiKeys["tex-lantern-api-moonshot-cn"]], [false, "sk-2"]);
-  eq("old Obsidian: read back", getApiKey(oldApp, s, "https://api.moonshot.cn/v1"), "sk-2");
-  setApiKey(oldApp, s, "https://api.moonshot.cn/v1", "");
-  eq("empty = forgotten", s.aiKeys["tex-lantern-api-moonshot-cn"], undefined);
-  setApiKey(oldApp, s, "https://api.deepseek.com", "sk-old");
-  setApiKey(newApp, s, "https://api.deepseek.com", "sk-new");
-  eq("moving to the secret storage removes the copy in the settings", s.aiKeys["tex-lantern-api-deepseek-com"], undefined);
+  eq("old Obsidian: this run only, nothing in the settings", [setApiKey(oldApp, s, "https://api.moonshot.cn/v1", "sk-2"), s.aiKeys, getApiKey(oldApp, s, "https://api.moonshot.cn/v1")], ["session", {}, "sk-2"]);
+  forgetSessionKeys();
+  eq("old Obsidian: gone after a restart", getApiKey(oldApp, s, "https://api.moonshot.cn/v1"), "");
+  // the secret storage refuses (throws) or does not keep it
+  const badApp = { secretStorage: { getSecret: () => null, setSecret: () => { throw new Error("no"); } } } as unknown as App;
+  eq("storage fails: said (failed), this run only, never the settings", [setApiKey(badApp, s, "https://api.kimi.com", "sk-3"), s.aiKeys, getApiKey(badApp, s, "https://api.kimi.com")], ["failed", {}, "sk-3"]);
+  const lossy = { secretStorage: { getSecret: () => null, setSecret: () => { /* drops it */ } } } as unknown as App;
+  eq("storage takes it but cannot give it back: failed too", setApiKey(lossy, s, "https://api.kimi.com", "sk-4"), "failed");
+  forgetSessionKeys();
+  // old keys from 0.5.2 and older
+  const s2 = migrateSettings({ aiKeys: { "tex-lantern-api-deepseek-com": "sk-old", "tex-lantern-x": "" } });
+  eq("old keys: moved and read back, then out of the settings", [moveOldKeys(newApp, s2), s2.aiKeys, store["tex-lantern-api-deepseek-com"]], [{ moved: 1, session: 0, failed: 0 }, {}, "sk-old"]);
+  const s3 = migrateSettings({ aiKeys: { "tex-lantern-api-deepseek-com": "sk-old" } });
+  eq("old keys on old Obsidian: left untouched, used this run", [moveOldKeys(oldApp, s3), s3.aiKeys, getApiKey(oldApp, s3, "https://api.deepseek.com")], [{ moved: 0, session: 1, failed: 0 }, { "tex-lantern-api-deepseek-com": "sk-old" }, "sk-old"]);
+  setApiKey(oldApp, s3, "https://api.deepseek.com", "sk-typed");
+  eq("…changing the key takes the old copy out of the settings", s3.aiKeys, {});
+  forgetSessionKeys();
+  const s4 = migrateSettings({ aiKeys: { "tex-lantern-api-deepseek-com": "sk-old" } });
+  eq("old keys, storage fails: left untouched, used this run", [moveOldKeys(badApp, s4), s4.aiKeys["tex-lantern-api-deepseek-com"]], [{ moved: 0, session: 0, failed: 1 }, "sk-old"]);
+  forgetSessionKeys();
   const raw = migrateSettings({ aiKeys: { a: "x", b: 3 }, aiBaseUrl: 5 });
   eq("settings: odd saved values cleaned", [raw.aiKeys, raw.aiBaseUrl], [{ a: "x" }, ""]);
 }

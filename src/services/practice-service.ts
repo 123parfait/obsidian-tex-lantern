@@ -1,11 +1,12 @@
-// The practice levels: the first-run welcome (do you know Markdown? then AI setup, both can be skipped), the practice
+// The practice levels: the first run (the one-minute try note, features/practice/trial.ts), the practice
 // note (where it lives, opening it, never a second copy, keeping an older note up to date), and the progress:
 // typing in the note is checked after a short pause, a right answer turns the card green and the next level starts.
 // The cards themselves are drawn in the note by editor/practice-cards.ts.
+import { leaveTable } from "../editor/table-focus";
 import { App, Editor, EventRef, MarkdownView, Notice, TFile, TFolder, WorkspaceLeaf, debounce, normalizePath } from "obsidian";
 import { Check, addLevel, headingOf, levelLine, levelsFor, practiceArea, prepareNote, welcomeName, welcomeNames, welcomeText } from "../features/practice";
 import { CardAction, CardHost, CardState, refreshCards } from "../editor/practice-cards";
-import { WelcomeChoice, WelcomeModal } from "../ui/welcome-modal";
+import { trialName, trialNames, trialText } from "../features/practice/trial";
 import { LANG, T } from "../i18n";
 import { platform } from "../platform";
 import type { CoachSettings } from "../settings/settings";
@@ -190,48 +191,44 @@ export class PracticeService implements CardHost {
     await this.open();
   }
 
-  /** First run: "do you know Markdown?", then AI setup (desktop), then the practice note for those who want it. */
+  /**
+   * First run (0.5.3): the one-minute try note opens, nothing to choose first (design baseline 1.0). Its last card
+   * offers "start writing" and "explore more" (the levels). Nothing about AI until a step worked.
+   */
   firstRun() {
     const s = this.host.settings;
     this.host.app.workspace.detachLeavesOfType(OLD_VIEW);
-    // levelsShown is new in 0.2.0: people who saw the old practice note still get the levels once
-    if (s.levelsShown) return;
-    // No AI step at the start (user 12-19): what works locally comes first; the AI window opens the first time you
-    // press Tab on ;; with AI off, or from the settings
-    const aiNext = false;
-    new WelcomeModal(this.host.app, aiNext, c => void this.chose(c, aiNext)).open();
-  }
-
-  private async chose(c: WelcomeChoice, aiNext: boolean) {
-    const s = this.host.settings;
+    if (s.levelsShown) return; // seen the welcome of an earlier version, or this one
     s.onboarded = true;
     s.levelsShown = true;
-    if (c === "know") {
-      // Knows Markdown: fewer hints, and the basics count as learned (their explanations go after a few uses)
-      if (s.fadeAfter > 3 || s.fadeAfter === 0) s.fadeAfter = 3;
-      for (const L of this.levels) if (L.stage === "basic") for (const id of L.rules) s.learned[id] = Math.max(s.learned[id] ?? 0, s.fadeAfter);
-    }
-    await this.host.saveNow();
-    if (c === "closed") return; // closing the window skips everything (all of it is in the settings)
-    const next = () => { if (c === "learn") void this.open(); };
-    if (aiNext) this.host.openAiSetup(next);
-    else next();
+    void this.host.saveNow().then(() => this.openTrial());
   }
-}
 
-/**
- * A table you just wrote is edited in its own little cell editor inside the note's editor: the keyboard stays there
- * even when the note's cursor moves, and focusing the note does nothing (it counts as focused already), so the next
- * level's words went into the old table (user 12-19, twice). The keys go to the note's own text, checked again two
- * frames later (the table may take them back as it redraws), at most three times.
- */
-export function leaveTable(leaf: WorkspaceLeaf, tries = 3) {
-  const cm = (leaf.view as unknown as { editor?: { cm?: { contentDOM: HTMLElement } } }).editor?.cm;
-  const doc = leaf.view.containerEl.ownerDocument, win = doc.defaultView ?? window;
-  const inTable = () => { const el = doc.activeElement as HTMLElement | null; return !!el && leaf.view.containerEl.contains(el) && !!el.closest(".cm-table-widget, .table-cell-wrapper, table"); };
-  if (inTable()) {
-    (doc.activeElement as HTMLElement).blur();
-    cm?.contentDOM.focus({ preventScroll: true });
+  /** The one-minute try note: in the practice folder, made once (either language), opened with the cursor on step 1. */
+  async openTrial() {
+    const app = this.host.app, vault = app.vault, folder = this.folder();
+    const at = (name: string) => normalizePath(folder ? `${folder}/${name}` : name);
+    let file = vault.getMarkdownFiles().find(f => trialNames.includes(f.name)) ?? null;
+    if (!file) {
+      if (folder && !(vault.getAbstractFileByPath(folder) instanceof TFolder)) await vault.createFolder(folder);
+      file = await vault.create(at(trialName(this.zh)), trialText(this.zh, platform.touch));
+    }
+    const leaf = app.workspace.getLeaf(false);
+    await leaf.openFile(file);
+    const ed = leaf.view instanceof MarkdownView ? leaf.view.editor : null;
+    if (!ed) return;
+    // the empty line under step 1
+    for (let i = 0; i <= ed.lastLine(); i++) if (/^①/.test(ed.getLine(i))) { ed.setCursor({ line: i + 1, ch: 0 }); break; }
+    ed.focus();
   }
-  if (tries > 1) win.requestAnimationFrame(() => win.requestAnimationFrame(() => { if (inTable()) leaveTable(leaf, tries - 1); }));
+
+  /** The try's buttons: a new empty note to write in. */
+  async newNote() {
+    const app = this.host.app;
+    const parent = app.fileManager.getNewFileParent("");
+    const base = T("未命名", "Untitled");
+    let name = normalizePath(`${parent.path === "/" ? "" : parent.path + "/"}${base}.md`), n = 1;
+    while (app.vault.getAbstractFileByPath(name)) name = normalizePath(`${parent.path === "/" ? "" : parent.path + "/"}${base} ${n++}.md`);
+    await app.workspace.getLeaf(false).openFile(await app.vault.create(name, ""));
+  }
 }

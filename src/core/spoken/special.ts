@@ -7,8 +7,12 @@ type Read = (text: string) => string | null;
 const N = "([A-Za-z0-9]{1,3})";
 const both = (a: string | null, b: string | null, f: (a: string, b: string) => string) => a !== null && b !== null ? f(a, b) : null;
 
+/** A number with a unit that is hard to type. */
+const UNITS: Record<string, string> = { 摄氏度: "^\\circ\\mathrm{C}", 华氏度: "^\\circ\\mathrm{F}", 微米: "\\,\\mu\\mathrm{m}", 微秒: "\\,\\mu\\mathrm{s}", 微升: "\\,\\mu\\mathrm{L}", 微克: "\\,\\mu\\mathrm{g}", 微法: "\\,\\mu\\mathrm{F}", 毫安: "\\,\\mathrm{mA}", 欧姆: "\\,\\Omega", 千欧: "\\,\\mathrm{k}\\Omega" };
+
 const RULES: [RegExp, (m: RegExpExecArray, read: Read) => string | null][] = [
   [new RegExp(`^(?:组合数\\s*C?|C)(?:\\s*_\\s*|\\s+)\\{?${N}\\}?(?:\\s*\\^\\s*|\\s+)\\{?${N}\\}?$`), m => `\\binom{${m[1]}}{${m[2]}}`],
+  [new RegExp(`^(-?\\d+(?:\\.\\d+)?)\\s*(${Object.keys(UNITS).join("|")})$`), m => m[1] + UNITS[m[2]]],
   [new RegExp(`^${N}\\s*选\\s*${N}$`), m => `\\binom{${m[1]}}{${m[2]}}`],
   [new RegExp(`^从\\s*${N}\\s*个(?:里|中|当中)?(?:选|取|挑)出?\\s*${N}\\s*个$`), m => `\\binom{${m[1]}}{${m[2]}}`],
   [new RegExp(`^(?:排列数\\s*A?|A)(?:\\s*_\\s*|\\s+)\\{?${N}\\}?(?:\\s*\\^\\s*|\\s+)\\{?${N}\\}?$`), m => `A_{${m[1]}}^{${m[2]}}`],

@@ -1,0 +1,37 @@
+// A phone-sized touch screen: nothing by itself, menus inside the screen, buttons that need no keys.
+import { start } from "../kit.mjs";
+const { page, L, sleep, eq, cdp, finish } = await start("editor", { width: 390, height: 640, isMobile: true, hasTouch: true });
+await page.addStyleTag({ content: "#ed{width:380px !important;margin-left:4px} #ed .cm-content{padding-left:8px !important}" });
+const inside = (r, w, h) => r[0] >= 0 && r[1] >= 0 && r[2] <= w && r[3] <= h;
+await L("setOn", false); // a phone: nothing shows by itself
+await L("set", "# 节\n\n一行正文写在这里，比较长的一行，会在手机上折成两行", 12);
+await sleep(600);
+eq("phone: no lantern by itself on an empty line", await L("lantern"), false);
+await L("ask"); await sleep(60);
+const mb = await L("menuBox");
+eq("phone toolbar command: the lantern menu opens, inside the screen", mb && inside(mb.m, mb.w, mb.h), true);
+eq("phone: its card is on the screen too", mb?.c ? inside(mb.c, mb.w, mb.h) : true, true);
+await page.shot("p6-phone-menu");
+await page.touchscreen.tap(...(await L("item", "todo"))); await sleep(100);
+eq("tap 待办: a to-do list under the line, the line untouched", (await L("doc")).split("\n").slice(2, 4), ["一行正文写在这里，比较长的一行，会在手机上折成两行", "- [ ] "]);
+await L("set", "函数极限的定义在这里", 0); await L("select", 0, 4); await L("ask"); await sleep(80);
+const br = await L("barRect");
+eq("phone: selected text + the command: the toolbar, inside the screen", br && br[0] >= 0 && br[2] <= br[4], true);
+await page.shot("p6-phone-bar");
+await page.touchscreen.tap(...(await L("btn", "B"))); await sleep(100);
+eq("tap B: bold", await L("doc"), "**函数极限**的定义在这里");
+await L("set", "x".repeat(10) + "\n".repeat(30) + "最后一行", 41); await page.evaluate(() => window.scrollTo(0, 99999)); await sleep(50);
+await L("ask"); await sleep(60);
+const mb2 = await L("menuBox");
+eq("phone, line at the bottom: the menu stays on the screen", mb2 && inside(mb2.m, mb2.w, mb2.h), true); console.log(JSON.stringify(mb2));
+await L("set", "正文", 2); await page.keyboard.press("Semicolon"); await page.keyboard.press("Semicolon"); await sleep(150);
+eq("phone: the request stands on the keyboard, with buttons instead of Tab / Esc", [await L("boxLabels"), await page.evaluate(() => document.querySelectorAll(".cm-content .tl-askbox").length)], [["tl-comp-seg", "tl-comp-ref", "tl-comp-more", "is-empty"], 0]);
+await page.touchscreen.tap(...(await L("boxBtn", "send"))); await sleep(80);
+eq("phone: 发送 with nothing written says so, the box stays", (await L("box")) !== null, true);
+await cdp.send("Input.insertText", { text: "解释一下" }); await sleep(60);
+await page.touchscreen.tap(...(await L("boxBtn", "send"))); await sleep(120);
+eq("phone: 发送 sends what is written, the box goes, the note unchanged", [await L("sent"), await L("box"), await L("doc")], [["解释一下"], null, "正文"]);
+await page.keyboard.press("Semicolon"); await page.keyboard.press("Semicolon"); await sleep(150);
+await page.touchscreen.tap(60, 40); await sleep(300);
+eq("phone: a tap in the note with an empty box: closed, nothing written (T1: signs never come back)", [await L("box"), await L("doc")], [null, "正文"]);
+await finish();

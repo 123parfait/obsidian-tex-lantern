@@ -1,5 +1,5 @@
 // Formulas: commands, words, next steps, ^{}, fractions, brackets, Tab-out / pair helpers.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq, first } from "../../../tests/harness";
 import { enHint, suggest } from "../../core";
 import { setLang } from "../../i18n";

@@ -2,7 +2,8 @@
 // not keep what the answers are: that is the discussion layer's (discuss/rounds.ts), told through `settle`.
 // Nothing here polls: it only acts when a task is added, ends or is cancelled, and with no tasks it holds nothing
 // and runs nothing. No Obsidian, no editor.
-import { Limits, MAX_DEEP, MAX_RUNNING, NextRound, Task, TaskEnd, TaskSpec } from "./types";
+import type { Mark, Source } from "../core/source";
+import { Limits, MAX_DEEP, MAX_RUNNING, NextRound, Task, TaskEnd, TaskSpec, Think, ThinkPick } from "./types";
 
 /** How often quick tasks may go before a waiting deep one. */
 const DEEP_PASSED = 2;
@@ -22,7 +23,10 @@ export interface RunHandle {
 }
 
 /** More about an answer: what AI read in the pictures, and whether it asked back instead of answering. */
-export interface AnswerMore { seen?: string; asked?: boolean }
+export interface AnswerMore { seen?: string; asked?: boolean; /** What it lacks from other notes (its key words). */ need?: string;
+  /** What it rests on, compared with what was sent (services/task-check.ts); none = it was not compared. */ sources?: Source[]; marks?: Mark[];
+  /** Where numbers stand that AI gave when nothing went along to compare with. */ loose?: [number, number][];
+  /** 思考: what was chosen for it and what it was really asked with (";;;" only). */ think?: { chosen: ThinkPick; used: Think } }
 
 /** Asks the AI for one task; resolves with the answer, rejects with an Error whose message is a short code. */
 export type Runner = (task: Task, handle: RunHandle) => Promise<string>;
@@ -97,7 +101,7 @@ export class TaskBoard {
   again(id: number, next?: NextRound): boolean {
     const t = this.tasks.get(id);
     if (!t || t.state === "queued" || t.state === "running") return false;
-    if (next) { t.mode = next.mode; t.prompt = next.prompt; t.source = next.source; t.asking = next.request; t.quote = next.quote; t.round++; }
+    if (next) { t.mode = next.mode; t.prompt = next.prompt; t.source = next.source; t.asking = next.request; t.quote = next.quote; t.sent = next.sent ?? t.sent; t.partly = next.partly ?? t.partly; t.selected = next.selected ?? t.selected; t.fresh = next.fresh; t.round++; }
     t.state = "queued"; t.error = ""; t.partial = "";
     this.tell(t);
     this.pump();

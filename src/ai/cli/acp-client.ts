@@ -9,6 +9,7 @@ import { NO_IMAGES, type AskImage, type Effort } from "../provider";
 import type { TokenUsage } from "../usage";
 import { MODEL_UNAVAILABLE, NOT_SIGNED_IN, authProblem, type WarmLevel } from "./process";
 import type { WarmProc } from "./warm-pool";
+import { onText } from "./on-text";
 
 /** The protocol version TeX Lantern speaks. */
 export const ACP_VERSION = 1;
@@ -72,11 +73,10 @@ export class AcpAgent implements WarmProc {
     // An empty folder of its own: nothing of yours is where it starts
     const os = node.os(), fs = node.fs();
     try { this.home = fs.mkdtempSync(node.path().join(os.tmpdir(), "tex-lantern-acp-")); } catch { this.home = os.tmpdir(); }
-    const q = (s: string) => (/[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
-    const child = node.cp().spawn(q(this.exe), this.args.map(q), { shell: true, cwd: this.home, windowsHide: true, env: platform.childEnv() });
+    const child = platform.launch(this.exe, this.args, { cwd: this.home, env: platform.childEnv() });
     this.child = child;
-    child.stdout?.on("data", (d: Buffer) => this.onData(d.toString()));
-    child.stderr?.on("data", (d: Buffer) => { this.stderr = (this.stderr + d.toString()).slice(-600); });
+    onText(child.stdout, d => this.onData(d));
+    onText(child.stderr, d => { this.stderr = (this.stderr + d).slice(-600); });
     const fail = (why: string) => {
       this.dead = true;
       for (const c of this.calls.values()) c.no(new Error(why));

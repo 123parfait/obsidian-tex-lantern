@@ -5,6 +5,7 @@
 // fields are always THIS device's, so the rest of the code never asks which device it is: on a phone the two are
 // swapped when the file is read (forDevice) and swapped back when it is written (forFile). No Obsidian here.
 import type { CoachSettings } from "./settings";
+import { MODEL_NAME } from "../ai/provider";
 
 /** The AI choices each kind of device keeps for itself (the yes to AI is one of them). */
 export const DEVICE_KEYS = ["aiBackend", "aiModel", "aiModelDeep", "aiBaseUrl", "aiConsent", "aiReady"] as const;
@@ -33,6 +34,9 @@ export function forDevice(s: CoachSettings, phone: boolean, usable: (backend: st
     s.aiPhone = computer; // held while this phone runs, written back to its own place by forFile
   }
   if (s.aiBackend !== "off" && !usable(s.aiBackend)) { s.aiBackend = "off"; s.aiReady = null; }
+  // A model name goes to a program as an argument: one with other characters (a changed settings file) is not used
+  if (!MODEL_NAME.test(s.aiModel)) s.aiModel = "";
+  if (s.aiModelDeep !== null && !MODEL_NAME.test(s.aiModelDeep)) s.aiModelDeep = null;
   return s;
 }
 

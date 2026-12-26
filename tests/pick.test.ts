@@ -118,3 +118,16 @@ import { litOf, paraOf, pickMove, pickToggle as toggle2, pickedText as text2 } f
   s = { at: 5, picked: new Set() };
   eq("para: ↓ past the last item leaves the answer; → stays in it", [pickMove(items, s, "down"), (m("right"), m("right"), litOf(items, s))], [6, [5]]);
 }
+{
+  const { pickTake } = await import("../src/tasks/pick");
+  const items = pickItems("One. Two. Three.\n\nFour. Five.");
+  let s: Picking = { at: 0, picked: new Set() };
+  s = pickTake(items, s, true);
+  eq("Enter: the lit one is kept, the light goes on", [[...s.picked], s.at], [[0], 1]);
+  s = pickTake(items, s, false);
+  eq("Shift+Enter: skipped, nothing kept, the light goes on", [[...s.picked], s.at], [[0], 2]);
+  s = pickTake(items, { at: 3, picked: s.picked, whole: true }, true);
+  eq("Enter on a lit paragraph: all of it kept; at the end the light stays", [[...s.picked].sort(), s.at], [[0, 3, 4], 3]);
+  s = pickTake(items, { at: 0, picked: s.picked }, false);
+  eq("Shift+Enter on a kept one lets it go", [...s.picked].sort(), [3, 4]);
+}

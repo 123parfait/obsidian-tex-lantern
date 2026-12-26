@@ -9,7 +9,8 @@ const FUNCS = "sin|cos|tan|cot|log|ln|exp";
 const ARG = String.raw`(?:\d+(?:\.\d+)?|[A-Za-z]|\([^()]*\))`;
 // Command names written without the backslash, only where they are clearly math (followed by a number or brackets)
 const CMDLIKE = String.raw`(?:sqrt\s*${ARG}|frac\d\d|(?:${FUNCS})\s*(?:\([^()]*\)|[A-Za-z0-9]+))`;
-const SIMPLE = String.raw`(?:[A-Za-z0-9.π]+|\([^()]*\))`;
+// "f(x)" is one thing; else letters and digits, or brackets
+const SIMPLE = String.raw`(?:[A-Za-z]\([^()=<>]*\)|[A-Za-z0-9.π]+|\([^()]*\))`;
 const OPERAND = `(?:${CMDLIKE}|${SIMPLE})`;
 const POST = "(?:的?平方|的?立方|开根号| ?squared| ?cubed)";
 const PRE = "(?:开根号|根号)";
@@ -78,6 +79,20 @@ export function plainMath(raw: string): { start: number; tex: string; square: ""
   const only = src.match(new RegExp(`^(${OPERAND})(的?平方|的?立方| ?squared| ?cubed)$`));
   const used = fixed.filter(([, good]) => src.includes(good));
   return { start: start + offset, tex: toTex(src), square: only ? (/平方|squared/.test(only[2]) ? "2" : "3") : "", fixed: used };
+}
+
+/**
+ * The same, and the equations right before it that belong to it: "设x=3，y=4" is x=3 and y=4, each a formula of its own
+ * with the comma between them left as text (null = nothing before it).
+ */
+export function mathChain(raw: string, last: { start: number; tex: string }): { start: number; tex: string } | null {
+  let { start, tex } = last;
+  for (let n = 0; n < 4 && /=/.test(tex); n++) {
+    const sep = /(?:\s*[，,、；]\s*|\s*和\s*)$/.exec(raw.slice(0, start)), pre = sep ? raw.slice(0, sep.index) : "", m = sep ? plainMath(pre) : null;
+    if (!sep || !m || !/=/.test(m.tex) || m.fixed.length) break;
+    tex = m.tex + "$" + sep[0] + "$" + tex; start = m.start;
+  }
+  return start === last.start ? null : { start, tex };
 }
 
 /** A file path: drive letter, folders split by \ or /, or a file name ending. */

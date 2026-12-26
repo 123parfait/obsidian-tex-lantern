@@ -1,10 +1,18 @@
-// A note is opened again (also after Obsidian was closed): the deep discussions kept on this device for it come back.
-// Its ";;;" line still there, unchanged → the discussion waits there with its answers, as before. Its answer went into
-// the note → the discussion is found through that answer. Neither → the record goes (its request line is gone).
-// Nothing is sent from here; a discussion that comes back is checked like a new one before anything is sent.
+// A note is opened again (also after Obsidian was closed, or after it changed elsewhere): the discussions kept on this
+// device for it come back where they were asked. Not taken yet → the discussion waits there with its answers (found by
+// the text around its place; an old ";;;" line also by its own text). Its answer went into the note → found through
+// that answer and the text before it. Not found for sure → it stays kept as lost ("原文位置已失效", design baseline
+// 1.0): never put somewhere by guessing, tried again each time its note is opened. Nothing is sent from here.
+import type { StateEffect } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { setPending } from "../editor/talk-pending";
 import type { KeptTalk } from "../discuss/history";
 import type { Talks } from "../discuss/talks";
+import { asPut } from "../discuss/to-note";
+import { answerRange, relocate, type Held } from "../discuss/relocate";
+import { findAnchor, noteSum } from "../core/anchor";
+import { headingsAt } from "../context/identity";
+import { anchorTalk, talkAnchors } from "../editor/talk-anchors";
 import { markTask, taskMarks } from "../editor/task-marks";
 import type { TaskBoard } from "../tasks/board";
 import { locate } from "../tasks/locate";
@@ -18,57 +26,166 @@ export interface ReviveHost {
   noteOf(view: EditorView): string;
   /** A request mark was put at `from` (remembered for finding it again). */
   placed(id: number, from: number): void;
+  /** Is there a note at this path (false: it was moved or deleted outside Obsidian)? */
+  noteExists?(path: string): boolean;
 }
 
-/** Talk numbers for discussions brought back without a request line (their answer is in the note): below 0, never a task's. */
+/**
+ * A note with nothing kept for it, whose text is exactly that of a note gone from the vault (moved or renamed outside
+ * Obsidian, so no rename was seen): that note's discussions and AI traces move here (the fingerprint, spec v0.9 T3).
+ * Only when one gone note fits: two that fit = not guessed.
+ */
+function refindMoved(d: ReviveHost, note: string, doc: string) {
+  if (!d.noteExists || d.history.store.inNote(note).length) return;
+  const sum = noteSum(doc), from = new Set<string>();
+  for (const k of d.history.store.list()) if (k.note !== note && k.place?.sum === sum && !d.noteExists(k.note)) from.add(k.note);
+  if (from.size === 1) d.history.renamed([...from][0], note);
+}
+
+/** Talk numbers for discussions brought back without a request (their answer is in the note): below 0, never a task's. */
 let anchorIds = 0;
+/** A new talk number of that kind (also for discussions that go on in a tab with no place, services/talk-tabs.ts). */
+export const nextLooseId = () => --anchorIds;
 
 /** Bring back what is kept for the note shown in `view`. True when a discussion came back. */
 export function revive(view: EditorView, d: ReviveHost): boolean {
-  const note = d.noteOf(view), doc = view.state.doc.toString();
+  const note = d.noteOf(view), state = view.state, doc = state.doc.toString();
   if (!note || !doc.length) return false;
-  const marks = view.state.field(taskMarks, false);
-  if (!marks) return false;
-  const taken = marks.map(m => ({ from: m.from, to: m.to }));
+  const marks = state.field(taskMarks, false), anchors = state.field(talkAnchors, false);
+  if (!marks || !anchors) return false;
+  const held: Held[] = [...marks.map(m => ({ from: m.from, to: m.to })), ...anchors.map(a => ({ from: a.from, to: a.to }))];
+  const headsAt = (pos: number) => headingsAt(state.doc, pos);
   const effects = [];
   let back = false;
+  refindMoved(d, note, doc);
   for (const k of d.history.store.inNote(note)) {
     if (d.history.live(k.key)) continue;
-    const answers = k.rounds.filter(r => !r.asked);
-    const open = answers.length > 0 && !answers[answers.length - 1].taken;
-    const at = open ? locate(doc, k.source, 0, taken) : null;
-    if (at) {
-      const t = d.board().revive({ mode: "deep", note, source: k.source, request: k.rounds[0].request, prompt: "", math: false, auto: false }, answers.map(r => r.answer), k.paths);
-      const last = k.rounds[k.rounds.length - 1];
-      if (last.asked) t.asked = last.answer;
-      d.talks.revive(t.id, note, t.id, { rounds: k.rounds, seen: k.seen, pick: k.pick, deep: true });
-      d.history.bind(t.id, k.key);
-      picksBack(t.id, k);
-      taken.push(at);
-      d.placed(t.id, at.from);
-      effects.push(markTask.of({ id: t.id, from: at.from, to: at.to }));
+    if (k.lost && !k.place) continue; // you took it off its place (取消关联): it waits in the list until you link it again
+    if (waits(k)) {
+      const at = requestAt(doc, k, held, headsAt);
+      if (!at) { d.history.lose(k.key, unsure(doc, k, "", held, headsAt)); continue; }
+      effects.push(bringOpen(d, k, note, at));
+      held.push(at);
       back = true;
       continue;
     }
-    const last = [...answers].reverse().find(r => r.taken)?.answer ?? "";
-    const i = last ? doc.indexOf(last) : -1;
-    if (i >= 0 && doc.indexOf(last, i + 1) < 0) {
-      const id = --anchorIds;
-      d.talks.revive(id, note, id, { rounds: k.rounds, seen: k.seen, pick: k.pick, deep: true });
-      d.history.bind(id, k.key);
-      picksBack(id, k);
-      back = true;
-      continue;
-    }
-    // Its request line and its answer are both gone: nothing to go on with
-    d.history.forget(k.key);
+    // Its answer went in: found by that answer, or by the text before it (you may have changed the answer since)
+    const took = [...k.rounds].reverse().find(r => !r.asked && r.taken), last = took ? asPut(took) : "";
+    const range = last ? answerAt(doc, k, last, held, headsAt) : null;
+    if (!range) { d.history.lose(k.key, unsure(doc, k, last, held, headsAt)); continue; }
+    effects.push(bringTaken(d, k, note, range));
+    held.push(range);
+    back = true;
   }
-  if (effects.length) view.dispatch({ effects });
+  const wait = waiting;
+  waiting = [];
+  if (effects.length) view.dispatch({ effects: [...effects, ...wait] });
   return back;
 }
 
+/**
+ * Not found for sure: could several places be it (spec v0.9 T3 「位置不确定」: you point at the right one), or is it
+ * gone (「原文位置已失效」)? Either way it is not put anywhere by guessing.
+ */
+function unsure(doc: string, k: KeptTalk, answer: string, held: Held[], headsAt: (pos: number) => string[]): boolean {
+  const p = k.place;
+  if (!p && !answer) return false;
+  const text = answer || p?.quote || "";
+  const from = p?.at ?? 0, to = from + text.length;
+  const r = findAnchor(doc, { from, to, text, left: p?.left ?? "", right: answer ? "" : p?.right ?? "", ...(p?.heads ? { heads: p.heads } : {}) }, { held, headsAt });
+  return r.found === "many" && r.at.length > 1;
+}
+
+/** Its newest answer did not go into the note yet: it waits at its place as a request with that answer. */
+const waits = (k: KeptTalk) => { const answers = k.rounds.filter(r => !r.asked); return answers.length > 0 && !answers[answers.length - 1].taken; };
+
+/** A discussion whose answer waits comes back as a ready request at `at` (a point for one asked from the box). */
+function bringOpen(d: ReviveHost, k: KeptTalk, note: string, at: Held) {
+  const quote = k.boxed ? k.place?.quote : undefined, answers = k.rounds.filter(r => !r.asked);
+  const t = d.board().revive({ mode: k.mode, note, source: k.source, request: k.rounds[0].request, prompt: "", math: false, auto: false, ...(k.boxed ? { boxed: true } : {}), ...(quote ? { selected: quote } : {}) }, answers.map(r => r.answer), k.paths);
+  const last = k.rounds[k.rounds.length - 1];
+  if (last.asked) t.asked = last.answer;
+  if (!k.unread) t.looked = true;
+  d.talks.revive(t.id, note, t.id, { rounds: k.rounds, seen: k.seen, pick: k.pick, deep: k.mode === "deep" });
+  d.history.bind(t.id, k.key);
+  picksBack(t.id, k);
+  d.placed(t.id, at.from);
+  waiting.push(...picksWait(t.id, k, at.to));
+  const point = k.boxed || at.from === at.to;
+  return markTask.of({ id: t.id, from: at.from, to: at.to, ...(point ? { point: true as const } : {}), ...(quote && at.from >= quote.length ? { sel: at.from - quote.length } : {}) });
+}
+
+/** A discussion whose answer went in comes back on that answer (`range`), reached from there. */
+function bringTaken(d: ReviveHost, k: KeptTalk, note: string, range: Held) {
+  const id = --anchorIds;
+  d.talks.revive(id, note, id, { rounds: k.rounds, seen: k.seen, pick: k.pick, deep: k.mode === "deep" });
+  d.history.bind(id, k.key);
+  if (k.unread) d.talks.unread(id, true);
+  picksBack(id, k);
+  waiting.push(...picksWait(id, k, range.to));
+  return anchorTalk.of({ talk: id, from: range.from, to: range.to });
+}
+
+/**
+ * 重新关联: a kept discussion whose place is gone (or that you took off it) is put where you are now. One whose answer
+ * waits stands at the cursor again; one whose answer went in is reached from the selected text (or else the line the
+ * cursor is on). "empty" = there is nothing to put it on (an empty line and nothing selected); "no" = not kept, or
+ * open already.
+ */
+export function relinkAt(view: EditorView, d: ReviveHost, key: string, on?: Held): "ok" | "empty" | "no" {
+  const k = d.history.store.get(key), note = d.noteOf(view);
+  if (!k || !note || k.note !== note || d.history.live(key)) return "no";
+  const sel = view.state.selection.main;
+  if (waits(k)) {
+    // asked from the box now (its old request line, if it had one, is gone)
+    const at = on ? on.to : sel.to;
+    view.dispatch({ effects: bringOpen(d, { ...k, boxed: true, place: undefined }, note, { from: at, to: at }) });
+    waiting = [];
+    return "ok";
+  }
+  const line = view.state.doc.lineAt(sel.head);
+  const range = on ?? (sel.empty ? { from: line.from, to: line.to } : { from: sel.from, to: sel.to });
+  if (range.to <= range.from) return "empty";
+  view.dispatch({ effects: bringTaken(d, k, note, range) });
+  waiting = [];
+  return "ok";
+}
+
+/** Where a request not taken yet stands: an old request line by its text, else the place kept for it. */
+function requestAt(doc: string, k: KeptTalk, held: Held[], headsAt: (pos: number) => string[]): Held | null {
+  if (!k.boxed) {
+    const line = locate(doc, k.source, k.place?.at ?? 0, held);
+    if (line || !k.place) return line;
+  }
+  if (!k.place) return null;
+  const at = relocate(doc, k.place, { held, headsAt });
+  if (at === null) return null;
+  // An old request line is found as a whole line or not at all (half a line is somebody's text)
+  if (!k.boxed) return doc.startsWith(k.source, at) ? { from: at, to: at + k.source.length } : null;
+  return { from: at, to: at };
+}
+
+/** Where a taken answer stands: the answer as it went in (only one such place), else found from its place. */
+function answerAt(doc: string, k: KeptTalk, answer: string, held: Held[], headsAt: (pos: number) => string[]): Held | null {
+  const free = (r: Held) => !held.some(h => h.from < r.to && r.from < h.to);
+  const i = doc.indexOf(answer);
+  if (i >= 0 && doc.indexOf(answer, i + 1) < 0 && free({ from: i, to: i + answer.length })) return { from: i, to: i + answer.length };
+  if (!k.place) return null;
+  const at = relocate(doc, k.place, { held, headsAt, answer });
+  if (at === null) return null;
+  const r = answerRange(doc, at, answer);
+  return r && free(r) ? r : null;
+}
+
+/** 待插入 left from before (spec v0.9 被动恢复): only offered at its place, never entered or written (editor/talk-pending.ts). */
+let waiting: StateEffect<unknown>[] = [];
+function picksWait(talk: number, k: KeptTalk, pos: number): StateEffect<unknown>[] {
+  const last = [...(k.picks ?? [])].reverse().find(([r, items]) => items.length && k.rounds[r]?.answer);
+  return last ? [setPending.of({ talk, round: last[0], answer: k.rounds[last[0]].answer, pos, passive: true })] : [];
+}
+
 /** What was kept with the keyboard in its answers comes back too. */
-function picksBack(talk: number, k: KeptTalk) {
+export function picksBack(talk: number, k: KeptTalk) {
   for (const [round, items] of k.picks ?? []) {
     const answer = k.rounds[round]?.answer;
     if (answer) setPicking(talk, answer, { at: pickingOf(talk, answer).at, picked: new Set(items) });

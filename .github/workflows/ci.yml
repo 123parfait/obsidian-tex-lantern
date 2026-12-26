@@ -1,0 +1,60 @@
+# Every push and pull request: the same checks as a release (types, lint, tests, build, start-up smoke test), so a
+# problem shows on the commit that brought it, not on release day (code review 12-22).
+# Timing checks run in a job of their own that never blocks: a busy shared runner can make them slow.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["*"]   # a version tag runs release.yml, which does all of this too
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24.x"
+          cache: npm
+      - run: npm ci
+      - run: npm run generate -- --check
+      - run: npm run check
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm run smoke
+
+  timing:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24.x"
+          cache: npm
+      - run: npm ci
+      - run: npm run test:perf
+
+  # The browser tests (tests/ui): the plugin in a real Chrome. Not blocking yet: the runner's Chrome and fonts are not ours.
+  browser:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24.x"
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - run: npm run test:ui

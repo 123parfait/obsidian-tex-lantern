@@ -3,15 +3,24 @@ import { Notice } from "obsidian";
 import type { AiCtx, ShellCtx } from "../plugin-context";
 import { LANG, T } from "../i18n";
 import { openTerminal } from "../ai/cli/setup";
-import { problemText } from "../services/ai-health";
+import { problemText } from "../ai/health";
+import { lampDot } from "../editor/lamps";
 
-/** Small light in the status bar: click to pause / resume suggestions. Next to it, a small ⚠ only when the AI needs a fix. */
+/** How long the light stays green for an answer in another note (ms); longer while you point at it. */
+const LIT_MS = 8000;
+
+/** Small light in the status bar: click to pause / resume suggestions. Next to it, a small ⚠ only when the AI needs a fix.
+ *  Lit green for a few seconds when an answer is ready in a note you do not see (services/ready-light.ts). */
 export function addStatusLight(plugin: AiCtx & ShellCtx) {
   const light = plugin.addStatusBarItem();
   light.addClass("tl-light", "mod-clickable");
   const warn = plugin.addStatusBarItem();
   warn.addClass("tl-ai-warn", "mod-clickable");
+  let lit: { words: string; go: () => void; timer: number } | null = null;
+  const out = () => { if (light.matches(":hover") && lit) { lit.timer = window.setTimeout(out, 1000); return; } lit = null; paint(); };
   const paint = () => {
+    light.toggleClass("is-answer", !!lit);
+    if (lit) { light.empty(); light.appendChild(lampDot("fresh")); light.appendText("TeX"); light.setAttr("aria-label", lit.words); return; }
     light.setText(plugin.settings.enabled ? "✦ TeX" : "✧ TeX");
     light.toggleClass("is-off", !plugin.settings.enabled);
     // What it wrote for you locally this week, with no AI (user 12-19: the local part should be seen)
@@ -28,8 +37,15 @@ export function addStatusLight(plugin: AiCtx & ShellCtx) {
   };
   paint();
   plugin.paintLight = paint;
-  plugin.registerDomEvent(light, "mouseenter", paint); // the count of the week is fresh when you point at it
+  plugin.lightUp = (words, go) => {
+    if (lit) window.clearTimeout(lit.timer);
+    lit = { words, go, timer: window.setTimeout(out, LIT_MS) };
+    paint();
+  };
+  plugin.register(() => { if (lit) window.clearTimeout(lit.timer); });
+  plugin.registerDomEvent(light, "mouseenter", () => { if (!lit) paint(); }); // the count of the week is fresh when you point at it
   light.onClickEvent(async () => {
+    if (lit) { const { go, timer } = lit; window.clearTimeout(timer); lit = null; paint(); go(); return; }
     plugin.settings.enabled = !plugin.settings.enabled;
     await plugin.saveNow();
     paint();

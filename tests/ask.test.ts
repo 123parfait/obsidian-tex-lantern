@@ -19,7 +19,7 @@ eq("rules: newest last, no duplicates", addRule(["a", "b"], "a"), ["b", "a"]);
   const p = askPrompt("对上式求导", "前文 $y=x^2$", false, ["电角度用 θ"]);
   eq("prompt: rules and the text before go along when needed", [p.includes("- 电角度用 θ"), p.includes("$y=x^2$")], [true, true]);
   eq("prompt: words are allowed now, chat is not", [/translate, polish, a short summary/.test(p), /Do not translate/.test(p), /No greeting/.test(p)], [true, false, true]);
-  eq("prompt: only the last lines go along", askPrompt("翻译这段", "远".repeat(5000) + "近处", false, []).length < 3300, true);
+  eq("prompt: only the last lines go along", askPrompt("翻译这段", "远".repeat(5000) + "近处", false, []).length < 3700, true);
   eq("prompt: the text before stays home when not needed", askPrompt("项目计划表", "secret text", false, []).includes("secret text"), false);
 }
 eq("answer: ```markdown wrapper removed", readAskAnswer("```markdown\n| a |\n```"), "| a |");
@@ -98,7 +98,7 @@ eq("asked: a space after ;; is the same request", askedOn(";; dq方程", ";;")?.
   eq("deep: nothing local answers it; the hint says what Tab does and that it costs more", [it.map(x => x.id), /Tab/.test(it[0].hint), /额度/.test(it[0].hint), it[0].keepHint], [["ask-deep"], true, true, true]);
   eq("deep: AI off → says so", items({ start: 0, request: "证明它", deep: true }, 0, 6, { words: {}, memory: mem, aiOn: false }).map(x => x.id), ["ask-off"]);
   const p = deepPrompt("证明它收敛", "前文" + "x".repeat(20000), "后文" + "y".repeat(20000), false, ["电角度用 θ"], "");
-  eq("deep prompt: the note around the place, capped on both sides; the rules go along", [p.includes("⟨HERE⟩后文"), p.includes("前文"), p.length < 13800, p.includes("电角度用 θ"), p.endsWith("Request: 证明它收敛")], [true, false, true, true, true]);
+  eq("deep prompt: the note around the place, capped on both sides; the rules go along", [p.includes("⟨HERE⟩后文"), p.includes("前文"), p.length < 14200, p.includes("电角度用 θ"), p.endsWith("Request: 证明它收敛")], [true, false, true, true, true]);
   eq("deep prompt: asks for sentences and paragraphs that can be kept on their own (not inside a formula)", [p.includes("read well on its own"), deepPrompt("化简", "$a", "$", true, []).includes("read well on its own")], [true, false]);
   eq("deep prompt: inside a formula → LaTeX only", deepPrompt("化简", "$a", "$", true, []).includes("no $ signs"), true);
 }
@@ -117,7 +117,7 @@ eq("place: empty spot / after text / under text / in a formula", [
   eq("bare hint: after text without AI it says AI is off", ids(false, "prose", false), ["ask-off:AI 还"]);
   eq("bare hint: in a formula", ids(false, "math"), ["ask-here:描述你想"]);
   eq("bare hint: in a formula it is about the formula", bareItems(false, "math", 0, 2, true)[0].hint.includes("公式"), true);
-  eq("bare hint: ;;; deep, and AI off says so", [ids(true, "blank")[0], ids(true, "prose", false)[0].split(":")[0]], ["ask-here:深度分析", "ask-off"]);
+  eq("bare hint: ;;; deep, and AI off says so", [ids(true, "blank")[0], ids(true, "prose", false)[0].split(":")[0]], ["ask-here:讨论问题", "ask-off"]);
   eq("bare hints never fade and put nothing in", bareItems(false, "prose", 0, 2, true).map(s => [s.keepHint, s.insert]), [[true, ""]]);
 }
 eq("starts a request: the trigger or its first sign", [startsRequest(";", ";;"), startsRequest("；", ";;"), startsRequest(";；", ";;"), startsRequest(";;换", ";;"), startsRequest(";;;", ";;"), startsRequest("abc", ";;"), startsRequest(";a", ";;"), startsRequest("", ";;")], [true, true, true, true, true, false, false, false]);
@@ -127,13 +127,13 @@ eq("change asked: ;;换成标幺值 / ;;;为什么 / only the trigger / not one"
 eq("count: spaces and line breaks are not counted", countChars("你 好\nab"), 4);
 {
   const items = (request: string, deep: boolean, aiOn = true) => selectionItems({ request, deep }, 326, 10, 20, aiOn)[0];
-  eq("selection: only the trigger → says what to do, with the count", [items("", false).id, items("", false).hint.includes("326"), items("", true).hint.startsWith("深度分析")], ["ask-here", true, true]);
+  eq("selection: only the trigger → says what to do, with the count", [items("", false).id, items("", false).hint.includes("326"), items("", true).hint.startsWith("讨论选中")], ["ask-here", true, true]);
   eq("selection: a request → Tab sends (quick may go by itself, deep only by Tab)", [items("翻译成英文", false).id, items("为什么", true).id], ["ask", "ask-deep"]);
   eq("selection: AI off", items("翻译", false, false).id, "ask-off");
 }
 {
   const c = continuePrompt("远".repeat(5000) + "近处的话", "后面" + "尾".repeat(2000), ["电角度用 θ"]);
-  eq("continue: only the last lines, the place marked, rules along", [c.includes("近处的话⟨HERE⟩后面"), c.length < 3200, c.includes("- 电角度用 θ")], [true, true, true]);
+  eq("continue: only the last lines, the place marked, rules along", [c.includes("近处的话⟨HERE⟩后面"), c.length < 3600, c.includes("- 电角度用 θ")], [true, true, true]);
   const r = followPrompt({ request: "换成标幺值", deep: false, math: false }, ["术语不翻"]);
   eq("follow-up: one prompt for a question and for a change; AI tells which", [/answer only that/.test(r), /new version of that answer in full/.test(r), /not clear which, answer the question/.test(r), r.endsWith("Request: 换成标幺值"), r.includes("- 术语不翻")], [true, true, true, true, true]);
   eq("follow-up (quick): no part of the note unless it is handed over", [r.includes("⟨HERE⟩"), followPrompt({ request: "x", deep: false, math: false, before: "前文", after: "后文" }, []).includes("前文⟨HERE⟩后文")], [false, true]);

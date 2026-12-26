@@ -4,6 +4,8 @@ import { EditorView, WidgetType } from "@codemirror/view";
 import { platform } from "../platform";
 import { MathCtx, Preview, Suggestion, contextAt } from "../core";
 import { T, withKeys } from "../i18n";
+import { keepInside } from "./box-place";
+import { press } from "./press";
 
 /** Fills in what the line/formula will look like once a suggestion is accepted. */
 export function attachPreview(state: EditorState, items: Suggestion[], ctx?: MathCtx) {
@@ -24,23 +26,41 @@ export function attachPreview(state: EditorState, items: Suggestion[], ctx?: Mat
       const tex = (doc.sliceString(ctx.start, s.from) + body).replace(/\{\s*\}/g, "{\\square}");
       if (tex.trim()) s.preview = { tex, display: ctx.mode === "display" };
     } else if (text) {
-      s.preview = { md: doc.sliceString(line.from, s.from) + text + doc.sliceString(s.pos, line.to) };
+      const md = sampleNodes(doc.sliceString(line.from, s.from) + text + doc.sliceString(s.pos, line.to));
+      s.preview = { md: platform.touch ? boxedCells(md) : md };
     }
   }
 }
 
-let renderPreview: ((el: HTMLElement, p: Preview) => void) | null = null;
-export function setPreviewRenderer(r: (el: HTMLElement, p: Preview) => void) { renderPreview = r; }
+/**
+ * A flowchart template with its boxes still empty (A[] --> B[]) is an error to Mermaid: the preview names each box
+ * after itself (A[A]), and any other empty place gets a sample word (a mind map with nothing in its middle: user test
+ * 12-25); the note keeps the empty boxes to fill (real-device test 12-23).
+ */
+export const sampleNodes = (md: string) => (/```mermaid/.test(md) ? md.replace(/\b([A-Za-z]\w*)\[\s*\]/g, "$1[$1]").replace(/\(\(\s*\)\)/g, `((${T("主题", "Topic")}))`)
+  .replace(/^(\s*class|.*-->)[ \t]*$/gm, "$1 A").replace(/^(\s*)(\|\|--)/gm, "$1A $2") : md);
+
+/** On a phone the empty cells of a matrix show as boxes: the preview is all there is of it before you take it. */
+export const boxedCells = (md: string) => md.replace(/(\\begin\{[bpvBV]?matrix\})([\s\S]*?)(\\end\{[bpvBV]?matrix\})/g, (_m, a: string, body: string, b: string) =>
+  a + body.split("\\\\").map(row => row.split("&").map(c => (c.trim() ? c : " \\square ")).join("&")).join("\\\\") + b);
+
+/** Draws a preview; what it gives back is done once everything is drawn (math may come a moment later). */
+type Renderer = (el: HTMLElement, p: Preview) => Promise<unknown> | undefined;
+let renderPreview: Renderer | null = null;
+export function setPreviewRenderer(r: Renderer) { renderPreview = r; }
 /** The preview box's size as you dragged it (null = it fits its content), and how to keep a new one. */
 let boxSize: { get(): { w: number; h: number } | null; set(s: { w: number; h: number } | null): void } | null = null;
 export function setBoxSize(b: typeof boxSize) { boxSize = b; }
 
+/** More than one short formula or line: worth a box of another size. (x² in a box with a corner to drag: 12-26.) */
+export const isLarge = (p: Preview) => { const t = p.md ?? p.tex ?? ""; return t.length > 80 || /\n|!\[|\\begin|\\\\/.test(t.trim()); };
+
 /**
- * A box with a preview can be dragged bigger or smaller at its bottom-right corner (the content wraps to fit);
+ * A box with a large preview can be dragged bigger or smaller at its bottom-right corner (the content wraps to fit);
  * the size is kept for the next ones. A double click gives back the size that fits the content.
  */
-function sizable(h: HTMLElement) {
-  if (platform.touch || !boxSize) return;
+function sizable(h: HTMLElement, p: Preview) {
+  if (platform.touch || !boxSize || !isLarge(p)) return;
   const b = boxSize;
   h.addClass("tl-sizable");
   const apply = (sz: { w: number; h: number } | null) => {
@@ -60,33 +80,8 @@ function sizable(h: HTMLElement) {
   h.addEventListener("dblclick", e => { e.stopPropagation(); b.set(null); apply(null); });
 }
 
-/** Room kept free under the box (Obsidian's status bar sits over the bottom of the note), and its smallest height. */
-const BOTTOM_ROOM = 40, MIN_BOX_H = 120;
-
-/** The box starts at the cursor; near the right edge of a narrow note (a phone) it moves left to stay inside,
- *  and it is never taller or wider than the part of the note you can see below and right of it. */
-function keepInside(view: EditorView, h: HTMLElement) {
-  view.requestMeasure({
-    // On phones the on-screen keyboard covers the bottom of the window: what you can see ends above it
-    read: () => {
-      const vv = h.win?.visualViewport;
-      return { box: h.getBoundingClientRect(), area: view.scrollDOM.getBoundingClientRect(), winH: vv ? vv.offsetTop + vv.height : h.win?.innerHeight ?? Infinity };
-    },
-    write: ({ box, area, winH }) => {
-      if (!h.isConnected || !box.width) return;
-      const over = box.right - (area.right - 8);
-      const shift = over > 0 ? -Math.min(over, Math.max(0, box.left - area.left - 4)) : 0;
-      // A long answer: the box ends above the bottom of what you see (and the status bar), so its drag corner
-      // stays reachable; what does not fit scrolls inside the box
-      const bottom = Math.min(area.bottom, winH) - BOTTOM_ROOM;
-      const maxH = Math.max(MIN_BOX_H, Math.round(bottom - box.top));
-      h.setCssProps({ "--tl-shift": shift ? `${Math.round(shift)}px` : "", "--tl-max-h": `${maxH}px`, "--tl-max-w": `${Math.max(160, Math.round(area.right - 8 - box.left - shift))}px` });
-    },
-  });
-}
-
 /** Render a preview into an element (used by the live formula preview too). */
-export function renderPreviewInto(el: HTMLElement, p: Preview) { renderPreview?.(el, p); }
+export const renderPreviewInto = (el: HTMLElement, p: Preview) => renderPreview?.(el, p);
 /** Rendered previews can be drawn (not in tests, where there is no Obsidian). */
 export const canRenderPreview = () => renderPreview !== null;
 
@@ -99,19 +94,23 @@ export function ghostLabel(text: string, replace: boolean, hasPreview: boolean):
 }
 
 /**
- * For the gray text of an AI task: which state it shows, and what the keys do there, as buttons on phones (Esc;
+ * For the gray text of an AI task: which state it shows, and what the keys do there, as buttons on phones (touch-acts.ts; Esc;
  * the version before and after when there are several).
  */
 export interface TaskBox {
   dismiss: (view: EditorView) => void;
-  run?: (view: EditorView, what: "prev" | "next") => void;
+  run?: (view: EditorView, what: "prev" | "next" | "talk") => void;
   state: string;
   /** [the one shown, how many]. */
   versions?: [number, number];
   /** A request about to be sent has other choices (what to do with pictures nearby): a button steps through them. */
   choices?: boolean;
+  /** What the answer rests on (editor/source-rows.ts): its one line, and the numbers found nowhere in the preview. key = changes when they do. */
+  rests?: { key: string; line(): HTMLElement | null; paint(preview: HTMLElement): void };
 }
-const boxKey = (t?: TaskBox) => (t ? `${t.state}|${t.versions?.join("/") ?? ""}|${t.choices ? 1 : 0}` : "");
+/** On an answer AI wrote for you: go on talking about it. */
+export const talkWord = () => T("展开聊", "Discuss");
+const boxKey = (t?: TaskBox) => (t ? `${t.state}|${t.versions?.join("/") ?? ""}|${t.choices ? 1 : 0}|${t.rests?.key ?? ""}` : "");
 
 export class GhostWidget extends WidgetType {
   constructor(readonly text: string, readonly replace: boolean, readonly hint: string, readonly more: string, readonly preview?: Preview,
@@ -119,56 +118,47 @@ export class GhostWidget extends WidgetType {
     /** Where it stands. A box with words only is placed again when the cursor moved on (a long hint near the right edge must not run out of the note while you type). */
     readonly at = 0,
     /** What a request would send along, one line under the hint. */
-    readonly sends = "") { super(); }
+    readonly sends = "",
+    /** Tab opens a review first (AI rewrote selected text): nothing is written by that Tab. */
+    readonly reviews = false,
+    /** Esc on a suggestion that is not a task: the ✕ button on phones. */
+    readonly onDismiss?: (view: EditorView) => void) { super(); }
   eq(o: GhostWidget) {
     return (o.at === this.at || !!this.preview) && o.text === this.text && o.hint === this.hint && o.replace === this.replace && o.more === this.more
-      && o.preview?.tex === this.preview?.tex && o.preview?.md === this.preview?.md && o.busy === this.busy && boxKey(o.task) === boxKey(this.task) && o.sends === this.sends;
+      && o.preview?.tex === this.preview?.tex && o.preview?.md === this.preview?.md && o.busy === this.busy && boxKey(o.task) === boxKey(this.task) && o.sends === this.sends && o.reviews === this.reviews;
   }
   toDOM(view: EditorView) {
     const wrap = createSpan({ cls: "tl-ghost-wrap" });
-    if (this.text) {
+    // (on a phone lines of source are left out when the preview shows what they become)
+    if (this.text && !(platform.touch && this.preview && /\n/.test(this.text))) {
       const g = wrap.createSpan({ cls: "tl-ghost" });
       g.textContent = ghostLabel(this.text, this.replace, !!this.preview);
     }
-    // Phones and tablets: buttons to tap instead of Tab and Esc (they keep the keyboard open)
-    const retry = this.task?.state === "task-error";
-    const tap = platform.touch && !!this.onAccept && ((!!this.text && !this.busy) || retry);
-    const task = this.task, tapOff = platform.touch && !!task;
-    if (this.hint || this.more || this.preview || this.sends || tap || tapOff) {
+    // Phones and tablets: the buttons are in the bar above the keyboard (touch-bar.ts); here only what the words
+    // would become, and what has to be read (AI at work, a reason, a question)
+    const words = !platform.touch || !this.text || this.busy;
+    const rests = this.task?.rests?.line();
+    if (((this.hint || this.more || this.sends) && words) || this.preview || rests) {
       const h = wrap.createDiv({ cls: "tl-hint" });
-      if (tap || tapOff) {
-        const row = h.createDiv({ cls: "tl-taps" });
-        const button = (cls: string, text: string, run: (v: EditorView) => void) => {
-          const b = row.createEl("button", { cls, text });
-          b.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); run(view); });
-        };
-        const send = !!task && ["ask", "ask-deep", "ask-go", "task-change-go"].includes(task.state);
-        if (tap) button("tl-accept", retry ? T("↻ 再试一次", "↻ Try again") : T("✓ 用它", "✓ Use it"), v => { this.onAccept!(v); });
-        else if (send && this.onAccept) button("tl-accept", T("✓ 发给 AI", "✓ Ask AI"), v => { this.onAccept!(v); });
-        const run = task?.run;
-        if (send && run && task?.choices) button("tl-tap", T("换一种 ›", "Other choice ›"), v => run(v, "next"));
-        if (task && run && task.state === "task") {
-          // Several versions: step through them
-          if (task.versions) {
-            button("tl-tap" + (task.versions[0] > 1 ? "" : " is-off"), T("‹ 上一版", "‹ Older"), v => run(v, "prev"));
-            button("tl-tap" + (task.versions[0] < task.versions[1] ? "" : " is-off"), T("下一版 ›", "Newer ›"), v => run(v, "next"));
-          }
-        }
-        if (task && tapOff) button("tl-dismiss", task.state === "task" ? T("✕ 先收起", "✕ Close") : task.state.startsWith("task-change") ? T("✕ 不改了", "✕ Leave it") : T("✕ 取消", "✕ Cancel"), task.dismiss);
-      }
-      if (this.hint || this.more) {
+      if ((this.hint || this.more) && words) {
         const line = h.createDiv();
         // AI is still working: a small turning circle says so (the ✨ makes room for it)
         if (this.busy) line.createSpan({ cls: "tl-spin" });
-        line.appendText((this.busy ? this.hint.replace(/^✨\s*/, "") : this.hint) + (this.text && !this.busy ? withKeys(T("　按 Tab 用它", "   Tab to use it")) : "") + (this.more ? "　" + this.more : ""));
+        line.appendText((this.busy ? this.hint.replace(/^✨\s*/, "") : this.hint) + (this.text && !this.busy && !platform.touch ? withKeys(this.reviews ? T("　按 Tab 查看修改", "   Tab to review the changes") : T("　按 Tab 用它", "   Tab to use it")) : ""));
+        const run = this.task?.state === "task" && !platform.touch ? this.task.run : undefined;
+        if (run) press(line.createSpan({ cls: "tl-hint-talk", text: talkWord(), attr: { role: "button", "aria-label": T("打开这个讨论接着问（现在不发送）", "Open this discussion and ask more (nothing is sent now)") } }), () => run(view, "talk"));
+        if (this.more) line.appendText("　" + this.more);
       }
-      if (this.sends) h.createDiv({ cls: "tl-sends", text: this.sends });
+      if (this.sends && words) h.createDiv({ cls: "tl-sends", text: this.sends });
       if (this.preview && renderPreview) {
         const pv = h.createDiv({ cls: "tl-preview" });
-        renderPreview(pv, this.preview);
-        if (pv.parentElement === h) { h.addClass("tl-has-preview"); sizable(h); } // the renderer removes it when there is nothing to show
+        const paint = () => this.task?.rests?.paint(pv);
+        void renderPreview(pv, this.preview)?.then(paint);
+        paint();
+        if (pv.parentElement === h) { h.addClass("tl-has-preview"); sizable(h, this.preview); } // the renderer removes it when there is nothing to show
       }
-      keepInside(view, h);
+      if (rests) h.append(rests);
+      keepInside(view, h, this.task ? `${this.at}|${boxKey(this.task)}` : this.preview ? `${this.at}|${this.text}` : "");
     }
     return wrap;
   }

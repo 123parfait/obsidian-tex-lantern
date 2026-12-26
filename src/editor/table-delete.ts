@@ -9,12 +9,21 @@ import { EditorView } from "@codemirror/view";
 import type { SettingsCtx, ShellCtx } from "../plugin-context";
 import { effectiveKeys, keyFromEvent } from "../settings/keys";
 import { T, withKeys } from "../i18n";
-import { setEffect, clearEffect, slotEffect, slotField } from "./state";
+import { slotEffect, slotField } from "./state";
 import { tableRange } from "./table-range";
 
 export const TABLE_TIP_TIMES = 2;
 /** After the tip was shown TABLE_TIP_TIMES times, it still comes when the key did nothing this many times in a row. */
 export const TABLE_STUCK_PRESSES = 3;
+/** How long the offer stands when nothing else happens. */
+const OFFER_MS = 6000;
+
+/** What is written in a cell: our own marks drawn in it (a lantern, gray text) are not. */
+function cellText(cell: Element): string {
+  const c = cell.cloneNode(true) as Element;
+  c.querySelectorAll("[class*='tl-']").forEach(x => x.remove());
+  return c.textContent ?? "";
+}
 
 export function watchTableDelete(plugin: SettingsCtx & Pick<ShellCtx, "registerDomEvent">) {
   let offerRange: { from: number; to: number } | null = null;
@@ -22,9 +31,14 @@ export function watchTableDelete(plugin: SettingsCtx & Pick<ShellCtx, "registerD
   let misses = { widget: null as Element | null, n: 0 };
   const text = () => withKeys(T("删不掉表格？按 Tab 删掉整个表格", "Can't delete the table? Press Tab to delete the whole table"));
 
-  const drop = () => { if (offer) offer.view.dispatch({ effects: clearEffect.of(null) }); offer = null; offerRange = null; };
-  // A click anywhere, or the focus moving out of that table: the offer is gone
+  // Said at the top right, never over the text below the table, and gone with the offer (user 12-26)
+  let notice: Notice | null = null;
+  let ends = 0;
+  const drop = () => { window.clearTimeout(ends); notice?.hide(); notice = null; offer = null; offerRange = null; };
+  // A click anywhere, text coming in (an input method may send no key we know), or the focus moving out of that
+  // table: the offer is gone
   plugin.registerDomEvent(activeDocument, "pointerdown", () => drop(), true);
+  plugin.registerDomEvent(activeDocument, "input", () => { if (offer) drop(); }, true);
   plugin.registerDomEvent(activeDocument, "focusin", (e: FocusEvent) => { if (offer && !offer.widget.contains(e.target as Node)) drop(); }, true);
 
   plugin.registerDomEvent(activeDocument, "keydown", (e: KeyboardEvent) => {
@@ -37,10 +51,10 @@ export function watchTableDelete(plugin: SettingsCtx & Pick<ShellCtx, "registerD
         const r = offerRange;
         if (r) {
           e.preventDefault(); e.stopPropagation();
-          view.dispatch({ changes: { from: r.from, to: r.to }, selection: { anchor: r.from }, effects: clearEffect.of(null), userEvent: "delete" });
+          view.dispatch({ changes: { from: r.from, to: r.to }, selection: { anchor: r.from }, userEvent: "delete" });
           view.focus();
         }
-        offer = null; offerRange = null;
+        drop();
         return;
       }
       drop();
@@ -49,7 +63,7 @@ export function watchTableDelete(plugin: SettingsCtx & Pick<ShellCtx, "registerD
     const target = e.target as HTMLElement | null;
     const widget = target?.closest?.(".cm-table-widget");
     const cell = target?.closest?.("td, th");
-    if (!widget || !cell || (cell.textContent ?? "").trim()) return;
+    if (!widget || !cell || cellText(cell).trim()) return;
     const outer = widget.parentElement?.closest(".cm-editor");
     const view = outer ? EditorView.findFromDOM(outer as HTMLElement) : null;
     if (!view) return;
@@ -71,9 +85,9 @@ export function watchTableDelete(plugin: SettingsCtx & Pick<ShellCtx, "registerD
       misses.n = 0;
       plugin.settings.learned["table-delete"] = Math.min(TABLE_TIP_TIMES, seen + 1);
       plugin.saveSoon();
-      const next = r.to < before.length ? r.to : -1;
-      if (next >= 0) view.dispatch({ effects: setEffect.of({ items: [{ id: "table-delete", from: next, pos: next, insert: "", replace: false, math: false, hint: text() }], index: 0 }) });
-      else new Notice(text(), 5000);
+      // The words and the offer end together: Tab never deletes a table nobody is told about any more
+      notice = new Notice(text(), 0);
+      ends = window.setTimeout(drop, OFFER_MS);
     }, 30);
   }, true);
 }

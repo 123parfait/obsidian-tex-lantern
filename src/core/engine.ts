@@ -9,9 +9,9 @@ const DEFAULT_ZONES = ["text", "math"];
 
 /** All candidates for the cursor position, best first (empty = nothing to suggest). */
 export function suggest(textBefore: string, lineBefore: string, lineAfter: string, nextLine: string | null = null,
-  ctx: MathCtx = mathContext(textBefore)): Suggestion[] {
+  ctx: MathCtx = mathContext(textBefore), offset = 0): Suggestion[] {
   if (isQuiet(ctx)) return [];
-  const input = { textBefore, lineBefore, lineAfter, nextLine, pos: textBefore.length, ctx, inMath: ctx.mode !== "none" };
+  const input = { textBefore, offset, lineBefore, lineAfter, nextLine, pos: offset + textBefore.length, ctx, inMath: ctx.mode !== "none" };
   let out: Suggestion[] = [];
   for (const f of activeFeatures()) {
     if (!f.rules || !(f.zones ?? DEFAULT_ZONES).includes(ctx.zone)) continue;

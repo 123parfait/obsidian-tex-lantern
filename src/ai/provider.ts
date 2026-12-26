@@ -16,6 +16,8 @@ export interface ModelChoice {
 
 /** How hard the AI should think: "low" for quick writing (";;"), "high" for deep requests (";;;"). */
 export type Effort = "low" | "medium" | "high";
+/** What a model name may hold (letters, digits and . _ : / @ + -): a typed name with anything else is not kept. */
+export const MODEL_NAME = /^(?:[A-Za-z0-9._:/@+][A-Za-z0-9._:/@+-]*)?$/;
 
 /** A picture sent with a request (";;;" only): base64 data, and where it is on disk for programs that read files. */
 export interface AskImage { name: string; mime: "image/png" | "image/jpeg" | "image/webp"; data: string; path?: string }

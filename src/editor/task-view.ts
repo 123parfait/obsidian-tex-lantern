@@ -2,11 +2,12 @@
 // small mark at the end of that line says how far it is (waiting, writing, ready, failed). Clicking the mark puts the
 // cursor there, which opens the answer. Also tells the task service when a request was changed or deleted, and when
 // an editor opens a note that has tasks. With no tasks none of this draws or runs anything.
-import type { Extension, StateField } from "@codemirror/state";
+import type { Extension, Range, StateField } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
 import { T } from "../i18n";
 import type { Task } from "../tasks/types";
 import type { Ghost } from "./state";
+import { Lamp, LampKind, LampShow, lampRanges } from "./lamps";
 import { talkAnchors } from "./talk-anchors";
 import { talkUi } from "./talk-ui";
 import { TaskMark, closedTask, lostMarks, taskMarks, taskRev, unmarkTask } from "./task-marks";
@@ -30,6 +31,16 @@ export interface TaskViewHost {
   untake?(id: number): boolean;
   /** Ctrl+Y took it again. */
   retake?(id: number): void;
+  /** The 灯痕 of the discussions in this editor (see lamps.ts), and which of them show (settings). */
+  lamps?(state: EditorView["state"]): Lamp[];
+  lampShow?(): LampShow;
+  /** The answer of this task showed (its gray text at the cursor): it is not new any more. */
+  look?(id: number): void;
+}
+
+/** The state of a request's mark: at work, failed, or ready (it is not in the note yet) and looked at or not. */
+export function taskLamp(t: Pick<Task, "state" | "looked">): LampKind {
+  return t.state === "failed" ? "fail" : t.state === "ready" ? (t.looked ? "kept" : "fresh") : "think";
 }
 
 /** The words of a mark. A deep request also shows how long it has been thinking. */
@@ -74,18 +85,29 @@ const targetMark = Decoration.mark({ class: "tl-sel-target" });
 
 /** The decorations for the tasks of this editor (none at all when it has no tasks). */
 export function taskDecorations(marks: readonly TaskMark[], showing: number | undefined, get: (id: number) => Task | undefined, lined?: Set<number>, quiet = false): DecorationSet {
-  if (!marks.length) return Decoration.none;
-  const out = [];
+  return marks.length ? Decoration.set(taskRanges(marks, showing, get, lined, quiet), true) : Decoration.none;
+}
+
+function taskRanges(marks: readonly TaskMark[], showing: number | undefined, get: (id: number) => Task | undefined, lined?: Set<number>, quiet = false): Range<Decoration>[] {
+  const out: Range<Decoration>[] = [];
   for (const m of marks) {
     const t = get(m.id);
     if (!t) continue;
+    if (m.point) {
+      if (m.sel !== undefined && m.sel < m.from) out.push(targetMark.range(m.sel, m.from));
+      // Nothing else: its 灯痕 at the line end says how far it is (user 12-20: one thing said in one place)
+      continue;
+    }
     if (m.sel !== undefined && m.sel < m.from) out.push(targetMark.range(m.sel, m.from));
     out.push(requestMark.range(m.from, m.to));
     // While its own gray text shows at the cursor, or its discussion has a line or box of its own, that says it all
     if (m.id !== showing && !lined?.has(t.talk) && !(quiet && t.state === "ready")) out.push(Decoration.widget({ widget: new TaskMarker(m.id, { state: t.state, mode: t.mode, startedAt: t.startedAt }, markLabel(t)), side: 1 }).range(m.to));
   }
-  return Decoration.set(out, true);
+  return out;
 }
+
+/** The task whose answer the gray text at the cursor shows (a folded discussion's short line shows none of it). */
+export const shownTask = (g: Ghost | null | undefined): number | undefined => { const it = g?.items[g.index]; return it && it.id !== "task-fold" ? it.task : undefined; };
 
 /** Runs something right after the current editor update (never inside it: cancelling a task draws again). */
 const later = (fn: () => void) => { void Promise.resolve().then(fn); };
@@ -110,12 +132,15 @@ export function holdCursor(view: EditorView) {
 export class TaskWatch {
   private note: string;
   private dead = false;
-  constructor(private host: TaskViewHost, private view: EditorView) {
+  /** showing: the task whose gray text is at the cursor now (it counts as looked at). */
+  constructor(private host: TaskViewHost, private view: EditorView, private showing?: (state: EditorView["state"]) => number | undefined) {
     host.attach(view);
     this.note = host.noteOf(view.state);
     later(() => { if (!this.dead) host.restore(view); });
   }
   update(u: Pick<ViewUpdate, "startState" | "state" | "docChanged">) {
+    const shown = this.showing?.(u.state);
+    if (shown !== undefined && shown !== this.showing?.(u.startState) && this.host.get(shown)?.state === "ready" && !this.host.get(shown)?.looked) later(() => { if (!this.dead) this.host.look?.(shown); });
     const undone = u.state.field(undoneTakes, false);
     if (undone && undone !== u.startState.field(undoneTakes, false)) later(() => {
       if (this.dead) return;
@@ -127,7 +152,8 @@ export class TaskWatch {
       for (const t of undone.retook) this.host.retake?.(t.id);
     });
     const before = u.startState.field(taskMarks, false) ?? [], after = u.state.field(taskMarks, false) ?? [];
-    if (before !== after || (u.docChanged && after.length)) this.host.seen(after, u.state.doc);
+    // Text moved around a request, or around an answer that was taken: the places of their discussions are noted again
+    if (before !== after || (u.docChanged && (after.length || u.state.field(talkAnchors, false)?.length))) this.host.seen(after, u.state.doc);
     if (before !== after) {
       const lost = lostMarks(before, after);
       if (lost.length) later(() => { if (!this.dead) this.host.lost(lost, this.view); });
@@ -142,9 +168,18 @@ export class TaskWatch {
 
 export function makeTaskView(host: TaskViewHost, ghost: StateField<Ghost | null>): Extension {
   return [taskMarks, closedTask, taskRev, talkAnchors, takeUndo,
-    EditorView.decorations.compute([taskMarks, taskRev, ghost, talkUi, "selection"], state => {
-      const g = state.field(ghost, false), marks = state.field(taskMarks);
-      return taskDecorations(marks, g?.items[g.index]?.task, id => host.get(id), marks.length ? host.lined?.(state) : undefined, host.quiet?.());
+    EditorView.decorations.compute([taskMarks, taskRev, ghost, talkUi, talkAnchors, "selection"], state => {
+      const g = state.field(ghost, false), marks = state.field(taskMarks), anchors = state.field(talkAnchors);
+      if (!marks.length && !anchors.length) return Decoration.none;
+      const lined = host.lined?.(state), lineEnd = (pos: number) => state.doc.lineAt(Math.min(pos, state.doc.length)).to;
+      const out = marks.length ? taskRanges(marks, g?.items[g.index]?.task, id => host.get(id), lined, host.quiet?.()) : [];
+      // 灯痕: not for an old request line (its own line end says it). One that shows now (its box open, its gray text at the
+      // cursor) keeps its mark whatever the setting, so a second click folds it
+      const lamps = host.lamps?.(state).filter(l => !l.line) ?? [];
+      const showing = g?.items[g.index]?.task, keep = new Set(state.field(talkUi, false)?.open ?? []);
+      for (const l of lamps) if (l.task !== undefined && l.task === showing) keep.add(l.talk);
+      out.push(...lampRanges(lamps, host.lampShow?.() ?? "open", lineEnd, keep));
+      return out.length ? Decoration.set(out, true) : Decoration.none;
     }),
-    ViewPlugin.define(view => new TaskWatch(host, view))];
+    ViewPlugin.define(view => new TaskWatch(host, view, state => shownTask(state.field(ghost, false))))];
 }

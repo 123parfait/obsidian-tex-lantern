@@ -29,7 +29,7 @@ await (async () => {
     b.type(";"); b.type(";");
     eq("bare: on an empty spot it asks what you want; Tab sends nothing and changes nothing", [b.ghost?.id, /描述/.test(b.ghost?.hint ?? ""), b.tab(), sent.length, b.doc], ["ask-here", true, true, 1, ";;"]);
     b.type(";");
-    eq("bare: ;;; says deep analysis; Tab sends nothing yet", [b.ghost?.id, /深度分析/.test(b.ghost?.hint ?? ""), b.tab(), sent.length], ["ask-here", true, true, 1]);
+    eq("bare: ;;; says deep analysis; Tab sends nothing yet", [b.ghost?.id, /讨论问题/.test(b.ghost?.hint ?? ""), b.tab(), sent.length], ["ask-here", true, true, 1]);
     eq("bare: sending by hand with nothing asked is refused on an empty spot and for ;;;", [tasks.send(editor(";;").view, 0, ""), tasks.send(editor("正文;;;").view, 2, "", true)], [null, null]);
     const m = editor("$a+");
     m.type(";"); m.type(";");
@@ -70,7 +70,7 @@ await (async () => {
     e.tab();
     eq("round: deep → thinks harder, the note goes along", [sent[2].how.kind, sent[2].how.effort, sent[2].prompt.includes("# 损失函数"), sent[2].prompt.includes("⟨HERE⟩\n后文")], ["deep", "high", true, true]);
     e.moveTo(0);
-    eq("round: its line counts like a deep one", [/^正在想 · \d+s$/.test(talkStatus(tasks.desk.view(tasks.board.list()[0].talk))), e.decos()], [true, []]);
+    eq("round: away from it, its mark counts like a deep one", [/^正在想 · \d+s$/.test(talkStatus(tasks.desk.view(tasks.board.list()[0].talk))), e.decos().map(x => x.replace(/\d+s$/, "Ns"))], [true, ["分析中 Ns"]]);
     sent[2].ok("**均方误差**\n\n每一步：先求差，再平方，最后取平均。"); await tick();
     e.moveTo(e.marks[0].to);
     eq("round: two versions, the new one shows", [e.ghost?.id, e.ghost?.taskUi?.versions, /第 2\/2 版/.test(e.ghost?.hint ?? ""), e.ghost?.insert.startsWith("**均方误差**")], ["task", [2, 2], true, true]);
@@ -191,11 +191,11 @@ await (async () => {
     f.type("翻译成英文");
     eq("guard: Tab sends it as a quick task about the selected text", [f.tab(), sent.length, sent[0].how.kind, f.target, f.marks[0].sel, f.doc.slice(f.marks[0].from, f.marks[0].to)], [true, 1, "quick", null, 0, "；；翻译成英文"]);
     eq("guard: only the selected text goes along", [sent[0].prompt.includes(`"""${text}"""`), sent[0].prompt.includes("翻译成英文"), sent[0].prompt.includes("下一段")], [true, true, false]);
-    eq("guard: a longer answer is allowed for text that comes back whole", sent[0].how.maxTokens, 4000);
+    eq("guard: a longer answer is allowed for text that comes back whole", sent[0].how.maxTokens, 6400);
     eq("guard: the note is unchanged while AI works", [f.doc, f.ghost?.id], [text + "；；翻译成英文\n下一段", "task-run"]);
     sent[0].ok("The weather is nice today, good for going out."); await tick();
     eq("guard: the answer waits; your text is still there", [f.ghost?.id, f.doc.startsWith(text), /原文还没动/.test(f.ghost?.hint ?? ""), f.ghost?.preview?.md], ["task", true, true, "The weather is nice today, good for going out."]);
-    eq("guard: Tab puts it in place of the text, the request is gone", [f.tab(), f.doc, tasks.board.size, taken[0]?.learnAs], [true, "The weather is nice today, good for going out.\n下一段", 0, undefined]);
+    eq("guard: Tab opens the review, Tab again takes it all in place of the text, the request is gone", [f.tab() && f.tab(), f.doc, tasks.board.size, taken[0]?.learnAs], [true, "The weather is nice today, good for going out.\n下一段", 0, undefined]);
     eq("guard: one undo gives back the text as it was, without the request", [f.undo(), f.doc], [true, start]);
     // Esc while it works: as if nothing had been asked
     const g = editor(start);
@@ -211,7 +211,7 @@ await (async () => {
     const d = editor("前文。\n" + start);
     d.select(4, 4 + text.length); d.press(";"); d.press(";");
     d.type(";");
-    eq("guard: a third ; → deep analysis of the selected text", [d.ghost?.id, /深度分析选中/.test(d.ghost?.hint ?? "")], ["ask-here", true]);
+    eq("guard: a third ; → deep analysis of the selected text", [d.ghost?.id, /讨论选中/.test(d.ghost?.hint ?? "")], ["ask-here", true]);
     d.type("这句话有什么问题");
     eq("guard: deep is only sent by Tab", [d.ghost?.id, d.tab(), sent[3].how.kind, sent[3].how.effort, sent[3].prompt.includes("前文。\n⟨SELECTED TEXT⟩"), sent[3].prompt.includes("下一段")], ["ask-deep", true, "deep", "high", true, true]);
     // changing the selected text while AI works: the answer must not land on it
@@ -226,7 +226,7 @@ await (async () => {
     r.type(";;更正式一点");
     eq("guard: ;; on the new text asks for a change to it", [r.ghost?.id, r.tab(), sent[6].prompt.includes('"""Nice weather."""'), r.marks[0].sel], ["task-change-go", true, true, 0]);
     sent[6].ok("The weather is pleasant today."); await tick();
-    eq("guard: Tab takes the version shown; undo gives the text alone", [r.tab(), r.doc, r.undo(), r.doc], [true, "The weather is pleasant today.\n下一段", true, start]);
+    eq("guard: Tab takes the version shown; undo gives the text alone", [r.tab() && r.tab(), r.doc, r.undo(), r.doc], [true, "The weather is pleasant today.\n下一段", true, start]);
     // edges
     const n = editor("abc  \n下一段");
     n.select(0, 6); n.press(";"); n.press(";");
@@ -245,7 +245,7 @@ await (async () => {
     const two = editor(start);
     two.select(0, 2); two.press(";"); two.press(";"); two.type("加粗"); two.tab();
     sent[7].ok("**今天**"); await tick();
-    eq("guard: text in the middle of a line: only it is replaced", [two.tab(), two.doc, two.undo(), two.doc], [true, "**今天**天气很好，适合出门。\n下一段", true, start]);
+    eq("guard: text in the middle of a line: only it is replaced", [two.tab() && two.tab(), two.doc, two.undo(), two.doc], [true, "**今天**天气很好，适合出门。\n下一段", true, start]);
   }
 
   // A note opened again: a request about selected text is found only with that text still before it
@@ -258,7 +258,7 @@ await (async () => {
     const a2 = editor("新的一行\n" + text + ";;润色\n别的", 0, "s.md"); await tick();
     eq("reopen: found again with its text", [a2.marks.length, a2.marks[0]?.sel, a2.doc.slice(a2.marks[0]?.sel ?? 0, a2.marks[0]?.from)], [1, 5, text]);
     a2.moveTo(a2.marks[0].to);
-    eq("reopen: and taken there", [a2.tab(), a2.doc], [true, "新的一行\n润色后的一句。\n别的"]);
+    eq("reopen: and taken there", [a2.tab() && a2.tab(), a2.doc], [true, "新的一行\n润色后的一句。\n别的"]);
     const b = editor(text + "\n别的", 0, "t.md");
     b.select(0, text.length); b.press(";"); b.press(";"); b.type("润色"); b.tab();
     b.watch.destroy();
@@ -272,7 +272,7 @@ await (async () => {
     const c2 = editor("前言【原文;;润色】，这段保留。", 0, "m.md"); await tick();
     eq("reopen mid-line: found again", [c2.marks.length, c2.marks[0]?.sel], [1, 3]);
     c2.moveTo(c2.marks[0].to);
-    eq("reopen mid-line: taken there, the rest of the line stays", [c2.tab(), c2.doc], [true, "前言【润色后】，这段保留。"]);
+    eq("reopen mid-line: taken there, the rest of the line stays", [c2.tab() && c2.tab(), c2.doc], [true, "前言【润色后】，这段保留。"]);
     // A request that writes something new is not found inside a longer trigger
     const d = editor("x\n", 2, "q.md");
     d.type(";;介绍背景"); d.tab();
@@ -302,7 +302,7 @@ await (async () => {
     const c = editor("新加的一行\n前言原文;;润色，保留。\n后面也加了字", 0, "c.md"); await tick();
     eq("closed note: changed only further away → still found", c.marks.length, 1);
     c.moveTo(c.marks[0].to);
-    eq("closed note: and taken at its place", [c.tab(), c.doc], [true, "新加的一行\n前言修改结果，保留。\n后面也加了字"]);
+    eq("closed note: and taken at its place", [c.tab() && c.tab(), c.doc], [true, "新加的一行\n前言修改结果，保留。\n后面也加了字"]);
     // while the note is open, what you write next to it is followed: still found after a switch
     const d = editor(start, 0, "d.md");
     d.select(2, 4); d.press(";"); d.press(";"); d.type("润色"); d.tab();

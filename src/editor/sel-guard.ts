@@ -4,12 +4,14 @@
 // makes it a deep one. Any other key after the first ";" goes in as usual: the selection is replaced by ";" and
 // that key, exactly what the editor would have done. Esc or Backspace gives the ";" up. Esc while writing the
 // request takes the request away and selects the text again. "；；" from a Chinese input method works the same.
-// With AI off none of this happens: ";" is an ordinary key.
+// With no AI set up it is the same (user 12-26: ";;" had replaced the selected text there): the text stays, and the
+// request box opens and leads to the setup. Only with TeX Lantern off is ";" an ordinary key.
 import { EditorSelection, Extension, Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, EditorView, keymap } from "@codemirror/view";
 import { contextAt } from "../core";
 import { T as plainT, withKeys } from "../i18n";
-import { DEFAULT_TRIGGER, countChars, startsRequest } from "../services/ask";
+import { DEFAULT_TRIGGER, countChars, startsRequest } from "../context/request-line";
+import { openBoxFor } from "./ask-box";
 import { mayTakeSelectionKey } from "./guard";
 import { clearEffect, setEffect, suggestOpen } from "./state";
 
@@ -29,7 +31,7 @@ export const targetEffect = StateEffect.define<SelTarget | null>();
 
 /** What this part needs of the app. */
 export interface SelGuardHost {
-  /** AI may be asked with ";;" right now (TeX Lantern on, AI on and allowed). */
+  /** TeX Lantern is on (whether AI is set up is said by the request box, not here). */
   on(): boolean;
   trigger(): string;
   /** A request is about to be written: have the AI program ready (sends nothing). */
@@ -92,9 +94,21 @@ function hold(view: EditorView, h: Held, note = "") {
 function open(host: SelGuardHost, view: EditorView, h: Held, typed: string): boolean {
   const text = view.state.doc.sliceString(h.from, h.to);
   const from = h.from + (text.length - text.trimStart().length), to = h.to - (text.length - text.trimEnd().length);
-  if (to <= from) return false; // only spaces selected: an ordinary key
+  // Only empty lines or spaces selected: nothing to change there, it is a request at that place (nothing is replaced)
+  if (to <= from) {
+    if (!openBoxFor(view, h.from, false, typed)) return false;
+    view.dispatch({ effects: [holdEffect.of(null), clearEffect.of(null)] });
+    host.warm?.();
+    return true;
+  }
   if (to - from > MAX_REWRITE) {
     hold(view, h, T(`选得太多了：一次最多改 ${MAX_REWRITE} 个字（Esc 退出，原文不动）`, `Too much selected: at most ${MAX_REWRITE} characters at a time (Esc to leave, your text stays)`));
+    return true;
+  }
+  // The request box: nothing goes into the note, the text stays as it is and is only marked
+  if (openBoxFor(view, to, false, typed, { from, to })) {
+    view.dispatch({ effects: [holdEffect.of(null), clearEffect.of(null)] });
+    host.warm?.();
     return true;
   }
   view.dispatch({
@@ -121,7 +135,7 @@ function onInput(host: SelGuardHost, view: EditorView, from: number, to: number,
   }
   const sel = st.selection.main;
   if (sel.empty || from !== sel.from || to !== sel.to || !text || !startsRequest(text, t) || !host.on()) return false;
-  if (!mayTakeSelectionKey(view, from, to) || suggestOpen()) return false;
+  if (!mayTakeSelectionKey(view, from, to, true) || suggestOpen()) return false; // in a table cell too: its text is not lost to the first sign
   const zone = contextAt(st.doc, from).zone;
   if (zone !== "text" && zone !== "math") return false; // code stays code
   const h = { from, to, typed: text };

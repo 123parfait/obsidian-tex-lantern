@@ -4,7 +4,7 @@ import { eq } from "./harness";
 import { setup, tick } from "./task-kit";
 import { piecesOf, wholePieces } from "../src/tasks/pieces";
 import { askPrompt } from "../src/services/ask";
-import { aiHintText } from "../src/services/ai-errors";
+import { aiHintText } from "../src/i18n/ai-errors";
 import { setLang } from "../src/i18n";
 
 // What is kept of an answer that is not whole
@@ -31,7 +31,7 @@ eq("the quick prompt names a length", /about 150 words/.test(askPrompt("三阶�
   sent[0].how.onCut?.();
   sent[0].ok("- 第一条\n- 第二条\n\n- 第三条写到一"); await tick();
   eq("cut answer: the whole pieces are offered, and it says the rest is missing", [e.ghost?.id, e.ghost?.insert, /太长，后面的没写完/.test(e.ghost?.hint ?? ""), tasks.board.list()[0].state], ["task", "- 第一条\n- 第二条", true, "ready"]);
-  eq("cut answer: it says how to get the rest (0.5.1: go on in the same discussion)", /收下后在下一行打 ;;继续 就接着写/.test(e.ghost?.hint ?? ""), true);
+  eq("cut answer: it says how to get the rest (0.5.1: go on in the same discussion)", /收下后再打 ;;，在框里写「继续」就接着写/.test(e.ghost?.hint ?? ""), true);
   eq("cut answer: Tab takes what is there", [e.tab(), e.doc], [true, "- 第一条\n- 第二条"]);
 
   // an answer much longer than a quick one may be (a program without a token limit)
@@ -92,7 +92,8 @@ await (async () => {
   const e = editor(body + "\n\n;;把上面这段翻译成英文");
   tasks.send(e.view, e.doc.indexOf(";;"), "把上面这段翻译成英文");
   const answer = ("Sentence. ".repeat(60) + "\n\n").repeat(12).trim(); // about 7000 characters
-  eq("about the text above: the wide limit, like changing selected text", [sent[0].how.maxTokens, sent[0].prompt.includes("return that whole part, however long")], [4000, true]);
+  // (4000 for the answer, and room for the tags that say where its sentences come from: those are taken out)
+  eq("about the text above: the wide limit, like changing selected text", [sent[0].how.maxTokens, sent[0].prompt.includes("return that whole part, however long")], [6400, true]);
   sent[0].ok(answer); await tick();
   eq("about the text above: a long translation comes back whole", [e.ghost?.insert.length === answer.length, /太长/.test(e.ghost?.hint ?? "")], [true, false]);
   e.tab();

@@ -3,7 +3,7 @@
 // model, for any OpenAI-style service or a model on this computer. When the check fails, the AI you had before stays.
 import type { AiCtx, AppCtx } from "../plugin-context";
 import { apiBase, listModels, presetsFor } from "../ai/providers/openai";
-import { webCheck } from "../services/web-check";
+import { webCheck } from "../ai/web-check";
 import { platform } from "../platform";
 import { LANG, T } from "../i18n";
 import { chooseAi } from "../settings/settings";

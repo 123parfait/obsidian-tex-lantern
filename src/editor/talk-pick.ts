@@ -1,17 +1,24 @@
 // Lantern picking: taking parts of an answer with the keyboard alone. In the answers of an open discussion box one
 // item is lit at a time (a sentence, or a whole formula, table, code block, list item, quote or heading):
-//   ↑ ↓ the item before / after     ← → by paragraph     Space keep it or let it go (the light stays)
-//   (h j k l move like the arrow keys)
-//   Shift+↑ ↓ keep a stretch        A keep all / none    / find words     Tab look at what is kept
-//   Enter puts what is kept into the note, in the order of the answer (nothing kept: the lit item alone)
+//   ← → the item before / after     ↑ ↓ by paragraph     Enter keep it, on to the next     Shift+Enter skip it
+//   Space keep it or let it go      Shift+← → keep a stretch     Ctrl+A keep all / none     Ctrl+F find words
+//   Tab puts what is kept into the note, in the order of the answer (nothing kept: the lit item alone)
+//   Esc leaves picking; what is kept waits at the place it goes to (talk-pending.ts) until Tab there or Esc again
+// (spec v0.9 「候选与采纳」: one set of keys for picking from an answer and for reviewing a rewrite)
+//   typing (or F2, or a double click) edits the lit sentence as a draft (talk-draft.ts); Enter / Esc back to picking
 // The light and what is kept are two things: moving never loses what you kept, and both are remembered when you
 // leave and come back. Every key acts at once: nothing waits for an animation. What is drawn here is only classes
 // on the items; the rules themselves are in tasks/pick.ts.
 import { T } from "../i18n";
-import { PickDir, PickItem, Picking, litOf, joinPicked, pickAll, pickExtend, pickFind, pickItems, pickMove, pickStep, pickTo, pickToggle, pickedText } from "../tasks/pick";
+import { platform } from "../platform";
+import { PickDir, PickItem, Picking, litOf, joinPicked, pickAll, pickExtend, pickFind, pickItems, pickMove, pickStep, pickTake, pickTo, pickToggle, pickedText } from "../tasks/pick";
 import { imeKey } from "./ime";
+import { keptWords, pickHint } from "./talk-pick-keys";
+import { basket } from "./talk-pick-basket";
+import { type DraftCtx, editsOf, restoreItem, startDraft, withEdits } from "./talk-draft";
 import { canRenderPreview, renderPreviewInto } from "./widget";
 
+const DONE = Promise.resolve();
 /** The items each drawn answer was cut into. */
 const itemsOf = new WeakMap<HTMLElement, readonly PickItem[]>();
 /** Where the light is and what is kept: per discussion, per answer (by its text: an answer never changes). */
@@ -35,30 +42,53 @@ export function setPicking(talk: number, answer: string, s: Picking) {
   of.set(answer, s);
   if (pickWatch && (was?.size ?? 0) + s.picked.size && (!was || was.size !== s.picked.size || [...s.picked].some(i => !was.has(i)))) pickWatch(talk);
 }
+/** The order you gave what is kept (待插入 preview: ⠿ dragged or Alt+↑↓), per answer; none = the answer's order. */
+const orders = new Map<number, Map<string, number[]>>();
+export const pickOrder = (talk: number, answer: string): number[] | undefined => orders.get(talk)?.get(answer);
+export function setPickOrder(talk: number, answer: string, order: number[]) { let of = orders.get(talk); if (!of) { of = new Map(); orders.set(talk, of); } of.set(answer, order); }
 /** How many items of this answer are kept. */
 export const keptCount = (talk: number, answer: string) => kept.get(talk)?.get(answer)?.picked.size ?? 0;
 /** What was kept went into the note: nothing is kept any more (the light stays where it was). */
-export function clearKept(talk: number, answer: string) { const s = kept.get(talk)?.get(answer); if (s) setPicking(talk, answer, { at: s.at, picked: new Set() }); }
+export function clearKept(talk: number, answer: string) { const s = kept.get(talk)?.get(answer); orders.get(talk)?.delete(answer); if (s) setPicking(talk, answer, { at: s.at, picked: new Set() }); }
 
 /** A sentence drawn alone must not turn into a list, a heading or a quote because of how it happens to begin ("3. Then…"). */
 export const plainStart = (md: string) => md.replace(/^(\d{1,9})([.)])(\s)/, "$1\\$2$3").replace(/^([-+*>]|#{1,6})(\s)/, "\\$1$2");
 
-/** An answer, item by item, each rendered as the note would show it. Sentences of one paragraph run on in one line. */
+/** An answer, item by item, each rendered as the note would show it (`drawn`: done when math that was still loading is there too). Sentences of one paragraph run on in one line. */
 export function drawItems(a: HTMLElement, answer: string, talk: number) {
   const items = pickItems(answer);
   itemsOf.set(a, items);
   let p: HTMLElement | null = null, para = -1;
+  const edited = editsOf(talk, answer), drawn: Promise<unknown>[] = [];
   items.forEach((it, k) => {
     if (!p || it.para !== para) { p = a.createDiv({ cls: "tl-talk-p" }); para = it.para; }
-    const el = it.whole ? p.createDiv({ cls: "tl-talk-s is-whole" }) : p.createSpan({ cls: "tl-talk-s" });
+    const el = it.whole ? p.createDiv({ cls: "tl-talk-s is-whole" + (/^\s*([-*+]|\d+[.)])\s/.test(it.src) ? " is-list" : "") }) : p.createSpan({ cls: "tl-talk-s" });
     el.dataset.k = String(k);
-    const md = it.src.trim();
-    if (canRenderPreview()) { renderPreviewInto(el, { md: it.whole ? md : plainStart(md) }); if (el.parentElement !== p) { p.appendChild(el); el.setText(md); } }
-    else el.setText(md);
+    // an ignored item (edited down to nothing) stays there, faint and struck through, so it can be brought back
+    el.toggleClass("is-ignored", edited.get(k) === "");
+    el.toggleClass("is-edited", !!edited.get(k));
+    drawn.push(drawItem(el, edited.get(k) || it.src.trim(), it.whole) ?? DONE);
     if (!it.whole && /\s$/.test(it.src) && items[k + 1]?.para === para) p.appendText(" ");
+    // a double click edits it (the way in for the mouse; two quick taps on a diagram only keep it and let it go again)
+    el.addEventListener("dblclick", e => { e.preventDefault(); if (!platform.touch || !it.whole) startDraft(draftCtx(a, talk, answer), k); });
   });
   showPicking(a, pickingOf(talk, answer));
+  return { items, drawn: Promise.all(drawn) };
 }
+
+/** One item, rendered as the note would show it (a sentence alone never turns into a list or a heading). */
+export function drawItem(el: HTMLElement, md: string, whole: boolean): Promise<unknown> | undefined {
+  const parent = el.parentElement;
+  if (!canRenderPreview()) { el.setText(md); return undefined; }
+  const drawn = renderPreviewInto(el, { md: whole ? md : plainStart(md) });
+  if (parent && el.parentElement !== parent) { parent.appendChild(el); el.setText(md); }
+  return drawn;
+}
+
+const draftCtx = (a: HTMLElement, talk: number, answer: string): DraftCtx =>
+  ({ a, body: a.closest<HTMLElement>(".tl-talk-body") ?? a, talk, answer, items: itemsOf.get(a) ?? pickItems(answer), redraw: (el, md, whole) => void drawItem(el, md, whole) });
+/** The items of a drawn answer with your edits in place: what goes into the note. */
+export const editedItems = (a: HTMLElement, talk: number, answer: string) => withEdits(itemsOf.get(a) ?? [], editsOf(talk, answer));
 
 /** The light and the kept marks, as classes on the items. */
 export function showPicking(a: HTMLElement, s: Picking, body?: HTMLElement) {
@@ -102,6 +132,7 @@ export function mousePicked(a: HTMLElement, talk: number, answer: string) {
   a.removeClass("is-dragging");
   const sel = a.ownerDocument.getSelection(), on = !!selectedIn(a);
   a.toggleClass("has-mouse", on);
+  if (platform.touch) return; // a long press only selects words; a tap keeps a sentence (talk-pick-tap.ts)
   if (!on || !sel?.focusNode) return;
   const node = sel.focusNode, el = (node.nodeType === Node.ELEMENT_NODE ? node as HTMLElement : node.parentElement)?.closest<HTMLElement>(".tl-talk-s")
     ?? Array.from(a.querySelectorAll<HTMLElement>(".tl-talk-s")).filter(x => sel.getRangeAt(0).intersectsNode(x)).pop();
@@ -123,45 +154,22 @@ export function chosenPart(a: HTMLElement, talk: number, answer: string): string
   const sel = selectedIn(a);
   if (sel) return sel;
   const s = kept.get(talk)?.get(answer), items = itemsOf.get(a);
-  return s?.picked.size && items ? joinPicked(items, s.picked) : "";
-}
-
-const KEYS = () => T("↑↓ 句 · ←→ 段 · Space 留下 · Enter 插入 · Q 引用 · / 查找 · ? 全部按键", "↑↓ sentence · ←→ paragraph · Space keep · Enter put in · Q quote · / find · ? all keys");
-const KEYS_KEPT = (n: number) => T(`已留 ${n} 项 · Enter 插入 · Tab 先看看 · Space 取消这句 · Esc 回输入行`, `${n} kept · Enter put in · Tab look first · Space let go · Esc back to the line`);
-const KEYS_ALL = () => [
-  T("↑ ↓  上一句 / 下一句（公式、表格、代码块、列表项整块算一项）", "↑ ↓  the sentence before / after (a formula, table, code block or list item is one item)"),
-  T("← →  整段亮起，再按到上一段 / 下一段；整段时 Space 留下整段，↑ ↓ 回到一句一句（h j k l 也当方向键用）", "← →  light the whole paragraph, again for the one before / after; then Space keeps all of it, ↑ ↓ go back to sentences (h j k l work as arrow keys too)"),
-  T("Space  留下亮着的这句，再按一次取消", "Space  keep the lit one; once more lets it go"),
-  T("Shift+↑ ↓  连着留下一串", "Shift+↑ ↓  keep a stretch"),
-  T("A  这一轮全留下 / 全不留", "A  keep all of this round / none"),
-  T("/  查找（Enter 下一处，Esc 关掉）", "/  find (Enter: next, Esc: close)"),
-  T("Tab  看看留下了什么", "Tab  look at what is kept"),
-  T("Enter  把留下的按原文顺序插入正文（什么都没留：只插入亮着的这句）", "Enter  put what is kept into the note, in the order of the answer (nothing kept: the lit one alone)"),
-  T("C 复制 · Q 引用追问（留下的，或亮着的这句）", "C copy · Q quote in your next question (what is kept, or the lit one)"),
-  T("Esc  回输入行（留下的和位置都记着）", "Esc  back to the line (what is kept and the place are remembered)")].join("\n");
-
-/** What the key line under the answers says. */
-export function pickHint(keys: HTMLElement, n: number) {
-  if (keys.querySelector(".tl-talk-find")) return;
-  keys.toggleClass("is-all", keys.dataset.all === "1");
-  keys.setText(keys.dataset.all === "1" ? KEYS_ALL() : n ? KEYS_KEPT(n) : KEYS());
+  return s?.picked.size && items ? joinPicked(withEdits(items, editsOf(talk, answer)), s.picked) : "";
 }
 
 export interface PickCtx {
   dom: HTMLElement; body: HTMLElement; a: HTMLElement; talk: number; answer: string;
+  /** Where what is kept goes, in words (「公式下方」). */
+  where?: string;
   insert(text: string): void; quote(text: string): void; copy(text: string): void; say(text: string): void;
 }
 
-/** What you kept, shown as it will go into the note (Tab; Tab again closes it). */
-function basket(c: PickCtx, s: Picking, items: readonly PickItem[], show: boolean) {
-  const old = c.dom.querySelector(".tl-talk-basket");
-  old?.remove();
-  if (!show || old) return;
-  const box = createDiv({ cls: "tl-talk-basket" });
-  box.createDiv({ cls: "tl-talk-basket-head", text: T(`将插入这 ${s.picked.size} 项（按原文顺序）· Enter 插入 · Tab 收起`, `These ${s.picked.size} go in (in the order of the answer) · Enter put in · Tab close`) });
-  const text = box.createDiv({ cls: "tl-talk-basket-text" }), md = joinPicked(items, s.picked);
-  if (canRenderPreview()) { renderPreviewInto(text, { md }); if (text.parentElement !== box) { box.appendChild(text); text.setText(md); } } else text.setText(md);
-  c.body.insertAdjacentElement("afterend", box);
+/** The key line for this answer: the keys, or once something is kept the 「已选 … 插入到 … 预览」 line. */
+export function showHint(c: PickCtx) {
+  const keys = c.dom.querySelector<HTMLElement>(".tl-talk-roundkeys"), items = itemsOf.get(c.a);
+  if (!keys || !items) return;
+  const s = pickingOf(c.talk, c.answer);
+  pickHint(keys, s.picked.size, { words: keptWords(items, s.picked), where: c.where ?? T("提问处", "the question"), look: () => basket(c, true) });
 }
 
 /** "/": a small field in the key line; the light jumps to the next item with these words as you type. */
@@ -174,7 +182,7 @@ function find(c: PickCtx, keys: HTMLElement, items: readonly PickItem[]) {
     field.toggleClass("is-none", !!field.value.trim() && k < 0);
     if (k >= 0 && k !== s.at) { const to = pickTo(s, k); setPicking(c.talk, c.answer, to); showPicking(c.a, to, c.body); c.a.dispatchEvent(new CustomEvent("tl-pick", { bubbles: true, detail: { what: "jump" } })); }
   };
-  const close = () => { field.remove(); pickHint(keys, pickingOf(c.talk, c.answer).picked.size); };
+  const close = () => { field.remove(); showHint(c); };
   field.addEventListener("input", () => go(pickingOf(c.talk, c.answer).at));
   field.addEventListener("keydown", e => {
     if (imeKey(e)) return; // an input method is still choosing: its keys are not ours
@@ -198,19 +206,21 @@ export function pickKey(c: PickCtx, e: KeyboardEvent, key: string, plain: boolea
   const set = (to: Picking, what: string) => {
     setPicking(c.talk, c.answer, to);
     showPicking(c.a, to, c.body);
-    if (keys) pickHint(keys, to.picked.size);
-    if (c.dom.querySelector(".tl-talk-basket")) { basket(c, to, items, false); if (to.picked.size) basket(c, to, items, true); }
+    showHint(c);
+    if (c.dom.querySelector(".tl-talk-basket")) { basket(c, false); basket(c, true); }
     c.a.dispatchEvent(new CustomEvent("tl-pick", { bubbles: true, detail: { what, el: c.a.querySelector(".tl-talk-s.is-lit") } }));
   };
-  const arrow: PickDir | undefined = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as Record<string, PickDir>)[key];
-  // Right after the mouse: the first arrow starts where the mouse let go (that sentence, or with ←/→ its paragraph)
+  // ← → go sentence by sentence and ↑ ↓ by paragraph (spec v0.9): in the terms of tasks/pick.ts up/down is the item
+  // before/after and left/right the paragraph
+  const arrow: PickDir | undefined = ({ ArrowLeft: "up", ArrowRight: "down", ArrowUp: "left", ArrowDown: "right" } as Record<string, PickDir>)[key];
+  // Right after the mouse: the first arrow starts where the mouse let go (that sentence, or with ↑/↓ its paragraph)
   if (arrow && !e.altKey && !e.ctrlKey && !e.metaKey && c.a.hasClass("has-mouse")) {
     dropMouse(c.a);
     set({ at: s.at, picked: s.picked, ...(arrow === "left" || arrow === "right" ? { whole: true } : {}) }, "jump");
     return "done";
   }
-  // Space with words selected by the mouse: the sentences they touch are kept
-  if (key === " " && plain && c.a.hasClass("has-mouse")) {
+  // Space or Enter with words selected by the mouse: the sentences they touch are kept
+  if ((key === " " || (key === "Enter" && !e.shiftKey)) && plain && c.a.hasClass("has-mouse")) {
     const range = c.a.ownerDocument.getSelection()?.rangeCount ? c.a.ownerDocument.getSelection()!.getRangeAt(0) : null;
     const touched = range ? Array.from(c.a.querySelectorAll<HTMLElement>(".tl-talk-s")).filter(el => range.intersectsNode(el)).map(el => Number(el.dataset.k)) : [];
     dropMouse(c.a);
@@ -229,24 +239,26 @@ export function pickKey(c: PickCtx, e: KeyboardEvent, key: string, plain: boolea
     set(to, vertical ? "step" : "jump");
     return "done";
   }
-  if (!plain) return "no";
-  const part = () => selectedIn(c.a) || pickedText(items, s);
-  if (key === " ") { const to = pickToggle(s, items); set(to, to.picked.size < s.picked.size ? "drop" : "keep"); }
-  else if (key === "a") set(pickAll(items, s), "keep");
-  else if (key === "Enter") c.insert(part());
-  else if (key === "c") c.copy(part());
-  else if (key === "q") c.quote(part());
-  else if (key === "/" && keys) find(c, keys, items);
-  else if (key === "?" && keys) { keys.dataset.all = keys.dataset.all === "1" ? "" : "1"; pickHint(keys, s.picked.size); }
-  else if (key === "Tab") {
-    // With words selected by the mouse, Tab puts just those in; else it shows what is kept
-    const sel = selectedIn(c.a);
-    if (sel) c.insert(sel);
-    else if (s.picked.size) basket(c, s, items, true);
-    else c.say(T("还没留下什么：按 Space 留下亮着的这句", "Nothing kept yet: Space keeps the lit one"));
+  const part = () => selectedIn(c.a) || pickedText(editedItems(c.a, c.talk, c.answer), s, pickOrder(c.talk, c.answer));
+  const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey, lower = key.toLowerCase();
+  if (mod && lower === "a") { set(pickAll(items, s), "keep"); return "done"; }
+  if (mod && lower === "c" && !selectedIn(c.a)) { c.copy(part()); return "done"; }
+  if (mod && lower === "f" && keys) { find(c, keys, items); return "done"; }
+  if (mod && lower === "z") return restoreItem(draftCtx(c.a, c.talk, c.answer), s.at) ? "done" : "no";
+  if (e.altKey && !e.ctrlKey && !e.metaKey && (lower === "q" || e.code === "KeyQ")) { c.quote(part()); return "done"; }
+  // Typing edits the lit sentence (a draft): picking and editing are two states (design baseline 1.0)
+  if (key === "F2" || key === "Process" || (plain && key.length === 1 && key !== " ")) {
+    startDraft(draftCtx(c.a, c.talk, c.answer), s.at, key.length === 1 ? key : "");
+    return key === "Process" ? "no" : "done"; // an input method goes on into the draft
   }
-  else if (key === "Escape" && c.dom.querySelector(".tl-talk-basket")) basket(c, s, items, false);
-  else if (key === "Escape" && keys?.dataset.all === "1") { keys.dataset.all = ""; pickHint(keys, s.picked.size); }
+  if (key === "F1" && keys) { keys.dataset.all = keys.dataset.all === "1" ? "" : "1"; showHint(c); return "done"; }
+  if (!plain) return "no";
+  if (key === " ") { const to = pickToggle(s, items); set(to, to.picked.size < s.picked.size ? "drop" : "keep"); }
+  else if (key === "Enter") { const to = pickTake(items, s, !e.shiftKey); set(to, e.shiftKey ? "drop" : "keep"); }
+  // Tab writes: words selected by the mouse, else what is kept (in the order of the answer), else the lit one
+  else if (key === "Tab" && !e.shiftKey) { basket(c, false); c.insert(part()); }
+  else if (key === "Escape" && c.dom.querySelector(".tl-talk-basket")) basket(c, false);
+  else if (key === "Escape" && keys?.dataset.all === "1") { keys.dataset.all = ""; showHint(c); }
   else return "no";
   return "done";
 }

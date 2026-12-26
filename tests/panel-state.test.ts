@@ -1,31 +1,34 @@
 // 0.5.2 P2: the side-by-side panel's state (user's design 12-18). One discussion is in one place at a time.
 import { eq } from "./harness";
-import { EMPTY_PANEL, PANEL_COLS, PanelState, bring, closeOne, closePanel, columns, labelOf, minimize, numOf, openPanel, stepColumn, syncReady, talkOfNum, toggleZoom, whereIs } from "../src/editor/panel-state";
+import { EMPTY_PANEL, PANEL_COLS, PanelState, bring, closeOne, closePanel, columns, labelOf, minimize, numOf, openPanel, syncReady, talkOfNum, toggleZoom, whereIs } from "../src/editor/panel-state";
 
 let p: PanelState = syncReady(EMPTY_PANEL, [11, 12, 13]);
 eq("ready: three held, in the order they became ready; closed until asked", [p.order, p.open, columns(p)], [[11, 12, 13], false, []]);
 eq("labels ① ② ③", [labelOf(p, 11), labelOf(p, 13), labelOf(p, 99)], ["①", "③", ""]);
 p = openPanel(p);
 eq("open: two side by side, the first is where the keys act; ③ is a chip", [columns(p), p.active, whereIs(p, 13)], [[11, 12], 11, "chip"]);
-p = stepColumn(p, 1); p = stepColumn(p, 1);
-eq("Alt+→ past the last column: the row moves on (①② → ②③)", [columns(p), p.active], [[12, 13], 13]);
-p = bring(p, 11);
-eq("1: ① comes back as a column and is the active one", [columns(p).includes(11), p.active], [true, 11]);
+p = { ...p, active: 12 }; p = bring(p, 13);
+eq("③ with both columns full (spec v0.9 T6): it takes the place of the column touched last (②), ① stays put", [columns(p), p.active, whereIs(p, 12), numOf(p, 13), numOf(p, 12)], [[11, 13], 13, "chip", "3", "2"]);
+p = bring(p, 12);
+eq("② back: it takes ③'s place, ③ is a chip", [columns(p), whereIs(p, 13)], [[11, 12], "chip"]);
 p = minimize(p, 11);
-eq("—: ① folds to a chip, the keys go to a column left", [whereIs(p, 11), columns(p), p.active], ["chip", [12, 13], 12]);
-p = toggleZoom(p, 13);
-eq("F: ③ alone, the whole panel wide; again → side by side", [columns(p), columns(toggleZoom(p, 13))], [[13], [12, 13]]);
-p = toggleZoom(p, 13);
+eq("—: ① folds to a chip, the keys go to the column left", [whereIs(p, 11), columns(p), p.active], ["chip", [12], 12]);
+p = bring(p, 13);
+eq("a free column: ③ comes in beside ②", columns(p), [12, 13]);
+eq("F: ③ alone, the whole panel wide; again → side by side", [columns(toggleZoom(p, 13)), columns(toggleZoom(toggleZoom(p, 13), 13))], [[13], [12, 13]]);
 eq("cursor back at ①'s request: ① is open in place, never also in the panel", [whereIs(p, 11, [11]), columns(bring(p, 11, [11]), [11]).includes(11)], ["inline", false]);
 p = bring(p, 11);
-eq("cursor at ② in place: the panel keeps ① ③", [columns(p, [12]), whereIs(p, 12, [12])], [[11, 13], "inline"]);
+eq("① back: in place of ③ (touched last); cursor at ② in place → the panel keeps ①", [columns(p), columns(p, [12]), whereIs(p, 12, [12])], [[12, 11], [11], "inline"]);
 eq("cursor leaves ②: it is back in the panel (as a column or a chip)", ["column", "chip"].includes(whereIs(p, 12, [])), true);
 p = closeOne(p, 13);
-eq("✕: ③ leaves the panel (its answer stays in the note)", [p.order, whereIs(p, 13)], [[11, 12], "none"]);
+eq("✕: ③ leaves the panel (its answer stays in the note)", [[...p.order].sort(), whereIs(p, 13)], [[11, 12], "none"]);
 p = syncReady(p, [12]);
 eq("① taken into the note: it leaves; only ② → it fills the panel", [p.order, columns(p)], [[12], [12]]);
 p = syncReady(p, []);
 eq("nothing ready any more: the panel closes", [p.open, columns(p)], [false, []]);
+{ const q = syncReady(openPanel(syncReady(EMPTY_PANEL, [1])), [1, 2]);
+  eq("open: a new answer comes in as a chip, the column you read stays alone (spec v0.9 T6)", [columns(q), whereIs(q, 2)], [[1], "chip"]); }
+eq("closed: new answers are simply held", syncReady(syncReady(EMPTY_PANEL, [1]), [1, 2]).min, []);
 eq("Esc on the panel closes it, the discussions stay", closePanel(openPanel(syncReady(EMPTY_PANEL, [1]))).order, [1]);
 
 // Many random steps: every discussion is always in exactly one place, never two columns of the same, at most two
@@ -39,7 +42,7 @@ eq("Esc on the panel closes it, the discussions stay", closePanel(openPanel(sync
     const t = all[rnd(5)];
     const step = rnd(9);
     s = step === 0 ? syncReady(s, all.filter(() => rnd(3) > 0)) : step === 1 ? openPanel(s, inline) : step === 2 ? bring(s, t, inline) : step === 3 ? minimize(s, t, inline)
-      : step === 4 ? closeOne(s, t, inline) : step === 5 ? toggleZoom(s, t) : step === 6 ? stepColumn(s, rnd(2) ? 1 : -1, inline) : step === 7 ? closePanel(s) : syncReady(s, [...s.order, t]);
+      : step === 4 ? closeOne(s, t, inline) : step === 5 ? toggleZoom(s, t) : step === 6 ? (s.order.length ? { ...s, active: s.order[rnd(s.order.length)] } : s) : step === 7 ? closePanel(s) : syncReady(s, [...s.order, t]);
     const cols = columns(s, inline);
     if (cols.length > PANEL_COLS || new Set(cols).size !== cols.length) bad = `step ${i}: columns ${JSON.stringify(cols)}`;
     for (const x of all) {
@@ -57,9 +60,10 @@ eq("Esc on the panel closes it, the discussions stay", closePanel(openPanel(sync
 {
   const { EditorState } = await import("@codemirror/state");
   const { placeWords } = await import("../src/editor/panel-dom");
-  const d = "# 一、上周进展\n\n第一段。\n\n完成了实验。\n;;;总结\n\n# 三、下周计划\n\n;;;邮件";
-  const st = EditorState.create({ doc: d });
-  eq("place: the heading above and which paragraph", [placeWords(st, d.indexOf(";;;总结") + 5), placeWords(st, d.length)], ["「一、上周进展」第 2 段", "「三、下周计划」第 1 段"]);
+  const d = "# 一、上周进展\n\n第一段。\n\n完成了实验，结果不错。然后写了报告。\n\n$$a=b$$\n\n| a | b |\n\n# 三、下周计划\n\n";
+  const st = EditorState.create({ doc: d }), after = (x: string) => d.indexOf(x) + x.length;
+  eq("place: by what stands right before it (user 12-20: not \"paragraph 2\")", [placeWords(st, after("结果不错。")), placeWords(st, after("然后写了报告。")), placeWords(st, after("$$a=b$$")), placeWords(st, after("| a | b |") + 1), placeWords(st, d.length), placeWords(st, 0)],
+    ["「完成了实验，结果…」那句", "「然后写了报告」那句", "公式下方", "表格下方", "「三、下周计划」标题下", "笔记开头"]);
   const { heightRange, clampHeight } = await import("../src/editor/panel-dom");
   const r = heightRange(800, 24);
   eq("height: at least about 4 lines, at most all but 3 lines of the note; a quarter to start (user 12-18)", [r.min, r.max, r.start, clampHeight(10, r), clampHeight(5000, r)], [186, 728, 200, 186, 728]);

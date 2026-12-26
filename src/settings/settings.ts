@@ -6,6 +6,7 @@ import { HabitData, emptyHabits, keepTop } from "../learning/habits";
 import type { Lang } from "../i18n";
 import { DeviceAi, readDeviceAi } from "./device";
 import { ABOUT_DEFAULTS, AboutOpts } from "../context/identity";
+import { LAMP_SHOWS, type LampShow } from "../editor/lamps";
 
 export interface CoachSettings {
   version: number;                // data format; see migrateSettings()
@@ -42,7 +43,7 @@ export interface CoachSettings {
   aiBaseUrl: string;              // address of a web AI service (provider "openai": DeepSeek, Qwen, OpenAI, Claude, Gemini…)
   aiKeys: Record<string, string>; // API keys on Obsidian older than 1.11.4 (newer ones keep them in Obsidian's secret storage)
   aiModel: string;
-  aiModelDeep: string | null;     // the model for deep requests (";;;"); null = the same as aiModel
+  aiModelDeep: string | null;     // the model for ";;;" when it is thought through (tasks/think.ts); null = the same as aiModel
   aiPhone: DeviceAi | null;       // the AI choices of phones and tablets (the fields above are the computer's; see settings/device.ts). null = never chosen there
   aiModels: Record<string, { version: string | null; list: ModelChoice[]; actual?: string }>; // last model list per provider (refreshed on Check / new version); actual = the model "default" really used at the last Check
   aiBudget: AiBudget;             // how much AI may do: see BUDGETS (default "save": only when you press the AI key)
@@ -53,7 +54,17 @@ export interface CoachSettings {
   aiOffPaths: string[];           // folders / notes / patterns where AI is off (one rule each, see context/privacy.ts)
   aiNoCap: boolean;                 // no daily limit on requests TeX Lantern sends by itself (off by default; modes that send none are not changed)
   readyTell: ReadyTell;             // how a ready discussion tells you: the bubble + side-by-side panel (default), only the mark at its line, or nothing
-  talkKeepDays: number;             // days a deep discussion is kept on this device after it was last used (0 = none kept; default 30)
+  lampShow: LampShow;               // which 灯痕 (discussion marks) show: all, only unfinished, unread and not used (default), none
+  talkManyQuiet: boolean;
+  traceKeep: boolean;               // AI 痕迹: keep a record of what AI writes into notes (spec v0.9 T5; default on)
+  traceBefore: boolean;             // …and the text a rewrite replaced (default off: it may hold what you deleted on purpose)           // "many discussions kept, back them up" is not said any more (you chose 以后不再提醒)
+  talkGitTold: boolean;             // the vault is a Git repository and you were told once that discussions would go along
+  talkFolder: string;               // where discussions are kept: "" = this device's plugin folder (default), else a folder in the vault
+  talkKeepDays: number;             // days a discussion is kept on this device after it was last used (0 = none kept; KEEP_DAYS_MAX = always, the default)
+  lanternEntry: boolean;            // the faint lantern on an empty line: click (or the lantern key) for heading, table, formula… (on by default)
+  selectionBar: boolean;            // a small toolbar above text selected with the mouse (bold, link, formula, ✦ lantern…; on by default)
+  lanternTaught: boolean;           // the lantern was used once: its first-time line is not shown any more
+  imageRows: boolean;               // pictures on one line are shown side by side and can be dragged there (extras/image-rows; on by default)
   aiPet: boolean;                   // the lantern bunny in the discussion boxes (on by default; picking works the same without it)
   aiParallelApi: number;            // AI requests at the same time with a web service (1–5, default 3)
   aiParallelCli: number;            // … and with a program on this computer (1–3, default 2): each one is a process
@@ -64,7 +75,8 @@ export interface CoachSettings {
 /** The most AI requests at the same time: a web service takes more than programs on this computer (each is a process). */
 export const PARALLEL_API_MAX = 5, PARALLEL_CLI_MAX = 3;
 /** The longest a discussion may be kept on this device (days). */
-export const KEEP_DAYS_MAX = 365;
+/** Days a discussion may be kept; this many = always (the default from 0.5.3, design baseline 1.0). */
+export const KEEP_DAYS_MAX = 36500;
 /** How a ready discussion tells you: the bubble and the side-by-side panel, only the mark at its line, or nothing (you find it at its request). */
 export type ReadyTell = "panel" | "mark" | "none";
 export const READY_TELLS: ReadyTell[] = ["panel", "mark", "none"];
@@ -75,8 +87,8 @@ export const parallelFor = (s: Pick<CoachSettings, "aiBackend" | "aiParallelApi"
 
 /** Fresh default settings (new objects each time, so nothing is shared between two loads). */
 export const defaults = (): CoachSettings => ({
-  version: 5, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, learnHabits: true, showPreview: true, previewSize: null, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
-  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], aiNoCap: false, readyTell: "panel", talkKeepDays: 30, aiPet: true, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
+  version: 6, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, learnHabits: true, showPreview: true, previewSize: null, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
+  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], aiNoCap: false, readyTell: "panel", lampShow: "open", talkKeepDays: KEEP_DAYS_MAX, talkFolder: "", talkManyQuiet: false, traceKeep: true, traceBefore: false, talkGitTold: false, lanternEntry: true, selectionBar: true, lanternTaught: false, imageRows: true, aiPet: true, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
 });
 export const DEFAULTS: CoachSettings = defaults();
 
@@ -110,9 +122,19 @@ export function migrateSettings(raw: unknown): CoachSettings {
   s.aiOffPaths = Array.isArray(s.aiOffPaths) ? s.aiOffPaths.filter(r => typeof r === "string" && r.trim()) : [];
   if (!["ask", "always", "never"].includes(s.aiImages)) s.aiImages = "ask";
   s.aiNoCap = s.aiNoCap === true;
+  s.imageRows = s.imageRows !== false;
   s.aiPet = s.aiPet !== false;
+  s.lanternEntry = s.lanternEntry !== false;
+  s.lanternTaught = s.lanternTaught === true;
+  s.selectionBar = s.selectionBar !== false;
   if (!READY_TELLS.includes(s.readyTell)) s.readyTell = "panel";
-  s.talkKeepDays = within(s.talkKeepDays, 0, KEEP_DAYS_MAX, 30);
+  if (!LAMP_SHOWS.includes(s.lampShow)) s.lampShow = "open";
+  s.talkKeepDays = within(s.talkKeepDays, 0, KEEP_DAYS_MAX, KEEP_DAYS_MAX);
+  s.talkManyQuiet = s.talkManyQuiet === true;
+  s.traceKeep = s.traceKeep !== false;
+  s.traceBefore = s.traceBefore === true;
+  s.talkGitTold = s.talkGitTold === true;
+  s.talkFolder = typeof s.talkFolder === "string" && !s.talkFolder.split("/").includes("..") ? s.talkFolder.trim().replace(/^\/+|\/+$/g, "") : "";
   s.aiParallelApi = within(s.aiParallelApi, 1, PARALLEL_API_MAX, 3);
   s.aiParallelCli = within(s.aiParallelCli, 1, PARALLEL_CLI_MAX, 2);
   s.aiVision = Object.fromEntries(Object.entries(Object.assign({}, s.aiVision)).filter(([, v]) => typeof v === "boolean"));
@@ -129,6 +151,8 @@ export function migrateSettings(raw: unknown): CoachSettings {
   if (typeof d.version !== "number" || d.version < 4) s.aiConsent = false;
   // Before version 5 there were two switches instead of budget modes: "ask on a pause" on → smart, else save
   if (typeof d.version !== "number" || d.version < 5) s.aiBudget = raw && (raw as Record<string, unknown>).aiAuto === true ? "smart" : "save";
+  // Before version 6 discussions were kept 30 days by default: the old default becomes "always" (a choice stays)
+  if ((typeof d.version !== "number" || d.version < 6) && s.talkKeepDays === 30) s.talkKeepDays = KEEP_DAYS_MAX;
   s.version = DEFAULTS.version;
   return s;
 }

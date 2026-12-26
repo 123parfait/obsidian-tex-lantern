@@ -59,7 +59,7 @@ function levelCard(c: CardState, i: number, act: CardHost["act"]): Card {
     if (L.stage === "advanced" && c.levels[i - 1]?.stage === "basic")
       el.createDiv({ cls: "tl-card-note", text: T("🎉 基础关全部完成！后面是进阶关，不想玩可以点「以后再练」。", "🎉 Basics done! These are the advanced levels; press “Later” to stop here.") });
     el.createDiv({ cls: "tl-card-goal", text: "🎯 " + tx(L.goal) });
-    el.createDiv({ cls: "tl-card-tip", text: withKeys(tx(L.tip).replace("AI 快捷键", KEYS.ai).replace("the AI hotkey", KEYS.ai)) });
+    el.createDiv({ cls: "tl-card-tip", text: withKeys(tx(L.tip).replace("灯笼键", KEYS.ai).replace("the lantern key", KEYS.ai)) });
     if (fb?.ok) el.createDiv({ cls: "tl-card-ok", text: T("✓ 做对了！", "✓ Well done!") });
     else if (fb) el.createDiv({ cls: "tl-card-fix", text: "💡 " + fb.fix });
     const row = el.createDiv({ cls: "tl-card-actions" });

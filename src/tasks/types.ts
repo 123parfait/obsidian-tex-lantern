@@ -1,6 +1,8 @@
 // AI tasks: each ";;request" (quick) or ";;;request" (deep) you send becomes one task that works in the background
 // while you keep writing. Its answer waits at the request until you come back and take it. No Obsidian, no editor.
 
+import type { Sent } from "../context/sent";
+
 /** ";;" = quick (AI writes it for you), ";;;" = deep (AI thinks it through). */
 export type TaskMode = "quick" | "deep";
 
@@ -38,14 +40,26 @@ export interface Task {
    */
   readonly talk: number;
   /** The selected text this request changes (undefined = it writes something new at its own place). */
-  readonly selected?: string;
+  selected?: string;
+  /** Asked again because the notes were changed (按新内容重算): what came back before and rested on the old text is not sent (services/task-prompt.ts). */
+  fresh?: boolean;
   /** A deep request on a long note: only the part around the request was sent (the rest was too long to read). */
-  readonly partly?: boolean;
+  partly?: boolean;
   /**
    * Asked in the box of a discussion whose answer is in the note already: it has no request line of its own. It is
    * on the board only while it waits, works or failed; its answer is kept by the discussion.
    */
   readonly loose?: boolean;
+  /** Sent from the request box (0.5.3): the request was never in the note, its place is a point found by the text around it. */
+  boxed?: boolean;
+  /** 思考 as chosen under the box, for ";;;" only (none = 自动: tasks/think.ts decides; ";;" is always quick). */
+  think?: ThinkPick;
+  /** Passages of other notes that went along (「会读」, user 12-22), said under its answer as 「读了：…」. */
+  read?: readonly ReadPart[];
+  /** The texts that went along with what is asked this round, one by one: where its sentences may come from (context/sent.ts). */
+  sent?: readonly Sent[];
+  /** The 「会读」 range the request was sent with (a follow-up: the one chosen for it, else the discussion's). */
+  scope?: string;
   /** How many changes were asked for on its answer (0 = the first answer). */
   round: number;
   /** The text sent to the AI for it (built when you send it, from the note as it was then). */
@@ -57,6 +71,8 @@ export interface Task {
   /** Sent by itself after a pause on the request (not by Tab): counted with the requests TeX Lantern sends itself. */
   readonly auto: boolean;
   state: TaskState;
+  /** Its newest answer (or AI's question) showed to you: its 灯痕 is "kept", not "new" (editor/lamps.ts). */
+  looked?: boolean;
   /** The answer so far while it is being written. */
   partial: string;
   /** AI asked back instead of answering this round: its question ("" = none). It is never put into the note. */
@@ -75,10 +91,15 @@ export interface Task {
 }
 
 /** What a new task starts from. */
-export interface TaskSpec { mode: TaskMode; note: string; source: string; request: string; prompt: string; math: boolean; auto: boolean; selected?: string; partly?: boolean; talk?: number; about?: NoteFacts; loose?: boolean; quote?: string }
+export type Think = "low" | "high";
+/** 思考 as you choose it: 自动, 快, 深入. */
+export type ThinkPick = "auto" | Think;
+/** A passage of another note that went along with a request. */
+export interface ReadPart { path: string; name: string; heading: string }
+export interface TaskSpec { sent?: readonly Sent[]; scope?: string; read?: readonly ReadPart[]; think?: ThinkPick; mode: TaskMode; note: string; source: string; request: string; prompt: string; math: boolean; auto: boolean; selected?: string; partly?: boolean; talk?: number; about?: NoteFacts; loose?: boolean; quote?: string; boxed?: boolean; fresh?: boolean }
 
 /** A change asked for on a finished answer: the next round of the same task. */
-export interface NextRound { mode: TaskMode; prompt: string; source: string; request: string; quote?: string }
+export interface NextRound { mode: TaskMode; prompt: string; source: string; request: string; quote?: string; sent?: readonly Sent[]; partly?: boolean; selected?: string; fresh?: boolean }
 
 /** Requests running at the same time, in all (when the settings say nothing else). */
 export const MAX_RUNNING = 2;

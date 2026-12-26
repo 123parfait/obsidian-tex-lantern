@@ -1,0 +1,32 @@
+/* The selection toolbar: above the selected text, small, steady places; ✦ = asks AI (through the request box) */
+.cm-editor .tl-selbar.cm-tooltip { border: none; background: transparent; box-shadow: none; }
+.tl-selbar { position: relative; margin-bottom: 6px; }
+.tl-selbar-row {
+  display: inline-flex; align-items: center; gap: 1px; padding: 3px;
+  background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 8px; box-shadow: var(--shadow-s);
+}
+.tl-selbar-row .tl-selbar-btn {
+  appearance: none; margin: 0; border: none; background: none; box-shadow: none; height: auto; min-height: 0; font: inherit; text-align: inherit;
+  box-sizing: border-box; cursor: pointer; padding: 3px 9px; border-radius: 5px; line-height: 1.5;
+  font-size: var(--font-ui-small); color: var(--text-normal); white-space: nowrap;
+}
+.tl-selbar-btn:hover, .tl-selbar-btn.is-active, .tl-selbar-btn:focus-visible { background: var(--background-modifier-hover); }
+/* gone in with the keys (↑): the lit button has a clear frame, like a game pad's cursor (user 12-22) */
+.tl-selbar.is-in .tl-selbar-btn.is-active { outline: 2px solid var(--interactive-accent); outline-offset: 1px; background: color-mix(in srgb, var(--interactive-accent) 10%, transparent); }
+.tl-selbar-btn.is-tidy { color: var(--text-accent); }
+.tl-selbar-hint { align-self: center; padding: 0 6px; color: var(--text-faint); font-size: var(--font-ui-smaller); white-space: nowrap; }
+.tl-selbar-btn.is-bold { font-weight: 700; }
+.tl-selbar-btn.is-italic { font-style: italic; font-family: var(--font-text); }
+.tl-selbar-btn.is-strike { text-decoration: line-through; }
+.tl-selbar-btn.is-ai { color: var(--text-accent); }
+.tl-selbar-btn.is-ai.is-active, .tl-selbar-btn.is-ai:hover { background: color-mix(in srgb, var(--interactive-accent) 12%, transparent); }
+.tl-selbar-mark { margin-right: 4px; }
+.tl-selbar-sep { width: 1px; align-self: stretch; margin: 3px 3px; background: var(--background-modifier-border); }
+.tl-selbar-card {
+  position: absolute; left: 0; bottom: calc(100% + 4px); width: max-content; max-width: 360px; pointer-events: none;
+  font-size: var(--font-ui-smaller); color: var(--text-muted); background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 3px 8px;
+}
+.tl-selbar-card:empty { display: none; }
+.tl-selbar-tag { color: var(--text-normal); margin-right: 8px; }
+.tl-selbar-how { display: inline-block; }

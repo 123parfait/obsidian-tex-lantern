@@ -5,6 +5,8 @@ export class Modal { constructor(..._a: unknown[]) {} }
 export class Notice { constructor(..._a: unknown[]) {} }
 export const Platform = { isMobile: false, isDesktop: true };
 export class App {}
+export const addIcon = (..._a: unknown[]) => {};
+export class ItemView { contentEl = { addClass() {} }; constructor(readonly leaf: unknown) {} }
 
 /** Something that accepts any call or property and hands back more of itself. */
 export type Anything = ((...a: unknown[]) => Anything) & { [k: string]: Anything };
@@ -48,7 +50,16 @@ export class PluginSettingTab {
   constructor(readonly app: unknown, readonly plugin: unknown) {}
   update() { this.updated++; }
 }
-export class Menu { constructor(..._a: unknown[]) {} }
+export class Menu {
+  constructor(..._a: unknown[]) {}
+  addItem(_f: (i: unknown) => void) { return this; }
+  addSeparator() { return this; }
+  onHide(_f: () => void) { return this; }
+  showAtPosition(_p: unknown) { return this; }
+  showAtMouseEvent(_e: unknown) { return this; }
+  hide() { return this; }
+}
+export function setTooltip(_el: unknown, _text: string, _o?: unknown) { /* none in tests */ }
 /** The note an editor shows: tests set it with editorInfoField.init(() => ({ file })). */
 export const editorInfoField = StateField.define<{ file: { name: string } | null } | null>({ create: () => null, update: v => v });
 export class MarkdownView {}
@@ -72,3 +83,6 @@ export class SuggestModal<T> extends Modal {
   /** Only so that the type parameter is used. */
   chosen?: T;
 }
+export const getAllTags = (c: { tags?: { tag: string }[] }) => (c.tags ?? []).map(t => t.tag);
+export const getLinkpath = (link: string) => link.replace(/[#|].*$/, "");
+export const setIcon = (_el: unknown, _name: string) => {};

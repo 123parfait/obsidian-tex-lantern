@@ -21,118 +21,13 @@ const T = (zh: string, en: string) => withKeys(plainT(zh, en));
 
 export * from "../context/prompts";
 
-export const DEFAULT_TRIGGER = ";;";
-export const MAX_RULES = 20;
-
-/** deep = one more of the trigger's last sign (";;;"): AI thinks it through instead of writing quickly. */
-export interface Asked { start: number; request: string; deep?: boolean }
-
-/** How long a ";;" request may take in all (waiting, start, a second try): then a word at the cursor says why it stopped. */
-export const ASK_TIMEOUT = 40000;
-/** A deep request (";;;") thinks first: it gets more time. */
-export const DEEP_TIMEOUT = 180000;
-/** The longest request text: a quick one is a few words, a deep one may be a whole question. */
-const MAX_REQUEST = 120, MAX_DEEP_REQUEST = 400;
-
-/** Where the trigger stands in the text before the cursor on this line: [start, end), deep = one more sign in front. */
-function triggerIn(lineBefore: string, trigger: string): { start: number; end: number; deep: boolean } | null {
-  const t = trigger || DEFAULT_TRIGGER;
-  let start: number, end: number, deep: boolean;
-  if (t === DEFAULT_TRIGGER) {
-    // ";" and "；" are the same sign, mixed in any way (";；", ";;；"): an input method switches mid-way (user 12-19).
-    // The last run of two or more: two = quick, three or more = deep (the last three)
-    const runs = [...lineBefore.matchAll(/[;；]{2,}/g)];
-    const m = runs.length ? runs[runs.length - 1] : null;
-    if (!m || m.index === undefined) return null;
-    end = m.index + m[0].length;
-    deep = m[0].length >= 3;
-    start = end - (deep ? 3 : 2);
-  } else {
-    const i = lineBefore.lastIndexOf(t);
-    if (i < 0) return null;
-    end = i + t.length;
-    const sign = t.charAt(t.length - 1);
-    deep = i > 0 && lineBefore.charAt(i - 1) === sign;
-    start = deep ? i - 1 : i;
-  }
-  const before = lineBefore.slice(0, start);
-  // Right after ":" or "/" it is part of an address or a path ("https://…"), not a request
-  if (/[:/\\]$/.test(before)) return null;
-  // Inside an address ("https://example.com/a;;b", "www.…"): part of it
-  if (/(?:^|\s)(?:[a-z][\w+.-]*:\/\/|www\.)\S*$/i.test(before)) return null;
-  // Inside `inline code` (an odd number of ` before it): code you are quoting, not a request
-  if ((before.match(/`/g)?.length ?? 0) % 2 === 1) return null;
-  return { start, end, deep };
-}
-
-/** The request after the trigger at the end of the text before the cursor on this line, or null. */
-export function askedOn(lineBefore: string, trigger: string): Asked | null {
-  const at = triggerIn(lineBefore, trigger);
-  if (!at) return null;
-  const request = lineBefore.slice(at.end);
-  // ";; 三阶矩阵" (a space after the trigger) is the same request; ";;" alone, or a long line, is not one
-  if (!request.trim() || request.length > (at.deep ? MAX_DEEP_REQUEST : MAX_REQUEST)) return null;
-  return { start: at.start, request: request.trim(), deep: at.deep };
-}
-
-/** A request after the trigger that is longer than one may be: the longest allowed, or null (user 12-19: it said nothing). */
-export function tooLongOn(lineBefore: string, trigger: string): { max: number; deep: boolean } | null {
-  const at = triggerIn(lineBefore, trigger);
-  if (!at) return null;
-  const max = at.deep ? MAX_DEEP_REQUEST : MAX_REQUEST;
-  return lineBefore.slice(at.end).trim() && lineBefore.length - at.end > max ? { max, deep: at.deep } : null;
-}
-
-/** Only the trigger so far (";;" or ";;;" right before the cursor, nothing asked yet): where it starts, or null. */
-export function bareOn(lineBefore: string, trigger: string): { start: number; deep: boolean } | null {
-  const at = triggerIn(lineBefore, trigger);
-  return at && !lineBefore.slice(at.end).trim() ? { start: at.start, deep: at.deep } : null;
-}
-
-/** Could this text still become a request: the trigger (or its first sign, still being typed), then anything? */
-export function startsRequest(text: string, trigger: string): boolean {
-  if (!text) return false;
-  const t = trigger || DEFAULT_TRIGGER;
-  if (t === DEFAULT_TRIGGER) return /^[;；]$|^[;；]{2}/.test(text);
-  return text.startsWith(t) || t.startsWith(text);
-}
-
-/** A change asked for on an answer or on selected text: the text right after it (";;换成标幺值", ";;;为什么"). */
-export function changeIn(text: string, trigger: string): { request: string; deep: boolean } | null {
-  const t = trigger || DEFAULT_TRIGGER;
-  let rest: string, deep: boolean;
-  if (t === DEFAULT_TRIGGER) {
-    // The same reading as on a line (triggerIn): ";" and "；" mixed freely, three = deep
-    const m = /^[;；]{2,3}/.exec(text);
-    if (!m) return null;
-    deep = m[0].length === 3;
-    rest = text.slice(m[0].length);
-  } else {
-    if (!text.startsWith(t)) return null;
-    rest = text.slice(t.length);
-    deep = rest.startsWith(t.charAt(t.length - 1));
-    if (deep) rest = rest.slice(1);
-  }
-  return rest.length > MAX_DEEP_REQUEST ? null : { request: rest.trim(), deep };
-}
-
-/** ";;以后 X 用 cos", ";;from now on write vectors in bold": a rule to keep, or null. */
-export function ruleIn(request: string): string | null {
-  const m = /^(?:以后|今后|从现在起|之后都|默认)\s*(.+)$/.exec(request) ?? /^(?:from now on|always|by default)[,:]?\s+(.+)$/i.exec(request);
-  return m && m[1].trim().length >= 2 ? m[1].trim() : null;
-}
+export * from "../context/request-line";
+import { type Asked, ruleIn } from "../context/request-line";
 
 /** A shortcut to teach (";;sxgl 就是三相功率"), unless the short word already names a structure ("table = …"). */
 export function shortcutOf(request: string, words: Record<string, string> = {}): { abbr: string; to: string } | null {
   const sc = shortcutIn(request);
   return sc && !intentRules(sc.abbr, "", sc.abbr.length, words).length ? sc : null;
-}
-
-/** Add a rule (newest last, no duplicates, at most MAX_RULES). */
-export function addRule(rules: string[], rule: string): string[] {
-  const out = rules.filter(r => r !== rule);
-  out.push(rule);
-  return out.slice(-MAX_RULES);
 }
 
 /** The longest answer taken: a quick one is a structure, a deep one may be a whole derivation. */
@@ -176,14 +71,12 @@ export function placeOf(textBefore: string, lineBefore: string, start: number, i
 export function bareItems(deep: boolean, place: AskPlace, from: number, pos: number, aiOn: boolean): Suggestion[] {
   const base = { from, pos, replace: true, math: false, insert: "", keepHint: true };
   if (!aiOn) return [{ ...base, id: "ask-off", hint: OFF() }];
-  if (deep) return [aiOn ? { ...base, id: "ask-here", hint: T("深度分析：写下你的问题…（AI 会看着这篇笔记仔细想）", "Deep analysis: type your question… (AI reads this note and thinks it through)") } : { ...base, id: "ask-off", hint: OFF() }];
+  if (deep) return [aiOn ? { ...base, id: "ask-here", hint: T("讨论问题：写下你的问题…（AI 会看着这篇笔记仔细想）", "Ask: type your question… (AI reads this note and thinks it through)") } : { ...base, id: "ask-off", hint: OFF() }];
   if (place === "math") return [{ ...base, id: "ask-here", hint: T("描述你想写的公式…", "Describe the formula you want…") }];
   if (place === "prose" && aiOn) return [{ ...base, id: "ask-go", hint: T("按 Tab 续写，或写下你的要求…", "Tab to go on writing, or type what you want…") }];
   return [{ ...base, id: "ask-here", hint: T("描述你想生成的内容…", "Describe what you want here…") }];
 }
 
-/** How many characters are selected, the way people count them (spaces and line breaks left out). */
-export const countChars = (text: string) => Array.from(text.replace(/\s/g, "")).length;
 
 /**
  * ";;" typed after selected text (editor/sel-guard.ts): what is asked changes that text. chars = how much is
@@ -193,7 +86,7 @@ export function selectionItems(a: { request: string; deep: boolean }, chars: num
   const base = { from, pos, replace: true, math: false, insert: "", keepHint: true };
   if (!aiOn) return [{ ...base, id: "ask-off", hint: OFF() }];
   if (!a.request) return [{ ...base, id: "ask-here", hint: a.deep
-    ? T(`深度分析选中的 ${chars} 个字：写下你的问题…（Esc 退出，原文不动）`, `Deep analysis of the ${chars} selected characters: type your question… (Esc to leave, your text stays)`)
+    ? T(`讨论选中的 ${chars} 个字：写下你的问题…（Esc 退出，原文不动）`, `Ask about the ${chars} selected characters: type your question… (Esc to leave, your text stays)`)
     : T(`对选中的 ${chars} 个字进行修改：写下要怎么改…（Esc 退出，原文不动）`, `Change the ${chars} selected characters: type how… (Esc to leave, your text stays)`) }];
   return [a.deep
     ? { ...base, id: "ask-deep", hint: T(`按 Tab 让 AI 仔细想着改选中的 ${chars} 个字（原文先留着，Esc 退出）`, `Tab to let AI think it through and change the ${chars} selected characters (your text stays for now, Esc to leave)`) }
@@ -209,7 +102,7 @@ function askItemsFor(a: Asked, from: number, pos: number, opts: AskOpts): Sugges
   const base = { from, pos, replace: true, math: false };
   // ";;;": you ask AI to think it through. Nothing local answers that, and it is only sent when you press Tab
   if (a.deep) return [opts.aiOn
-    ? { ...base, id: "ask-deep", insert: "", hint: T("按 Tab 让 AI 仔细想（比 ;; 慢，也更费额度；发出后可以接着写别的）", "Tab to let AI think it through (slower than ;; and uses more quota; you can keep writing meanwhile)") }
+    ? { ...base, id: "ask-deep", insert: "", hint: T("按 Tab 问 AI（难的问题会多想一会儿，也更费额度；发出后可以接着写别的）", "Tab to ask AI (a hard question takes longer and uses more quota; you can keep writing meanwhile)") }
     : { ...base, id: "ask-off", insert: "", hint: OFF() }];
   const short = shortcutOf(a.request, opts.words);
   if (short) return [{ ...base, id: "ask-short", insert: "", hint: T(`按 Tab 记住缩写：${short.abbr} → ${short.to}（只存在这台设备上，不问 AI）`, `Tab to remember the shortcut ${short.abbr} → ${short.to} (kept on this device, AI is not asked)`) }];
@@ -258,7 +151,8 @@ export function lineFormulaItems(lineBefore: string, lineAfter: string, pos: num
   const name = lineBefore.trim();
   if (lineAfter.trim() || !name || (/[\u4e00-\u9fff]/.test(name) ? Array.from(name).length < 3 : name.length < 6)) return [];
   const low = name.toLowerCase().replace(/\s+/g, " ");
-  const hit = FORMULAS.find(([names]) => names.some(n => n === low || n.replace(/\s+/g, "") === low.replace(/\s+/g, "")));
+  const find = (w: string) => FORMULAS.find(([names]) => names.some(n => n === w || n.replace(/\s+/g, "") === w.replace(/\s+/g, "")));
+  const hit = find(low) ?? find(low.replace(/的?公式$| formula$/, "")); // "标准差公式": the name and what it is
   if (!hit) return [];
   const [names, tex] = hit;
   const en = names.find(n => /^[a-z]/.test(n)) ?? names[0];
@@ -275,7 +169,7 @@ export function lineSpokenItems(lineBefore: string, lineAfter: string, pos: numb
   const text = lineBefore.trim();
   if (lineAfter.trim() || !text || text.length > 60 || /[$`\\#|，,。；;：:！!？?、]/.test(text)) return []; // a sentence is not one
   const tex = spokenMath(text);
-  if (!tex || !/\\(?:frac|sqrt|sum|int|prod|lim)|[\^=+%]|\\%/.test(tex)) return [];
+  if (!tex || !/\\(?:frac|sqrt|sum|int|prod|lim)|[\^=+%]|\\%/.test(tex) && !(/[A-Za-z0-9]/.test(text) && /\\(?:in|notin|subset|subseteq|supseteq|log|Delta|mathrm|Omega)(?![A-Za-z])/.test(tex))) return []; // "x属于实数", "5微米"; never "属于" alone
   const block = /\\(?:int|sum|prod|lim)|=/.test(tex);
   const from = pos - lineBefore.length + lineBefore.indexOf(text.charAt(0));
   return [{ id: "spoken-math", from, pos, replace: true, math: false, insert: block ? "$$\n" + tex + "\n$$" : "$" + tex + "$",

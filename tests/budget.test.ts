@@ -8,7 +8,7 @@ import { BUDGETS, aiAnswersShown, aiMay, capOf, migrateSettings } from "../src/s
 import { usageLines } from "../src/settings/usage-text";
 import { setLang } from "../src/i18n";
 import { fakeApp } from "./fake-app";
-import type { TextAt } from "../src/services/suggestion-service";
+import type { TextAt } from "../src/services/text-at";
 
 setLang("zh");
 

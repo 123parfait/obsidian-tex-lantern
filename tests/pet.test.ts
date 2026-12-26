@@ -16,33 +16,35 @@ const short = (s: PetState) => `${s.pose}@${s.at}`;
 {
   {
     eq("pet: it starts awake in its corner", short(PET_START), "stand@corner");
-    eq("pet: AI at work: it steps in its corner; the answer back: one jump, then it stands",
+    eq("pet: AI thinking: it waits with its lantern in its corner; the answer back: a short glow, then it stands",
       [short(run([["sync", busy]])), short(run([["sync", busy], ["sync", { ...calm, answers: 2 }]])), short(run([["sync", busy], ["sync", { ...calm, answers: 2 }], ["settle", { ...calm, answers: 2 }]]))],
-      ["wait@corner", "jump@corner", "stand@corner"]);
-    eq("pet: a request that failed or was stopped gets no jump", short(run([["sync", busy], ["sync", calm]])), "stand@corner");
+      ["wait@corner", "glow@corner", "stand@corner"]);
+    eq("pet: AI writing its answer: it stands still", short(run([["sync", busy], ["sync", { ...busy, writing: true }]])), "stand@corner");
+    eq("pet: a request that failed or was stopped gets no glow", short(run([["sync", busy], ["sync", calm]])), "stand@corner");
     eq("pet: the keys come into the answers: it stands at the lit item; they leave: back to the corner",
       [short(run([["sync", picking]])), short(run([["sync", picking], ["sync", calm]]))], ["stand@item", "stand@corner"]);
-    eq("pet: ↑↓ hop, ←→ a bigger hop, Space the lantern glows, letting go a small bob",
-      (["step", "jump", "keep", "drop"] as const).map(e => { const s = petNext(run([["sync", picking]]), e, picking); return `${s.pose} ${s.up}`; }), ["jump 5", "jump 9", "glow 4", "stand 3"]);
-    eq("pet: after a hop it stands again at the item", short(run([["sync", picking], ["step", picking], ["settle", picking]])), "stand@item");
+    eq("pet: picking keys move it along without a hop; Space makes its lantern glow",
+      (["step", "jump", "keep", "drop"] as const).map(e => { const s = petNext(run([["sync", picking]]), e, picking); return `${s.pose}@${s.at} ${s.up}`; }), ["stand@item 0", "stand@item 0", "glow@item 0", "stand@item 0"]);
+    ok("pet: it never hops at all", (["step", "jump", "keep", "drop", "esc", "wake", "idle", "settle", "sync"] as const).every(e => [calm, picking, busy, { ...calm, answers: 5 }].every(f => petNext(run([["sync", busy]]), e, f).up === 0)));
+    eq("pet: after the glow it stands again at the item", short(run([["sync", picking], ["keep", picking], ["settle", picking]])), "stand@item");
     // Fast keys: each one gives the new state at once, whatever the bunny was doing; nothing piles up
     let s = run([["sync", picking]]);
     const seen = new Set<string>();
     for (let i = 0; i < 200; i++) { s = petNext(s, i % 7 === 3 ? "keep" : i % 5 === 2 ? "jump" : "step", picking); seen.add(short(s)); }
-    eq("pet: 200 keys in a row: always at the item, one short pose each, none waiting", [[...seen].sort(), s.ms > 0 && s.ms <= PET_MAX_MS, short(petNext(s, "settle", picking))], [["glow@item", "jump@item"], true, "stand@item"]);
+    eq("pet: 200 keys in a row: always at the item, at most one short pose, none waiting", [[...seen].sort(), s.ms <= PET_MAX_MS, short(petNext(s, "settle", picking))], [["glow@item", "stand@item"], true, "stand@item"]);
     ok("pet: no move takes longer than 0.3 s", (["step", "jump", "keep", "drop", "esc", "wake", "idle", "settle", "sync"] as const).every(e => [calm, picking, busy, { ...calm, answers: 5 }].every(f => petNext(run([["sync", busy]]), e, f).ms <= PET_MAX_MS)) && PET_MAX_MS <= 300);
     eq("pet: Esc in the answers: asleep in the corner, and it stays asleep when the keys have left",
       [short(run([["sync", picking], ["esc", picking]])), short(run([["sync", picking], ["esc", picking], ["sync", calm]]))], ["sleep@corner", "sleep@corner"]);
     eq("pet: asleep, any key wakes it at once (to its steps when AI works)",
-      [short(run([["sync", picking], ["esc", picking], ["sync", calm], ["wake", calm]])), short(run([["idle", calm], ["wake", busy]])), short(run([["idle", calm], ["step", picking]]))], ["stand@corner", "wait@corner", "jump@item"]);
+      [short(run([["sync", picking], ["esc", picking], ["sync", calm], ["wake", calm]])), short(run([["idle", calm], ["wake", busy]])), short(run([["idle", calm], ["step", picking]]))], ["stand@corner", "wait@corner", "stand@item"]);
     eq("pet: it falls asleep only with nothing going on", [short(run([["idle", calm]])), short(run([["sync", busy], ["idle", busy]])), short(run([["sync", picking], ["idle", picking]])), short(run([["sync", picking], ["step", picking], ["idle", calm]]))],
-      ["sleep@corner", "wait@corner", "stand@item", "jump@item"]);
+      ["sleep@corner", "wait@corner", "stand@item", "stand@item"]);
     eq("pet: a new request wakes it, and you picking while AI writes keeps it at the item", [short(run([["idle", calm], ["sync", busy]])), short(run([["sync", busy], ["sync", { ...busy, picking: true }]]))], ["wait@corner", "stand@item"]);
   }
 
   {
     const dir = join(root, "assets", "bunny"), files = readdirSync(dir).sort();
-    eq("pet: seven frames and one icon, nothing else", files, ["glow.png", "jump.png", "lantern.svg", "run-a.png", "run-b.png", "sleep.png", "step-a.png", "step-b.png"]);
+    eq("pet: seven frames and two icons (the lantern, the small lantern of 灯痕), nothing else", files, ["glow.png", "jump.png", "lamp-mark.svg", "lantern.svg", "run-a.png", "run-b.png", "sleep.png", "step-a.png", "step-b.png"]);
     eq("pet: every frame is built in under its name", Object.keys(PET_FRAMES).sort(), files.filter(f => f.endsWith(".png")).map(f => f.slice(0, -4)));
     const pngs = files.filter(f => f.endsWith(".png")).map(f => readFileSync(join(dir, f)));
     ok("pet: each frame is a 64 × 64 px PNG", pngs.every(b => b.subarray(1, 4).toString() === "PNG" && b.readUInt32BE(16) === 64 && b.readUInt32BE(20) === 64));

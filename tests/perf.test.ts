@@ -3,9 +3,9 @@
 // characters). Now one scan per document version and position is shared (core contextAt).
 import { ChangeSet as CS, EditorState, Text as Tx } from "@codemirror/state";
 import { trackTyped } from "../src/editor/line-leave";
-import { eq } from "./harness";
+import { eq, timed } from "./harness";
 import { contextAt, mathContext } from "../src/core";
-import { textAt } from "../src/services/suggestion-service";
+import { textAt } from "../src/services/text-at";
 import { fakeApp } from "./fake-app";
 import { spokenTail } from "../src/core/spoken/tail";
 
@@ -42,10 +42,12 @@ let big = ""; while (big.length < 300000) big += para;
     return times.sort((a, b) => a - b)[times.length >> 1];
   };
   // textAt scans once and candidates() without ctx scans again: 2 + 6 = the 8 scans of the old way
+  await timed("300k chars: one keystroke takes well under the old way (< 40%)", () => {
   const before = median(st => { const pos = st.selection.main.head; app.service.candidates({ ...textAt(st), ctx: undefined }); for (let i = 0; i < 6; i++) mathContext(st.doc.sliceString(0, pos)); }, "+");
   const now = median(st => { const pos = st.selection.main.head; app.service.compute(st); for (let i = 0; i < 7; i++) contextAt(st.doc, pos); }, "-");
   console.log(`  (300k chars, one keystroke: ${before.toFixed(1)} ms the old way, ${now.toFixed(1)} ms now)`);
-  eq("300k chars: one keystroke takes well under the old way (< 40%)", now < before * 0.4, true);
+  return [now < before * 0.4];
+  });
 }
 
 // 0.4.3 incremental scan: line states are remembered every ~2000 characters and carried to the next version of the
@@ -79,7 +81,7 @@ import { contextCarry } from "../src/editor/context-carry";
 // A keystroke near the end of a 300k-character note, with the editor carrying line states: compared with scanning
 // from the top, on the same machine.
 {
-  const timed = (carry: boolean) => {
+  const perKey = (carry: boolean) => {
     let st = EditorState.create({ doc: big, extensions: carry ? contextCarry : [] });
     contextAt(st.doc, st.doc.length); // opening the note: one full scan
     const times: number[] = [];
@@ -91,9 +93,11 @@ import { contextCarry } from "../src/editor/context-carry";
     }
     return times.sort((a, b) => a - b)[times.length >> 1];
   };
-  const full = timed(false), inc = timed(true);
-  console.log(`  (300k chars, context per keystroke: ${full.toFixed(2)} ms from the top, ${inc.toFixed(3)} ms incremental)`);
-  eq("300k chars: incremental context well under scanning from the top (< 10%)", inc < full * 0.1, true);
+  await timed("300k chars: incremental context well under scanning from the top (< 10%)", () => {
+    const full = perKey(false), inc = perKey(true);
+    console.log(`  (300k chars, context per keystroke: ${full.toFixed(2)} ms from the top, ${inc.toFixed(3)} ms incremental)`);
+    return [inc < full * 0.1];
+  });
 }
 
 // Math said in words: the calculus phrases are only tried when their fixed words are there, and each piece is read
@@ -101,11 +105,13 @@ import { contextCarry } from "../src/editor/context-carry";
 {
 
   const lines = ["三分之二乘以x的平方加根号五等于", "所以面积是二分之一，x的平方加", "今天测了转速，误差小于百分之二", "\\frac{a}{b} + \\alpha + x的平方除以"];
-  const t0 = performance.now();
-  for (let i = 0; i < 25; i++) for (const l of lines) spokenTail(l);
-  const each = (performance.now() - t0) / 100;
-  console.log(`  (math said in words, end of a long line: ${each.toFixed(2)} ms a keystroke)`);
-  eq("math said in words: a keystroke on a long line stays fast (< 3 ms)", each < 3, true);
+  await timed("math said in words: a keystroke on a long line stays fast (< 3 ms)", () => {
+    const t0 = performance.now();
+    for (let i = 0; i < 25; i++) for (const l of lines) spokenTail(l);
+    const each = (performance.now() - t0) / 100;
+    console.log(`  (math said in words, end of a long line: ${each.toFixed(2)} ms a keystroke)`);
+    return [each < 3];
+  });
 }
 
 // Typing benchmark (0.4.4): every keystroke of a mixed note through the real pipeline, after warmUp() (what the
@@ -116,6 +122,7 @@ import { contextCarry } from "../src/editor/context-carry";
   const lines = ["# 读书笔记整理", "今天测了转速，误差小于百分之二。", "由欧姆定律可得 $V = IR$。", "所以面积是二分之一，x的平方加一", "三分之二乘以x的平方加根号五等于y",
     "$\\frac{a}{b} + \\alpha + x的平方除以2$", "- [ ] 买牛奶", "| a | b |", "表格里的数据不对，标题是读书笔记，先别改。", "期末复习得分 70/100",
     "The quick brown fox jumps over the lazy dog and x squared plus 1.", "请帮我做个读书笔记表格", ";;x从0到1的积分", "动能 $"];
+  await timed("typing benchmark (rule: P95 < 5 ms): median < 1 ms, P95 < 4 ms, P99 < 8 ms, slowest < 30 ms", () => {
   let text = "";
   const times: number[] = [];
   for (let round = 0; round < 3; round++) for (const l of lines) {
@@ -131,7 +138,8 @@ import { contextCarry } from "../src/editor/context-carry";
   times.sort((a, b) => a - b);
   const q = (p: number) => times[Math.floor(p * (times.length - 1))];
   console.log(`  (typing ${times.length} keystrokes: median ${q(0.5).toFixed(2)} ms, P95 ${q(0.95).toFixed(2)}, P99 ${q(0.99).toFixed(2)}, max ${times[times.length - 1].toFixed(2)})`);
-  eq("typing benchmark (rule: P95 < 5 ms): median < 1 ms, P95 < 4 ms, P99 < 8 ms, slowest < 30 ms", [q(0.5) < 1, q(0.95) < 4, q(0.99) < 8, times[times.length - 1] < 30], [true, true, true, true]);
+  return [q(0.5) < 1, q(0.95) < 4, q(0.99) < 8, times[times.length - 1] < 30];
+  });
 }
 
 // Performance rule (ARCHITECTURE.md): background work keeps the main thread under 8 ms at a time. A 290,000-character
@@ -146,15 +154,17 @@ await (async () => {
   const t0 = performance.now();
   new Learner().setNote("a.md", note);
   const once = performance.now() - t0;
-  const slices: number[] = [];
   const pause = () => new Promise<void>(r => setImmediate(r));
-  const sl = { budgetMs: SLICE_MS, pause, onSlice: (ms: number) => slices.push(ms) };
-  const idx = new VaultIndex({ list: () => ["a.md"], read: async () => note, enabled: () => true, stamp: () => String(slices.length) }, undefined, sl);
-  await idx.update("a.md");
-  await idx.update("a.md"); // learned again after an edit (the old numbers out, the new in)
-  const worst = Math.max(...slices);
-  console.log(`  (learning a ${note.length}-char note: ${once.toFixed(0)} ms in one go; in slices the longest ${worst.toFixed(1)} ms)`);
-  eq("background learning: no slice over 8 ms", worst < 8, true);
+  await timed("background learning: no slice over 8 ms", async () => {
+    const slices: number[] = [];
+    const sl = { budgetMs: SLICE_MS, pause, onSlice: (ms: number) => slices.push(ms) };
+    const idx = new VaultIndex({ list: () => ["a.md"], read: async () => note, enabled: () => true, stamp: () => String(slices.length) }, undefined, sl);
+    await idx.update("a.md");
+    await idx.update("a.md"); // learned again after an edit (the old numbers out, the new in)
+    const worst = Math.max(...slices);
+    console.log(`  (learning a ${note.length}-char note: ${once.toFixed(0)} ms in one go; in slices the longest ${worst.toFixed(1)} ms)`);
+    return [worst < 8];
+  });
   // typing on and on: learning goes on in the gaps, in smaller slices, and still finishes (user: "一直打字是不是就读不了了")
   const busySlices: number[] = [];
   let gaps = 0;
@@ -162,7 +172,7 @@ await (async () => {
     { budgetMs: SLICE_MS, busyBudgetMs: 2, pause, busy: () => true, idle: () => { gaps++; return pause(); }, onSlice: ms => busySlices.push(ms) });
   await idx2.update("b.md");
   eq("typing all the time: the note is still learned, only in the gaps", [idx2.learner.has("b.md"), gaps > 5], [true, true]);
-  eq("typing all the time: slices stay small (< 4 ms)", Math.max(...busySlices.slice(1)) < 4, true);
+  await timed("typing all the time: slices stay small (< 4 ms)", () => [Math.max(...busySlices.slice(1)) < 4]);
 })();
 
 // The same rule for odd notes (user review, 0.5.0: a slice took 21 ms): one 300,000-character line, a huge properties block
@@ -174,12 +184,14 @@ await (async () => {
     "huge properties": "---\ntags:\n" + "  - 标签\n".repeat(50000) + "---\n正文",
   };
   for (const [name, note] of Object.entries(odd)) {
-    const slices: number[] = [];
-    const idx = new VaultIndex({ list: () => ["o.md"], read: async () => note, enabled: () => true }, undefined, { budgetMs: SLICE_MS, pause, onSlice: ms => slices.push(ms) });
-    await idx.update("o.md");
-    const worst = Math.max(...slices);
-    console.log(`  (${name}: longest slice ${worst.toFixed(1)} ms)`);
-    eq(`background learning, ${name}: no slice over 8 ms, still learned`, [worst < 8, idx.learner.has("o.md")], [true, true]);
+    await timed(`background learning, ${name}: no slice over 8 ms, still learned`, async () => {
+      const slices: number[] = [];
+      const idx = new VaultIndex({ list: () => ["o.md"], read: async () => note, enabled: () => true }, undefined, { budgetMs: SLICE_MS, pause, onSlice: ms => slices.push(ms) });
+      await idx.update("o.md");
+      const worst = Math.max(...slices);
+      console.log(`  (${name}: longest slice ${worst.toFixed(1)} ms)`);
+      return [worst < 8, idx.learner.has("o.md")];
+    });
   }
 })();
 
@@ -192,6 +204,7 @@ await (async () => {
   doc = paste.apply(doc);
   edited = trackTyped(edited, paste, doc, true);
   eq("a pasted page is not kept as typed lines", edited.size, 0);
+  await timed("typing after a 30,000-line paste: keeping track of typed lines stays tiny (P95 < 0.5 ms, at most 40 lines)", () => {
   const times: number[] = [];
   for (let i = 0; i < 300; i++) {
     const at = doc.length, c = CS.of({ from: at, insert: i % 10 === 9 ? "\n" : "字" }, doc.length);
@@ -201,5 +214,37 @@ await (async () => {
   times.sort((a, b) => a - b);
   const p95 = times[Math.floor(times.length * 0.95)];
   console.log(`  (typed lines after a 30,000-line paste: P95 ${p95.toFixed(3)} ms a key, ${edited.size} lines kept)`);
-  eq("typing after a 30,000-line paste: keeping track of typed lines stays tiny (P95 < 0.5 ms, at most 40 lines)", [p95 < 0.5, edited.size <= 40], [true, true]);
+  return [p95 < 0.5, edited.size <= 40];
+  });
 }
+
+// 「会读」 looking in the vault (code review 12-22): every pause read and split up to 300 notes in one go (~31 ms with
+// notes of ~16,000 characters). Notes are kept ready while they do not change, and the work goes in slices.
+await (async () => {
+  const { findHost, forgetReady } = await import("../src/services/find-host");
+  const { findParts } = await import("../src/context/find-parts");
+  const g = globalThis as unknown as { window?: { setTimeout: typeof setTimeout } };
+  const had = g.window, ends: number[] = [], starts: number[] = [];
+  g.window = { ...(had ?? {}), setTimeout: ((f: () => void, ms?: number) => { ends.push(performance.now()); return setTimeout(() => { starts.push(performance.now()); f(); }, ms); }) as typeof setTimeout };
+  const para = (i: number) => `## 第 ${i} 节\n这里写的是普通的笔记内容，记录一些想法和推导 $a_${i} + b = c$。Some plain words about coffee and tea number ${i}.\n\n`;
+  const notes = Array.from({ length: 300 }, (_, k) => { let t = ""; for (let i = 0; t.length < 16000; i++) t += para(i + k); return { path: `folder/n${k}.md`, text: t + (k === 7 ? "\n## Espresso ratio\nespresso ratio grams water\n" : "") }; });
+  const files = notes.map(n => ({ path: n.path, stat: { mtime: 1, size: n.text.length } }));
+  const app = { vault: { getMarkdownFiles: () => files, cachedRead: async (f: { path: string }) => notes.find(n => n.path === f.path)!.text }, metadataCache: { getFileCache: () => null } };
+  const find = findHost(app as never, () => []);
+  const q = "espresso ratio 怎么定", here = "今天的笔记";
+  const slicesOf = async () => {
+    ends.length = 0; starts.length = 0;
+    const t0 = performance.now(), got = await find("me.md", here, q, "vault");
+    const marks = [t0, ...starts], stops = [...ends, performance.now()];
+    return { got, worst: Math.max(...stops.map((e, i) => e - marks[i])), total: performance.now() - t0 };
+  };
+  const cold = await slicesOf();
+  eq("会读 search: the same passages as searching all at once", cold.got.map(p => p.key), findParts(q, here, notes, false).map(p => p.key));
+  await timed("会读 search: 300 notes of 16,000 characters, no slice over 8 ms (first time and again)", async () => {
+    forgetReady();
+    const fresh = await slicesOf(), first = await slicesOf(), again = await slicesOf();
+    console.log(`  (会读 search: longest slice ${fresh.worst.toFixed(1)} ms reading the notes the first time, ${first.worst.toFixed(1)} ms, then ${again.worst.toFixed(1)} ms with notes kept ready; ${fresh.total.toFixed(0)} → ${again.total.toFixed(0)} ms in all)`);
+    return [fresh.worst < 8, first.worst < 8, again.worst < 8];
+  });
+  g.window = had;
+})();

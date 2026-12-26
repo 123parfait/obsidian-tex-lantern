@@ -1,0 +1,25 @@
+/* 灯痕: a small mark at the end of the line where a discussion was asked (editor/lamps.ts). Shape and colour both say
+   the state, so it never depends on colour alone. Only drawn in the editor: print hides every tl- element. */
+/* What you can click is bigger than what you see (user 12-20), more so on a touch screen; the line keeps its height */
+.tl-lamp-at { display: inline-block; padding: 6px 5px 6px 7px; margin: -6px -3px -6px -1px; cursor: pointer; vertical-align: middle; line-height: 1; user-select: none; }
+.is-mobile .tl-lamp-at { padding: 12px 10px 12px 10px; margin: -12px -8px -12px -4px; }
+.tl-lamp-word { white-space: nowrap; margin-left: 6px; font-size: var(--font-ui-small); color: var(--text-muted); vertical-align: middle; }
+.tl-lamp { display: inline-block; box-sizing: border-box; width: 11px; height: 14.5px; vertical-align: middle; flex: none; position: relative; top: -1px; color: var(--text-faint); transition: transform 0.12s, filter 0.12s; }
+.tl-lamp svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.tl-lamp .x { display: none; }
+/* Lit: thinking (purple, a slow breath) and a new answer (green, one soft glow when it comes, then still) */
+.tl-lamp.is-think { color: var(--color-purple); animation: tl-lamp-breathe 2.5s ease-in-out infinite; }
+.tl-lamp.is-fresh { color: var(--color-green); animation: tl-lamp-lit 0.9s ease-out 1; }
+.tl-lamp.is-kept { color: var(--color-green); }
+.tl-lamp:is(.is-think, .is-fresh, .is-kept) .b { fill: currentColor; }
+/* Out: read (an outline), stopped (dim), failed (orange with !), place gone (dashed, in the list) */
+.tl-lamp.is-stop .b { fill: currentColor; fill-opacity: 0.3; }
+.tl-lamp.is-fail { color: var(--color-orange); }
+.tl-lamp.is-fail .x { display: inline; }
+.tl-lamp.is-lost { color: var(--color-orange); }
+.tl-lamp.is-lost .b { stroke-dasharray: 1.5 1.3; }
+.tl-lamp-at:hover .tl-lamp { transform: scale(1.12); filter: brightness(1.15); }
+.tl-lamp-n { font-size: 10px; line-height: 1; margin-left: 1px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+@keyframes tl-lamp-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@keyframes tl-lamp-lit { 0% { filter: brightness(1.5) drop-shadow(0 0 2px currentColor); } 100% { filter: none; } }
+@media (prefers-reduced-motion: reduce) { .tl-lamp.is-think, .tl-lamp.is-fresh { animation: none; } }

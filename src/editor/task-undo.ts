@@ -16,7 +16,9 @@ import { foldTalk } from "./talk-ui";
 export interface Took { id: number; talk: number; from: number; req: number; base?: number; ans: number }
 
 const mapTook = (v: Took, m: ChangeDesc): Took => ({ ...v, from: m.mapPos(Math.min(v.from, m.length), 1) });
-const markOf = (v: Took): TaskMark => ({ id: v.id, from: v.from, to: v.from + v.req, ...(v.base === undefined ? {} : { base: v.from + v.base }) });
+/** req = 0: a request from the request box, never in the text (its mark is a point at the place). */
+const markOf = (v: Took): TaskMark => (v.req === 0 ? { id: v.id, from: v.from, to: v.from, point: true }
+  : { id: v.id, from: v.from, to: v.from + v.req, ...(v.base === undefined ? {} : { base: v.from + v.base }) });
 
 /** Put on the transaction that takes an answer (it is what an undo turns around). */
 export const tookTask = StateEffect.define<Took>({ map: mapTook });

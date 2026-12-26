@@ -1,0 +1,41 @@
+/* First-run AI setup (onboarding/ai-setup.ts) */
+.tl-setup .tl-setup-why { color: var(--text-muted); }
+.tl-setup-tool { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin: 8px 0; border: 1px solid var(--background-modifier-border); border-radius: 8px; }
+.tl-setup-tool.is-chosen { border-color: var(--interactive-accent); }
+.tl-setup-info { flex: 1; }
+.tl-setup-name { font-weight: 600; }
+.tl-setup-sub { font-size: var(--font-ui-small); color: var(--text-muted); }
+.tl-setup-sub.is-ok { color: var(--text-success); }
+.tl-setup-acts { display: flex; gap: 6px; align-items: center; }
+.tl-setup-inuse { font-size: var(--font-ui-small); color: var(--text-accent); }
+.tl-setup-hint { font-size: var(--font-ui-small); color: var(--text-accent); }
+.tl-setup-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* Practice levels inside the practice note (editor/practice-cards.ts) */
+.tl-card { margin: 8px 0; padding: 14px 18px; border: 1px solid hsla(var(--accent-h), var(--accent-s), var(--accent-l), .25); border-left: 4px solid var(--interactive-accent); border-radius: 10px; background: hsla(var(--accent-h), var(--accent-s), var(--accent-l), .07); font-family: var(--font-interface); cursor: default; transition: border-color .3s, background-color .3s; }
+.tl-card-kicker { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: 4px; }
+.tl-card-note { font-size: var(--font-ui-small); color: var(--text-success); margin-bottom: 6px; }
+.tl-card-goal { font-size: 1.1em; font-weight: 600; margin-bottom: 4px; }
+.tl-card-tip { color: var(--text-normal); font-size: var(--font-ui-small); }
+.tl-card-fix { margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(var(--color-orange-rgb), .12); color: var(--text-normal); font-size: var(--font-ui-small); }
+.tl-card-ok { margin-top: 8px; font-size: 1.15em; font-weight: 700; color: var(--text-success); animation: tl-pop .5s ease; }
+.tl-card.is-passed { border-color: rgba(var(--color-green-rgb), .4); border-left-color: var(--color-green); background: rgba(var(--color-green-rgb), .08); }
+.tl-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.tl-card-done { margin: 6px 0; padding: 6px 14px; border: 1px solid rgba(var(--color-green-rgb), .35); border-left: 4px solid var(--color-green); border-radius: 10px; background: rgba(var(--color-green-rgb), .08); color: var(--text-success); font-family: var(--font-interface); font-size: var(--font-ui-small); }
+.tl-card-done.is-skipped { border-color: var(--background-modifier-border); border-left-color: var(--text-faint); background: var(--background-secondary); color: var(--text-muted); }
+.tl-skills { list-style: none; padding-left: 0; margin: 6px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.tl-skills li.is-done { color: var(--text-success); }
+/* First-run welcome (ui/welcome-modal.ts) */
+.tl-welcome h2 { margin: 4px 0; }
+.tl-welcome-kicker { font-size: var(--font-ui-small); color: var(--text-muted); }
+.tl-welcome-sub { color: var(--text-muted); margin: 4px 0 14px; }
+.tl-welcome-option { display: block; width: 100%; height: auto; margin: 0 0 10px; padding: 12px 16px; text-align: left; white-space: normal; border: 1px solid var(--background-modifier-border); border-radius: 10px; background: var(--background-primary); box-shadow: none; }
+.tl-welcome-option:hover, .tl-welcome-option:focus-visible { border-color: var(--interactive-accent); }
+.tl-welcome-option.is-main { border-color: var(--interactive-accent); background: hsla(var(--accent-h), var(--accent-s), var(--accent-l), .07); }
+.tl-welcome-option.is-main .tl-welcome-option-title { color: var(--text-accent); }
+.tl-welcome-option-title { font-size: 1.1em; font-weight: 600; }
+.tl-welcome-option-desc { font-size: var(--font-ui-small); color: var(--text-muted); margin-top: 2px; }
+.tl-welcome-foot { display: flex; justify-content: space-between; align-items: center; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.tl-welcome-dots span { display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--background-modifier-border); }
+.tl-welcome-dots span.is-on { background: var(--interactive-accent); }
+@keyframes tl-pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }

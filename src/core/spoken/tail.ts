@@ -14,7 +14,7 @@ const pinyin = (t: string) => t.replace(/([A-Za-z0-9)])(?:de)?(pingfang|lifang)(
   .replace(/(^|[^a-z])genhao ?(?=[0-9A-Za-z(])/g, "$1根号");
 /** A word operator at the end: the next part is still being typed ("x的平方加"). */
 const OPEN_END = /(加上|减去|乘以|除以|等于|大于|小于|[加减乘除])\s*$/;
-const AFTER_OP = /(大于|小于|等于|除以|乘以|加上|减去|[加减乘除]|分之|的)$/;
+const AFTER_OP = /(大于|小于|等于|除以|乘以|加上|减去|趋于|趋向于|趋近于|趋向|趋近|->|→|[加减乘除]|分之|的)\s*$/;
 
 /** Chinese characters math said in words can start with (a number, 根号, 负, 从…, a Greek letter, a function, 无穷…).
  * A piece starting with any other Chinese character is not tried: most of a sentence is skipped at once. */

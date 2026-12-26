@@ -1,6 +1,7 @@
 // Everything that differs between Windows, macOS, Linux and phones/tablets lives behind this one interface.
 // The rest of the code never checks process.platform: change a platform file without touching the others.
 import type { ChildProcess } from "./node";
+import type { LaunchOpts } from "./launch";
 
 export interface Hotkey { modifiers: ("Mod" | "Ctrl" | "Meta" | "Shift" | "Alt")[]; key: string }
 
@@ -32,8 +33,10 @@ export interface OsPlatform {
   freshPath(): Promise<string[]>;
   /** Environment for child processes (so e.g. an npm-installed CLI finds node). */
   childEnv(): NodeJS.ProcessEnv;
-  /** Stop a process started with shell: true, including its children. */
+  /** Stop a started program, including what it started itself. */
   killTree(child: ChildProcess): void;
+  /** Start a program with no shell in between when possible (platform/launch.ts); throws UNSAFE_ARGUMENT instead. */
+  launch(command: string, args: string[], o: LaunchOpts): ChildProcess;
 
   /** Official install commands for each AI CLI. */
   install: { claude: string; codex: string };

@@ -1,5 +1,6 @@
 // Claude Code CLI (the user's Claude subscription). Keeps one process open so each request skips start-up.
-import { WarmClaude, resolveCommand, runOnce } from "../cli/process";
+import { resolveCommand, runOnce } from "../cli/process";
+import { WarmClaude } from "../cli/warm-claude";
 import { OFFICIAL, commandFor, findVersion, inspect, signedInQuick } from "../cli/setup";
 import { WarmPool } from "../cli/warm-pool";
 import { AiProvider, NO_IMAGES } from "../provider";

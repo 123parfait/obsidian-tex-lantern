@@ -1,4 +1,5 @@
 import { Suggestion } from "../../core";
+import { oneTimes } from "../../core/times";
 
 const FULLWIDTH: Record<string, string> = { "，": ",", "（": "(", "）": ")", "＝": "=", "＋": "+", "－": "-", "：": ":", "；": ";", "【": "[", "】": "]", "｛": "\\{", "｝": "\\}", "＜": "<", "＞": ">", "｜": "|", "×": "\\times ", "÷": "\\div " };
 
@@ -7,7 +8,7 @@ export function fixTex(src: string): { fixed: string; what: string[] } | null {
   if (/[\u4e00-\u9fa5]/.test(src) && !/[\\^_]/.test(src)) return null; // probably money like "$5 和 $", not a formula
   let t = src;
   const what: string[] = [];
-  const fw = t.replace(/[，（）＝＋－：；【】｛｝＜＞｜×÷]/g, c => FULLWIDTH[c]);
+  const fw = oneTimes(t).replace(/[，（）＝＋－：；【】｛｝＜＞｜×÷]/g, c => FULLWIDTH[c]);
   if (fw !== t) { t = fw; what.push("中文符号换成英文符号"); }
   const sup = t.replace(/([\^_])([A-Za-z0-9]{2,})/g, "$1{$2}");
   if (sup !== t) { t = sup; what.push("多个字的上下标加上 {}"); }

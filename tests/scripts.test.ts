@@ -1,5 +1,5 @@
 // Project scripts (npm test runs check-structure first): paths must work on Windows too.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq } from "./harness";
 // @ts-expect-error plain JavaScript helper shared with the scripts
 import { projectRoot } from "../scripts/paths.mjs";
@@ -10,5 +10,5 @@ eq("Mac / Linux folder", root("file:///home/me/TeX%20Lantern/scripts/check-struc
 
 // Lint checks the source only: old install packages ("安装包 v0.2.0/main.js") are built files (review P2)
 import { readFileSync } from "fs";
-const lintConfig = readFileSync(new URL("../eslint.config.mjs", import.meta.url), "utf8");
+const lintConfig = readFileSync("eslint.config.mjs", "utf8");
 eq("lint skips old install packages", lintConfig.includes('"安装包*/**"'), true);

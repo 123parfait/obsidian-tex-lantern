@@ -6,8 +6,8 @@ import { eq } from "./harness";
 import { API_PRESETS, PLAIN, apiBase, bodyFor, chatModels, presetOf, streams } from "../src/ai/providers/openai-services";
 import { httpError, readModels, readReply, refusedForm } from "../src/ai/providers/openai-read";
 import { forgetLearned, listModels, modelsFor, openai, pause, setPost } from "../src/ai/providers/openai";
-import { listKey, listedModels, webCheck } from "../src/services/web-check";
-import { aiErrorText, aiHintText } from "../src/services/ai-errors";
+import { listKey, listedModels, webCheck } from "../src/ai/web-check";
+import { aiErrorText, aiHintText } from "../src/i18n/ai-errors";
 import { migrateSettings } from "../src/settings/settings";
 import { setLang } from "../src/i18n";
 
@@ -169,7 +169,13 @@ await (async () => {
   };
   let c = await check(async () => ["deepseek-flash", "deepseek-v4-pro"], ["OK", "OK"]);
   eq("check: list, a quick answer, a deep answer with its own model", [c.okNow, c.lines.length, c.lines.every(l => l.startsWith("✓")), c.asked, c.s.aiReady, listedModels(c.s), Object.keys(c.s.aiModels)], [true, 3, true, [{ effort: "low" }, { effort: "high", model: "deepseek-v4-pro" }], true, ["deepseek-flash", "deepseek-v4-pro"], [listKey("https://api.deepseek.com")]]);
-  eq("check: says the time and the model that answered", [/快速（;;）：回答一句用了 [\d.]+ 秒，模型 deepseek-flash/.test(c.lines[1]), /深度（;;;）/.test(c.lines[2])], [true, true]);
+  eq("check: says the time and the model that answered", [/插入内容（;;）：回答一句用了 [\d.]+ 秒，模型 deepseek-flash/.test(c.lines[1]), /讨论问题（;;;）/.test(c.lines[2])], [true, true]);
+  {
+    const s = migrateSettings(null), lines: string[] = [];
+    s.aiBackend = "openai"; s.aiBaseUrl = "http://localhost:11434/v1";
+    await webCheck({ settings: s, apiKey: () => "", list: async () => ["qwen3:4b"], save: () => {}, ask: async () => "OK" }, l => lines.push(l));
+    eq("check: a model on this computer: no word of a key", [lines.length, /key/i.test(lines.join("\n")), /1 个模型/.test(lines[0])], [3, false, true]);
+  }
   c = await check(async () => { throw new Error("BAD_KEY"); }, []);
   eq("check: a wrong key ends it there, nothing is asked", [c.okNow, c.lines.length, /key/.test(c.lines[0]), c.asked.length, c.s.aiReady], [false, 1, true, 0, false]);
   c = await check(async () => { throw new Error("NOT_FOUND"); }, ["OK", new Error("NO_MODEL")]);

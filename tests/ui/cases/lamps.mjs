@@ -1,0 +1,46 @@
+// 灯痕, the small lanterns at line ends: their five states, a click, the three ways to show them.
+// variants: zh en
+import { start } from "../kit.mjs";
+const { page, L, sleep, eq, EN, finish } = await start("plugin", { width: 790, height: 470 });
+const doc = "# 第一章 极限与连续\n\n函数极限的 ε-δ 定义：对任意 ε > 0，总存在 δ > 0。\n\n夹逼定理可以用来求某些不好直接算的极限。\n\n数列极限和函数极限有什么区别。\n\n洛必达法则只在 0/0 或 ∞/∞ 时能用。\n\n最后一行。";
+await L("set", doc); await sleep(200);
+const end = (s) => doc.indexOf(s) + s.length;
+await L("ask", end("δ > 0。"), "ε-δ 定义怎么理解", true);
+await L("ask", end("的极限。"), "夹逼定理要哪些条件", true);
+await L("ask", end("有什么区别。"), "举个例子", false);
+await L("ask", end("时能用。"), "为什么", true);
+await L("cur", doc.length); await sleep(100);
+eq("four requests at work: all thinking", await L("kinds"), ["think", "think", "think", "think"]);
+await page.shot("1-thinking"); 
+await L("ok", "ε-δ 定义怎么理解", "把 ε 想成你给的误差要求，δ 是能保证达到它的范围。");
+await L("no", "举个例子");
+await sleep(100);
+await L("ok", "夹逼定理要哪些条件", "两边夹住、两边极限相等。"); await sleep(100);
+await L("read", (await L("talks"))[1]); await sleep(50); await L("cur", doc.length); await sleep(150);
+eq("states: new, read, failed, thinking (it waited its turn)", await L("kinds"), ["fresh", "kept", "fail", "think"]);
+eq("no lines under places at all, only 灯痕 (user 12-20)", (await L("lines")).length, 0);
+const words = () => page.$$eval(".cm-content .tl-lamp-at", es => es.map(e => e.querySelector(".tl-lamp-word")?.textContent ?? ""));
+eq("words stand beside a new answer only (user 12-25)", await words(), [EN ? "ready, click to read" : "好了，点开看", "", "", ""]);
+await page.shot("2-default");
+await L("show", "all"); await L("redraw"); await sleep(150);
+const dots = await L("dots");
+eq("all: every one has its mark at its line end, the one you read a green one", dots.map(d => d.kind), ["tl-lamp is-fresh", "tl-lamp is-kept", "tl-lamp is-fail", "tl-lamp is-think"]);
+const seen = () => L("dots").then(ds => ds.find(d => d.kind === "tl-lamp is-kept"));
+console.log("   says:", dots[1]?.say);
+await page.shot("3-all");
+eq("copy with marks showing: only your text", await L("copyAll"), await L("doc"));
+// click the one you read: opens the discussion there; again: folds
+await page.mouse.click(...(await seen()).xy); await sleep(200);
+eq("click: its box opens at its place", await L("open"), 1);
+await page.shot("4-open");
+const d2 = await L("dots");
+eq("open: its mark stays at the line end, the others as before", d2.map(d => d.kind), ["tl-lamp is-fresh", "tl-lamp is-kept", "tl-lamp is-fail", "tl-lamp is-think"]);
+await L("show", "open"); await sleep(100);
+eq("open, default setting: the open one keeps its lantern (so a second click can fold it)", (await L("dots")).map(d => d.kind), ["tl-lamp is-fresh", "tl-lamp is-kept", "tl-lamp is-fail", "tl-lamp is-think"]);
+await page.mouse.click(...(await seen()).xy); await sleep(200);
+eq("second click: folded; read but not used, so its lantern stays (user 12-25)", [await L("open"), (await L("dots")).map(d => d.kind)], [0, ["tl-lamp is-fresh", "tl-lamp is-kept", "tl-lamp is-fail", "tl-lamp is-think"]]);
+await page.shot("5-folded");
+await L("show", "off"); await L("redraw"); await sleep(100);
+eq("off: no marks at line ends", (await L("dots")).length, 0);
+eq("note unchanged through all of it", await L("doc"), doc);
+await finish();

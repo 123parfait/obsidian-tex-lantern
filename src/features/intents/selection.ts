@@ -1,6 +1,7 @@
 // Selected text → the same text as a structure: lines → list / numbered / to-dos / table / quote / code,
 // a word or phrase → bold / highlight / italic / link / code font / crossed out, plain math → a formula.
-// Shown as gray text after a short pause; Tab applies, Alt+] shows the next choice, Esc says no.
+// As gray text after a short pause (Tab applies, Alt+] shows the next choice, Esc says no) only what the text itself
+// asks for: lines, and plain math. "Bold" on every word you select said nothing the toolbar does not (user 12-26).
 import { type Suggestion, wholeMath } from "../../core";
 import { rememberEn } from "./en-hints";
 
@@ -20,9 +21,16 @@ function cells(lines: string[]): string[][] | null {
 }
 const tableOf = (rows: string[][]) => [rows[0], rows[0].map(() => "---"), ...rows.slice(1)].map(r => "| " + r.join(" | ") + " |").join("\n");
 
+/** Lines with a table among them (or its head row and other lines): "- | a | b |" would only break it (real Obsidian, 12-25). */
+export function withTable(text: string): boolean {
+  const lines = text.split("\n").filter(l => l.trim()), piped = lines.filter(l => /^\s*\|.*\|\s*$/.test(l));
+  return piped.length > 0 && (piped.length < lines.length || piped.some(l => /^[\s|:-]*-[\s|:-]*$/.test(l)));
+}
+
 function manyLines(text: string): Conversion[] {
   const lines = text.split("\n").filter(l => l.trim());
   if (lines.some(isListLine)) return []; // list lines selected: Tab keeps indenting them, as always
+  if (withTable(text)) return [];
   const items = lines.map(l => l.replace(MARKER, "").trim());
   const out: Conversion[] = [];
   const rows = cells(items);
@@ -68,9 +76,9 @@ export function convertSelection(text: string, atLineStart: boolean, wholeLine: 
   return oneLine(t, wholeLine);
 }
 
-/** The conversions as gray text for the selection from..to (cursor at head). Spaces around one line stay. */
-export function selectionSuggestions(text: string, from: number, to: number, head: number, atLineStart: boolean, wholeLine: boolean): Suggestion[] {
+/** What is offered as gray text for the selection from..to (cursor at head). Spaces around one line stay. */
+export function selectionSuggestions(text: string, from: number, to: number, head: number, atLineStart: boolean): Suggestion[] {
   const lead = /^\s*/.exec(text)?.[0] ?? "", trail = /\s*$/.exec(text)?.[0] ?? "";
-  return convertSelection(text, atLineStart, wholeLine).map(c =>
+  return convertSelection(text, atLineStart, false).filter(c => text.trim().includes("\n") || c.id === "formula").map(c =>
     rememberEn({ id: "sel:" + c.id, from, to, pos: head, insert: c.out.includes("\n") ? c.out : lead + c.out + trail, replace: true, hint: c.zh, math: false }, c.en));
 }

@@ -1,17 +1,21 @@
 // Notes of the vault put on one follow-up (user, 12-18): chosen in Obsidian's own file list (📎 or typing [[),
 // dragged in from the file list, or one of the notes the current note links to (offered as "+ name"). A note in a
 // folder where AI is off is never read; its properties never go (context/attached.ts).
-import { App, FuzzySuggestModal, Menu, TFile } from "obsidian";
+import { App, FuzzySuggestModal, Menu, TFile, getAllTags } from "obsidian";
 import { Attached, attachText, fileKind } from "../context/attached";
 import { aiOffFor } from "../context/privacy";
 import { T } from "../i18n";
+import { type NoteFacts, type Related, rankRelated, worthReading } from "../context/related";
+import { RelatedModal } from "../ui/related-modal";
 
 /** What a discussion box needs of the vault. A string back = why it cannot go (said under the line). */
 export interface NotesHost {
   /** Obsidian's own list of notes: the chosen one comes back read. */
   pickNote(done: (a: Attached | string) => void): void;
   /** 📎: a small menu, a note of the vault (Obsidian's own list) or a file of the computer (`fromComputer`). */
-  menu(at: MouseEvent, fromComputer: () => void, done: (a: Attached | string) => void): void;
+  menu(at: MouseEvent, fromComputer: () => void, done: (a: Attached | string) => void, related?: () => void): void;
+  /** 相关笔记: found on this computer for the note at `from` and these words; the chosen one comes back read. */
+  related(from: string, words: string, done: (a: Attached | string) => void): void;
   /** A note named by a link ("[[name]]", a path, or an obsidian:// address from a drag), read. null = no such note. */
   readLink(link: string, from: string): Promise<Attached | string | null>;
   /** The notes the note at `from` links to (at most `n`), to offer as "+ name". */
@@ -53,11 +57,32 @@ export function notesHost(app: App, aiOff: () => readonly string[]): NotesHost {
   const pickNote = (done: (a: Attached | string) => void) => new NotePicker(app, f => { void read(f).then(done); }).open();
   return {
     pickNote,
-    menu: (at, fromComputer, done) => {
+    menu: (at, fromComputer, done, related) => {
       const m = new Menu();
+      if (related) m.addItem(i => i.setTitle(T("相关笔记（本机查找）…", "Related notes (found here)…")).setIcon("search").onClick(related));
       m.addItem(i => i.setTitle(T("库里的笔记…", "A note of the vault…")).setIcon("file-text").onClick(() => pickNote(done)));
       m.addItem(i => i.setTitle(T("电脑上的文字文件或图片…", "A text file or picture of this computer…")).setIcon("folder-open").onClick(fromComputer));
       m.showAtMouseEvent(at);
+    },
+    related: (from, words, done) => {
+      // Looked for only now (nothing is kept or watched): what Obsidian knows of each note, then a few bodies read
+      const facts = (f: TFile): NoteFacts => {
+        const c = app.metadataCache.getFileCache(f), fm = c?.frontmatter as { aliases?: unknown; alias?: unknown } | undefined;
+        const al = fm?.aliases ?? fm?.alias, aliases = Array.isArray(al) ? al.map(String) : typeof al === "string" ? [al] : [];
+        return { path: f.path, name: f.basename, aliases, tags: c ? getAllTags(c) ?? [] : [], headings: (c?.headings ?? []).map(h => h.heading),
+          links: Object.keys(app.metadataCache.resolvedLinks[f.path] ?? {}), mtime: f.stat?.mtime };
+      };
+      const off = aiOff(), all = app.vault.getMarkdownFiles().filter(f => !off.length || !aiOffFor(f.path, off));
+      const meFile = app.vault.getAbstractFileByPath(from), me = meFile instanceof TFile ? facts(meFile) : null, others = all.filter(f => f.path !== from).map(facts);
+      const rows = (async (): Promise<Related[]> => {
+        const bodies = new Map<string, string>();
+        for (const path of worthReading(me, words, others)) {
+          const f = app.vault.getAbstractFileByPath(path);
+          if (f instanceof TFile) bodies.set(path, await app.vault.cachedRead(f));
+        }
+        return rankRelated(me, words, others, bodies);
+      })();
+      new RelatedModal(app, rows, r => { const f = app.vault.getAbstractFileByPath(r.path); if (f instanceof TFile) void read(f).then(done); }).open();
     },
     readLink: async (link, from) => { const f = find(link, from); return f ? read(f) : null; },
     linked: (from, n) => {

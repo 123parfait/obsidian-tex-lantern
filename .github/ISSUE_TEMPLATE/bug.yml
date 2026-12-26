@@ -1,0 +1,31 @@
+name: Something does not work / 有问题
+description: A hint, a key, a formula or an AI request that does not do what it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out private text and API keys. 请不要贴隐私内容和 API Key。
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, what happened, what did you expect? / 做了什么、发生了什么、本来以为会怎样？
+      description: The exact text you typed helps most (with | where the cursor was). 最有用的是你打的原文，用 | 标出光标位置。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic information / 诊断信息
+      description: "Command palette → TeX Lantern: Copy diagnostic info (nothing of your notes in it). 命令面板 → TeX Lantern：复制诊断信息（不含笔记内容）。"
+      render: text
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where / 在哪里
+      options: [Windows, Mac, Linux, iPhone / iPad, Android]
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Other plugins, theme, a picture / 其他插件、主题、截图

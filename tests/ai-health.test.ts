@@ -1,7 +1,8 @@
 // The quiet AI check at start-up (src/services/ai-health.ts): only version / status commands, never a request;
 // the user's choice and their yes are never changed; only real problems are reported.
 import { eq } from "./harness";
-import { checkAi, problemText } from "../src/services/ai-health";
+import { checkAi, problemText } from "../src/ai/health";
+import { openai } from "../src/ai/providers/openai";
 import { readSignIn } from "../src/ai/cli/setup";
 import { migrateSettings } from "../src/settings/settings";
 import type { AiProvider, ModelChoice } from "../src/ai/provider";
@@ -63,6 +64,13 @@ await (async () => {
 })();
 
 // Sign-in status without a request
+// A web address needs a key; a model on this computer does not (user test 12-25: ⚠ right after a check that worked)
+await (async () => {
+  const at = async (base: string, key: string) => { const s = on(); s.aiBackend = "openai"; s.aiBaseUrl = base; const r = await checkAi(s, { ...deps(openai, s), apiKey: () => key }); return [r?.kind ?? "ok", s.aiReady]; };
+  eq("health: a local model without a key is ready", [await at("http://localhost:11434/v1", ""), await at("http://192.168.1.5:1234/v1", "")], [["ok", true], ["ok", true]]);
+  eq("health: a web service needs its key", [await at("https://api.deepseek.com", ""), await at("https://api.deepseek.com", "sk")], [["no-key", false], ["ok", true]]);
+  eq("health: no address", await at("", ""), ["no-key", false]);
+})();
 eq("sign-in: claude JSON logged in", readSignIn("claude", 0, '{"loggedIn": true, "authMethod": "claude.ai"}'), true);
 eq("sign-in: claude JSON logged out", readSignIn("claude", 1, '{"loggedIn": false}'), false);
 eq("sign-in: claude old version without the command", readSignIn("claude", 1, "error: unknown command 'auth'"), null);

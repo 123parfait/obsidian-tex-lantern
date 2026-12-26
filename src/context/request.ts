@@ -5,6 +5,7 @@ import { DEEP_AFTER, DEEP_BEFORE, QUICK_AFTER, QUICK_BEFORE, askPrompt, continue
 import { bodyStart } from "./identity";
 import { Where } from "./where";
 import type { Attached } from "./attached";
+import { type HerePieces, piecesOf } from "./sent";
 
 /** The note's text, read piece by piece (CodeMirror's Text has the same two members). */
 export interface NoteText { readonly length: number; sliceString(from: number, to?: number): string }
@@ -24,10 +25,12 @@ export interface NewAsk {
   where: Where;
   rules: string[];
   style: string;
+  /** The part of the note you chose to send along under the box (context/scope.ts); left out = as before. */
+  ref?: { before: string; after: string; cut: boolean; at?: [number, number] };
 }
 
-/** What a request sends: the prompt, and whether a deep one could read only the part of the note around it. */
-export interface Built { prompt: string; partly: boolean }
+/** What a request sends: the prompt, whether a deep one could read only the part of the note around it, and which pieces of this note went. */
+export interface Built { prompt: string; partly: boolean; here?: HerePieces }
 
 /**
  * The note's text around a request. The properties block at the top of the note is never part of it: what a request
@@ -39,13 +42,15 @@ const before = textBefore, after = textAfter;
 
 /** The prompt of a new request: the right part of the note for its kind. */
 export function buildNew(doc: NoteText, a: NewAsk): Built {
-  const { request, deep, math, at, to, rules, style } = a;
-  const prompt = a.selected !== undefined
-    ? rewritePrompt({ request, text: a.selected, deep, math, before: deep ? before(doc, at, DEEP_BEFORE) : undefined, after: deep ? after(doc, to, DEEP_AFTER) : undefined }, a.where, rules, style)
-    : !request ? continuePrompt(before(doc, at, QUICK_BEFORE), after(doc, to, QUICK_AFTER), rules, style)
-      : deep ? deepPrompt(request, before(doc, at, DEEP_BEFORE), after(doc, to, DEEP_AFTER), math, rules, style)
-        : askPrompt(request, before(doc, at, QUICK_BEFORE), math, rules, style);
-  return { prompt, partly: readPartly(doc, deep, at, to) };
+  const { request, deep, math, at, to, rules, style, ref, selected } = a;
+  // How much goes: what you chose, else a deep one the note around it, a quick one the last lines when it leans on them
+  const [b, f] = ref ? [ref.before, ref.after] : selected !== undefined && !deep ? ["", ""]
+    : deep ? [before(doc, at, DEEP_BEFORE), after(doc, to, DEEP_AFTER)] : !request ? [before(doc, at, QUICK_BEFORE), after(doc, to, QUICK_AFTER)] : needsContext(request) ? [before(doc, at, QUICK_BEFORE), ""] : ["", ""];
+  const [bAt, fAt] = ref?.at ?? [at - b.length, Math.max(to, bodyStart(doc))];
+  const here = piecesOf([{ text: b, at: bAt }, { text: selected ?? "", at }, { text: f, at: fAt }]);
+  const prompt = selected !== undefined ? rewritePrompt({ request, text: selected, deep, math, before: b || undefined, after: f || undefined }, a.where, rules, style)
+    : !request && !ref ? continuePrompt(b, f, rules, style) : deep ? deepPrompt(request, b, f, math, rules, style) : askPrompt(request, ref ? "" : b, math, rules, style, ref);
+  return { prompt, partly: ref ? deep && ref.cut : readPartly(doc, deep, at, to), ...(here ? { here } : {}) };
 }
 
 /** A deep request on a long note reads only the part around it. */
@@ -55,10 +60,15 @@ export const readPartly = (doc: NoteText, deep: boolean, at: number, to: number)
  * Going on with a discussion at [at, to) (its request line, or the end of the answer you took): a deep one takes the
  * note around it along, a quick one only when what is said leans on the note.
  */
-export interface FollowOn { request: string; deep: boolean; math: boolean; selected?: string; quote?: string; files?: readonly Attached[]; at: number; to: number; rules: string[]; style: string }
+/** ref = the part of the note you chose for it (sent whole); free = a discussion with no note at all. */
+export interface FollowOn { request: string; deep: boolean; math: boolean; selected?: string; quote?: string; files?: readonly Attached[]; at: number; to: number; rules: string[]; style: string; ref?: { before: string; after: string; cut?: boolean; at?: [number, number] }; free?: boolean }
 
-export function buildFollow(doc: NoteText, c: FollowOn): string {
+export const buildFollow = (doc: NoteText, c: FollowOn): string => buildNext(doc, c).prompt;
+export function buildNext(doc: NoteText, c: FollowOn): Built {
   const along = c.deep || needsContext(c.request), n = c.deep ? [DEEP_BEFORE, DEEP_AFTER] : [QUICK_BEFORE, QUICK_AFTER];
-  return followPrompt({ request: c.request, deep: c.deep, math: c.math, selected: c.selected, quote: c.quote, files: c.files,
-    before: along ? before(doc, c.at, n[0]) : undefined, after: along ? after(doc, c.to, n[1]) : undefined }, c.rules, c.style);
+  const [b, f] = c.ref ? [c.ref.before, c.ref.after] : along ? [before(doc, c.at, n[0]), after(doc, c.to, n[1])] : ["", ""];
+  const [bAt, fAt] = c.ref?.at ?? [c.at - b.length, Math.max(c.to, bodyStart(doc))];
+  const here = piecesOf([{ text: b, at: bAt }, { text: f, at: fAt }]), whole = c.ref ? { whole: true } : {};
+  const prompt = followPrompt({ request: c.request, deep: c.deep, math: c.math, selected: c.selected, quote: c.quote, files: c.files, before: b || undefined, after: f || undefined, ...whole, ...(c.free ? { free: true } : {}) }, c.rules, c.style);
+  return { prompt, partly: c.ref ? !!c.ref.cut : along && readPartly(doc, c.deep, c.at, c.to), ...(here ? { here } : {}) };
 }

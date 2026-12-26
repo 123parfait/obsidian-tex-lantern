@@ -5,7 +5,7 @@ import type { AskHow } from "../ai/client";
 import { AskImage, NO_IMAGES } from "../ai/provider";
 import { T } from "../i18n";
 import type { CoachSettings } from "../settings/settings";
-import { aiHintText } from "./ai-errors";
+import { aiHintText } from "../i18n/ai-errors";
 
 /** A 32 × 32 picture that is red all over (made for this check; nothing of yours). */
 export const TEST_PICTURE: AskImage = { name: "check.png", mime: "image/png",

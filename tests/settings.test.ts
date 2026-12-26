@@ -1,5 +1,5 @@
 // Custom keys and how key names are shown per OS.
-// Run with: npm test (tests/run.ts runs every *.test.ts)
+// Run with: npm test
 import { eq } from "./harness";
 import { effectiveKeys, keyFromEvent } from "../src/settings/keys";
 import { plusFormat } from "../src/platform/shared";

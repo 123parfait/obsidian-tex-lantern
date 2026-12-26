@@ -1,8 +1,9 @@
 node_modules/
 main.js
-tests/.run.mjs
+tests/.run/
 *.zip
 .DS_Store
 安装包*/
 
 tex-lantern-assets/
+tests/ui/.out/

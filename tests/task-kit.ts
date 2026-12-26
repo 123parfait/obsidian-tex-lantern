@@ -1,22 +1,31 @@
 // A stand-in editor for the AI task tests: the real task service, gray-text field, key handlers, selection guard and
 // editor watch, on a real CodeMirror state with undo history. The AI is answered by hand (sent[i].ok / .no).
+import { anchors } from "../src/editor/anchor-field";
+import { review, reviewTab } from "../src/editor/review";
+import { pendingHost, reviewHost } from "../src/editor/review-host";
+import { pending, pendingTab } from "../src/editor/talk-pending";
+import { TRACE, aiWrote, traceMarks } from "../src/editor/trace-mark";
+import { anchorsIn } from "../src/editor/anchor-field";
+import { traceHost } from "../src/services/traces";
+import { fileOf, type KeptTalk } from "../src/discuss/history-format";
 import { EditorState, Transaction, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { history, undo } from "@codemirror/commands";
 import { fakeApp } from "./fake-app";
 import { makeGhostField } from "../src/editor/ghost-field";
-import { foldTalk, talkBlocks, talkUi, talkUiExt } from "../src/editor/talk-ui";
+import { foldTalk, openTalk, talkBlocks, talkUi, talkUiExt } from "../src/editor/talk-ui";
 import { takeUndo } from "../src/editor/task-undo";
 import { makeKeymap } from "../src/editor/keys";
 import { attachPreview } from "../src/editor/widget";
 import { closedTask, taskMarks, taskRev } from "../src/editor/task-marks";
 import { talkAnchors } from "../src/editor/talk-anchors";
-import { TaskWatch, taskDecorations } from "../src/editor/task-view";
+import { TaskWatch, shownTask, taskDecorations } from "../src/editor/task-view";
 import { makeSelGuard, selHold, selTarget } from "../src/editor/sel-guard";
 import { EditorView as RealView, keymap } from "@codemirror/view";
 import { EditorSelection } from "@codemirror/state";
 import { redo } from "@codemirror/commands";
 import { TaskService } from "../src/services/task-service";
+import { look } from "../src/services/task-hosts";
 import type { AskHow } from "../src/ai/client";
 import type { AskImage } from "../src/ai/provider";
 import type { Embed } from "../src/context/images";
@@ -38,12 +47,39 @@ export function setup() {
   /** AI may be asked (a test turns it off to stand for "AI switched off in the settings meanwhile"). */
   const may = { ask: true };
   const paths = new Map<object, string>();
+  /** Notes no longer in the vault (moved or deleted outside Obsidian). */
+  const goneNotes = new Set<string>();
   /** Pictures as the tests want them: whether the AI sees them, which files can be read, what was loaded. */
   const pic = { sees: undefined as boolean | undefined, tokens: null as number | null, loads: [] as string[][], refused: 0 };
-  /** The history file of the deep discussions, as written (null = never written; "" = removed). */
-  const hist = { text: null as string | null, writes: 0 };
+  /**
+   * The files of the kept discussions (one per note). `text` = all their records in one text, newest first, as
+   * the tests read and set it (null = never written; "" = none left); `legacy` = the 0.5.2 file.
+   */
+  const hist = {
+    files: new Map<string, string>(), writes: 0, legacy: null as string | null, wrote: false,
+    get text(): string | null {
+      if (!this.wrote && !this.files.size) return null;
+      const talks = [...this.files.values()].flatMap(t => (JSON.parse(t) as { talks: KeptTalk[] }).talks).sort((a, b) => b.usedAt - a.usedAt);
+      return talks.length ? JSON.stringify({ version: 2, talks }) : "";
+    },
+    set text(v: string | null) {
+      this.files.clear();
+      this.wrote = v !== null;
+      if (!v) return;
+      const by = new Map<string, KeptTalk[]>();
+      for (const t of (JSON.parse(v) as { talks: KeptTalk[] }).talks) by.set(fileOf(t.note), [...(by.get(fileOf(t.note)) ?? []), t]);
+      for (const [f, talks] of by) this.files.set(f, JSON.stringify({ version: 2, talks }));
+    },
+  };
+  /** Other notes of the vault, by path (a test puts them in): where a quoted sentence stands is read from them. */
+  const notes = new Map<string, string>(), reads: string[] = [];
   const tasks = new TaskService({
-    historyIo: { read: async () => hist.text, write: async t => { hist.text = t; hist.writes++; } },
+    readNote: async path => { reads.push(path); return notes.get(path) ?? null; },
+    historyIo: {
+      readAll: async () => new Map(hist.files),
+      write: async (name, t) => { hist.wrote = true; hist.writes++; if (t) hist.files.set(name, t); else hist.files.delete(name); },
+      legacy: { read: async () => hist.legacy, remove: async () => { hist.legacy = null; } },
+    },
     loadPictures: async (_note: string, embeds: readonly Embed[]): Promise<AskImage[]> => {
       pic.loads.push(embeds.map(x => x.link));
       return embeds.filter(x => !x.link.includes("missing") && x.kind !== "other").map(x => ({ name: x.link, mime: `image/${x.kind}` as AskImage["mime"], data: "AAAA" }));
@@ -53,7 +89,9 @@ export function setup() {
     ask: (prompt, how) => new Promise<string>((ok, no) => { const x: Sent = { prompt, how, ok, no, stopped: 0 }; how.onStop?.(() => { x.stopped++; no(new Error("cancelled")); }); sent.push(x); }),
     noteOf: state => paths.get(state.facet(noteKey)) ?? "",
     preview: (state, items) => attachPreview(state, items),
+    noteExists: p => !goneNotes.has(p),
   });
+  const traces = traceHost({ tasks: () => tasks, settings: () => s, noteOf: st => paths.get(st.facet(noteKey)) ?? "" });
   const taken: Suggestion[] = [];
   const plugin = {
     settings: s, tasks,
@@ -71,7 +109,7 @@ export function setup() {
   const field = makeGhostField(plugin as never);
   const keys = makeKeymap(plugin as never, field); // sets acceptNow (Tab) and dismissNow (Esc)
   const host = { get: (id: number) => tasks.board.get(id), attach: (v: EditorView) => tasks.attach(v), detach: (v: EditorView) => tasks.detach(v), seen: (m: Parameters<TaskService["seen"]>[0], d: Parameters<TaskService["seen"]>[1]) => tasks.seen(m, d),
-    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), untake: (id: number) => tasks.stash.untake(id), retake: (id: number) => tasks.stash.retake(id), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "" };
+    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), untake: (id: number) => tasks.stash.untake(id), retake: (id: number) => tasks.stash.retake(id), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "", look: (id: number) => look(tasks, id) };
   const guard = makeSelGuard({ on: () => guardOn.value, trigger: () => s.askTrigger });
   const guardOn = { value: true };
 
@@ -80,19 +118,22 @@ export function setup() {
     const key = {};
     paths.set(key, note);
     const v = {
-      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, takeUndo, talkUiExt(id => tasks.board.get(id)?.talk), guard, keys] }),
+      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, takeUndo, talkUiExt(id => tasks.board.get(id)?.talk), guard, keys, anchors(), review(reviewHost(() => tasks)), pending(pendingHost(() => tasks)), traceMarks(traces)] }),
       composing: false, dom: { isConnected: true, closest: () => null, querySelector: () => null }, dispatches: 0, key,
       dispatch(...specs: (TransactionSpec | Transaction)[]) {
         v.dispatches++;
         const start = v.state;
         const tr = specs.length === 1 && specs[0] instanceof Transaction ? specs[0] : v.state.update(...(specs as TransactionSpec[]));
         v.state = tr.state;
+        // what the editor's trace plugin does (editor/trace-mark.ts): AI wrote in → its record
+        const w = tr.annotation(aiWrote), had = anchorsIn(start);
+        if (w) for (const id of anchorsIn(tr.state).keys()) if (id.startsWith(TRACE) && !had.has(id)) traces.wrote(view, w, id.slice(TRACE.length));
         watch.update({ startState: start, state: v.state, docChanged: tr.docChanged });
       },
       focus() {},
     };
     const view = v as unknown as EditorView;
-    const watch = new TaskWatch(host, view);
+    const watch = new TaskWatch(host, view, st => shownTask(st.field(field)));
     const e = {
       v, view, watch,
       get ghost() { const g = v.state.field(field); return g ? g.items[g.index] : null; },
@@ -106,8 +147,10 @@ export function setup() {
       moveTo(pos: number) { v.dispatch({ selection: { anchor: pos } }); },
       /** Folds every discussion box (then the gray text at a request says how it is going, as before 0.5.1). */
       fold() { v.dispatch({ effects: tasks.board.list().map(t => foldTalk.of(t.talk)) }); },
+      /** Opens the box of every discussion on the board, as a click on its 灯痕 does (nothing opens by itself, 12-20). */
+      openBox() { v.dispatch({ effects: tasks.board.list().map(t => openTalk.of(t.talk)) }); },
       type(text: string) { const h = v.state.selection.main.head; v.dispatch({ changes: { from: h, insert: text }, selection: { anchor: h + text.length }, userEvent: "input.type" }); },
-      tab: () => plugin.acceptNow(view), esc: () => plugin.dismissNow(view),
+      tab: () => reviewTab(view) || pendingTab(view) || plugin.acceptNow(view), esc: () => plugin.dismissNow(view),
       undo: () => undo({ state: v.state, dispatch: tr => v.dispatch(tr) }),
       redo: () => redo({ state: v.state, dispatch: tr => v.dispatch(tr) }),
       /** Alt+[ and Alt+] on an answer (the same handlers the keys and the phone buttons run). */
@@ -133,7 +176,7 @@ export function setup() {
     };
     return e;
   }
-  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn, pic, may, hist };
+  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn, pic, may, hist, traces, goneNotes, notes, reads };
 }
 import { Facet } from "@codemirror/state";
 export const noteKey = Facet.define<object, object>({ combine: v => v[0] ?? {} });

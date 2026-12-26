@@ -5,6 +5,9 @@
 //   line     where you go on asking (editor/talk-ask.ts)                      (stays in place)
 // Folded it is one line: "↳ Discussion · 3 rounds · ✓ ready ▸". Which boxes show, and when one is open, is decided
 // in editor/talk-ui.ts; everything drawn here comes from the one state of the discussion (TalkView).
+import { followGrowth, reveal } from "./box-place";
+import { focusIn, openBoxOf } from "./talk-focus";
+import { press } from "./press";
 import type { Extension } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
 import type { AskImage } from "../ai/provider";
@@ -12,14 +15,16 @@ import type { Attached } from "../context/attached";
 import type { NotesHost } from "../services/attach-notes";
 import { KEYS, T } from "../i18n";
 import { platform } from "../platform";
-import type { Followed } from "../services/task-follow";
+import type { Followed } from "../services/follow-types";
 import type { TalkView } from "../services/task-talks";
 import { askLine, askState } from "./talk-ask";
 import { talkAnchors } from "./talk-anchors";
-import { lanternMark, petIn, petSync } from "./talk-pet";
+import { lanternMark, petFade, petIn, petSync } from "./talk-pet";
 import { drawRounds } from "./talk-rounds";
-import { BlockSpec, TalkPlaceHost, focusTalk, foldTalk, openTalk, talkBlocks, talkPlaces, talkUi, talkUiExt } from "./talk-ui";
+import type { SourcesHost } from "./source-rows"; import { BlockSpec, TalkPlaceHost, focusTalk, foldTalk, openTalk, talkBlocks, talkPlaces, talkUi, talkUiExt } from "./talk-ui";
 import { taskMarks, taskRev } from "./task-marks";
+import { pinTalk } from "./panel-pin";
+import { inTab, keepCaret, openInTab, revealTab, tabsOn } from "./talk-tab-reg";
 
 /** What the boxes need of the task service. */
 export interface TalkBlockHost extends TalkPlaceHost {
@@ -56,6 +61,15 @@ export interface TalkBlockHost extends TalkPlaceHost {
   notes?: NotesHost;
   /** The path of the note a view shows ("" = none). */
   noteOf?(view: EditorView): string;
+  /** The note a discussion belongs to ("" for a new one with no note): for a box with no note of its own (a tab). */
+  talkNote?(talk: number): string;
+  /** Where a round's answer went into notes (AI 痕迹 records, spec v0.9 T5): 「已插入 · where · 跳过去」. */
+  used?(view: EditorView, talk: number, round: number): { where: string; go(): void }[];
+  sources?: SourcesHost; // the sentences an answer rests on: how they stand now, and going there
+  /** AI said it lacks something found only outside the range (「会读」 layer 2): what to offer under its words. */
+  needOffer?(talk: number): { words: string; parts: { path: string; name: string; heading: string; size: number; where: string }[] } | undefined;
+  /** 给 (true) / 不给 (false) for that offer. */
+  needAct?(talk: number, give: boolean): void;
 }
 
 const secs = (from: number, now = Date.now()) => `${Math.max(0, Math.round((now - from) / 1000))}s`;
@@ -76,7 +90,7 @@ const statusClass = (v: TalkView) => (v.live ? (v.live.state === "ready" && v.li
 
 const roundsWord = (n: number) => T(`讨论 · ${n} 轮`, `Discussion · ${n} round${n === 1 ? "" : "s"}`);
 /** What makes a box look different (anything else changes nothing on screen). */
-const keyOf = (v: TalkView, open: boolean) => [open, v.rounds.map(r => (r.shown ? "S" : "") + (r.taken ? "t" : "") + r.answer.length).join(","), v.live?.state ?? "", v.live?.partial.length ?? 0, v.live?.error ?? "",
+const keyOf = (v: TalkView, open: boolean) => [open, v.rounds.map(r => (r.shown ? "S" : "") + (r.taken ? "t" : "") + r.answer.length + "/" + (r.sources?.length ?? "")).join(","), v.live?.state ?? "", v.live?.partial.length ?? 0, v.live?.error ?? "",
   v.live?.asked ?? "", v.live?.asking ?? "", v.unread, v.seen.length, v.queued ?? "", v.held.map(h => h.id + h.why).join(","), v.draft].join("|");
 
 /** A click under a discussion box: the cursor goes to the line after it (made when there is none). */
@@ -86,21 +100,15 @@ export function writeBelow(view: EditorView, dom: HTMLElement) {
   else view.dispatch({ changes: { from: doc.length, insert: "\n" }, selection: { anchor: doc.length + 1 }, scrollIntoView: true, userEvent: "input" });
   view.focus();
 }
-export const tap = (el: HTMLElement, run: () => void) => el.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); run(); });
+export const tap = (el: HTMLElement, run: () => void) => press(el, run);
 
 /** Opens the box of a discussion with the cursor in its line to ask in (the AI key at a discussion). */
 export function enterTalk(view: EditorView, talk: number, where: "ask" | "rounds" = "ask") {
   view.dispatch({ effects: [openTalk.of(talk), focusTalk.of({ talk, where })] });
 }
 
-/** The cursor goes into an open box: its line, or its answers (keys then choose a round there). */
-export function focusIn(root: HTMLElement, talk: number, where: "ask" | "rounds") {
-  const box = root.querySelector<HTMLElement>(`.tl-talk.is-open[data-talk="${talk}"]`);
-  (where === "ask" ? box?.querySelector<HTMLElement>(".tl-talk-input") : box?.querySelector<HTMLElement>(".tl-talk-body"))?.focus({ preventScroll: where === "rounds" });
-}
-
 class TalkBlock extends WidgetType {
-  constructor(readonly spec: BlockSpec, readonly v: TalkView, readonly host: TalkBlockHost, readonly pet = false) { super(); }
+  constructor(readonly spec: BlockSpec, readonly v: TalkView, readonly host: TalkBlockHost, readonly pet = false, readonly place: "note" | "panel" | "tab" = "note") { super(); }
   eq(o: TalkBlock) { return o.spec.talk === this.spec.talk && o.pet === this.pet && keyOf(o.v, o.spec.open) === keyOf(this.v, this.spec.open); }
   /** The same box with new rounds: drawn again in place, so the line you are typing in keeps your text and the cursor. */
   updateDOM(dom: HTMLElement, view: EditorView) {
@@ -110,10 +118,11 @@ class TalkBlock extends WidgetType {
   }
   get estimatedHeight() { return this.spec.open ? 140 : 24; }
   ignoreEvent() { return true; }
+  destroy(dom: HTMLElement) { petFade(dom); }
 
   toDOM(view: EditorView) {
     const { talk, open } = this.spec;
-    const dom = createDiv({ cls: "tl-talk" + (open ? " is-open" : " is-line") });
+    const dom = createDiv({ cls: "tl-talk" + (open ? " is-open" : " is-line") + (this.place === "tab" ? " in-tab" : this.place === "panel" ? " in-panel" : "") });
     dom.dataset.talk = String(talk);
     const box = dom.createDiv({ cls: "tl-talk-box" });
     box.createDiv({ cls: "tl-talk-head" });
@@ -126,6 +135,7 @@ class TalkBlock extends WidgetType {
     this.fill(dom, view);
     // The space under it goes on writing: the next line, or a new one when the request is the note's last line
     tap(dom.createDiv({ cls: "tl-talk-after" }), () => writeBelow(view, dom));
+    if (open && this.place === "note") followGrowth(view, dom);
     return dom;
   }
 
@@ -145,11 +155,15 @@ class TalkBlock extends WidgetType {
   }
 
   /** The head of an open box: the lantern, what it is doing, Stop while it works, one fold mark. */
-  private openHead(head: HTMLElement) {
+  private openHead(head: HTMLElement, view: EditorView) {
     const { talk } = this.spec, v = this.v, l = v.live, busy = l?.state === "running" || l?.state === "queued";
     lanternMark(head.createSpan({ cls: "tl-talk-mark" + (busy ? " is-busy" : "") }));
-    if (v.rounds.length) head.createSpan({ text: roundsWord(v.rounds.length) });
-    const status = talkStatus(v);
+    // What was asked, then only what is worth saying: more rounds, still at work, asks back (never "✓ ready": its
+    // 灯痕 says that, user 12-20)
+    const asked = v.rounds[0]?.request ?? v.live?.asking ?? "";
+    if (asked) head.createSpan({ cls: "tl-talk-asked-q", text: asked.length > 60 ? asked.slice(0, 60) + "…" : asked });
+    if (v.rounds.length > 1) head.createSpan({ cls: "tl-talk-more", text: T(`${v.rounds.length} 轮`, `${v.rounds.length} rounds`) });
+    const status = statusClass(v) === "ready" ? "" : talkStatus(v);
     if (status) {
       const word = head.createSpan({ cls: "tl-talk-status is-" + statusClass(v), text: status });
       if (l?.state === "running") { const tick = window.setInterval(() => { if (word.isConnected) word.setText(talkStatus(v)); else window.clearInterval(tick); }, 1000); }
@@ -159,6 +173,10 @@ class TalkBlock extends WidgetType {
     // From the line above, the keys into the box (hidden once the cursor is in it); none on a touch screen
     if (!platform.touch && v.rounds.some(r => !r.asked)) right.createSpan({ cls: "tl-talk-keyhint", text: T(`↓ 挑句子 · ${KEYS.ai} 追问`, `↓ pick sentences · ${KEYS.ai} ask more`) });
     if (busy) tap(right.createEl("button", { cls: "tl-talk-stop", text: T("停止", "Stop") }), () => this.host.stop(talk));
+    // Into the panel under the note (not on a phone: no side-by-side there): it folds here, you write on (design board 7)
+    if (!platform.touch) tap(right.createEl("button", { cls: "tl-talk-pin", text: T("并排查看", "Side by side"), attr: { "aria-label": T("放进下面的面板并排看，接着写也看得到", "Into the panel below, side by side: you can see it while you write on") } }), () => { view.dispatch({ effects: [pinTalk.of(talk), foldTalk.of(talk)] }); view.focus(); });
+    // Into a tab of its own (S7): the line you were typing and the caret go along
+    if (tabsOn() && this.place !== "tab") tap(right.createEl("button", { cls: "tl-talk-totab", text: "⧉", attr: { "aria-label": T("在标签页打开", "Open in a tab") } }), () => { keepCaret(head.closest(".tl-talk") ?? head, talk); openInTab(talk); });
     right.createSpan({ cls: "tl-talk-fold", text: T("⌃ 收起", "⌃ Fold") });
   }
 
@@ -169,7 +187,7 @@ class TalkBlock extends WidgetType {
     // The first answer failed: only the reason and Retry, no keys or ask line for a talk that has nothing yet (user 12-19)
     dom.toggleClass("is-first-failed", !v.rounds.length && v.live?.state === "failed");
     head.empty();
-    if (open) this.openHead(head); else this.lineHead(head);
+    if (open) this.openHead(head, view); else this.lineHead(head);
     const fold = head.querySelector<HTMLElement>(".tl-talk-fold");
     fold?.setAttribute("aria-label", open ? T("收起这个讨论（Esc）", "Fold this discussion (Esc)") : T("展开这个讨论", "Open this discussion"));
     // The folded line opens anywhere you tap it (the cursor goes to its discussion); an open box folds by its mark
@@ -181,7 +199,7 @@ class TalkBlock extends WidgetType {
       view.focus();
     };
     if (!open) return;
-    if (v.unread) this.host.read(talk);
+    this.host.read(talk); // nothing in it is new any more (a ready answer not looked at yet, too)
     const body = dom.querySelector<HTMLElement>(".tl-talk-body");
     if (!body) return;
     // Only the conversation scrolls, and never taller than about half of what you see of the note
@@ -189,7 +207,7 @@ class TalkBlock extends WidgetType {
     if (room) body.setCssProps({ "--tl-talk-max": `${Math.max(140, Math.round(room * 0.45))}px` });
     drawRounds(dom, body, view, talk, v, this.host);
     askState(dom, talk, v, this.host);
-    petSync(dom, v.live?.state === "running" || v.live?.state === "queued", v.rounds.length + (v.live?.state === "ready" ? 1 : 0));
+    petSync(dom, v.live?.state === "running" || v.live?.state === "queued", v.rounds.length + (v.live?.state === "ready" ? 1 : 0), v.live?.state === "running" && v.live.partial.length > 0);
   }
 }
 
@@ -197,14 +215,14 @@ class TalkBlock extends WidgetType {
  * A discussion box drawn outside the note (a column of the ready panel, editor/ready-panel.ts): the very same box,
  * drawn from the same state, so going on asking, picking, quoting and inserting all work the same there.
  */
-export function boxFor(view: EditorView, talk: number, host: TalkBlockHost, pet: boolean): { dom: HTMLElement; update(pet: boolean): void } {
-  const spec = { talk, at: 0, open: true };
-  let last = new TalkBlock(spec, host.view(talk), host, pet);
+export function boxFor(view: EditorView, talk: number, host: TalkBlockHost, pet: boolean, place: "panel" | "tab" = "panel"): { dom: HTMLElement; update(pet: boolean): void } {
+  const spec = { talk, at: 0, open: true }, cls = place === "tab" ? "in-tab" : "in-panel";
+  let last = new TalkBlock(spec, host.view(talk), host, pet, place);
   const dom = last.toDOM(view);
   dom.querySelector(".tl-talk-after")?.remove(); // under a column there is no note to go on writing in
-  dom.addClass("in-panel");
+  dom.addClass(cls);
   return { dom, update(on: boolean) {
-    const next = new TalkBlock(spec, host.view(talk), host, on);
+    const next = new TalkBlock(spec, host.view(talk), host, on, place);
     if (next.eq(last)) return;
     last = next;
     if (next.updateDOM(dom, view)) return;
@@ -212,7 +230,7 @@ export function boxFor(view: EditorView, talk: number, host: TalkBlockHost, pet:
     // Whatever had the keys in this column keeps them (an answer coming back used to leave them nowhere; user 12-19)
     const act = dom.ownerDocument.activeElement, was = act && dom.contains(act) ? act : null, input = was?.tagName === "TEXTAREA" && dom.contains(was) ? was as HTMLTextAreaElement : null;
     const inBody = !input && !!was && !!dom.querySelector(".tl-talk-body")?.contains(was), at = input ? [input.selectionStart, input.selectionEnd] : null;
-    const fresh = next.toDOM(view); fresh.querySelector(".tl-talk-after")?.remove(); fresh.addClass("in-panel"); dom.replaceChildren(...Array.from(fresh.childNodes)); dom.className = fresh.className;
+    const fresh = next.toDOM(view); fresh.querySelector(".tl-talk-after")?.remove(); fresh.addClass(cls); dom.replaceChildren(...Array.from(fresh.childNodes)); dom.className = fresh.className;
     const line = dom.querySelector<HTMLTextAreaElement>(".tl-talk-input");
     if (input && line) { if (!line.value && input.value) line.value = input.value; line.focus({ preventScroll: true }); if (at) line.setSelectionRange(at[0], at[1]); }
     else if (inBody) dom.querySelector<HTMLElement>(".tl-talk-body")?.focus({ preventScroll: true });
@@ -221,12 +239,17 @@ export function boxFor(view: EditorView, talk: number, host: TalkBlockHost, pet:
 
 export function makeTalkBlocks(host: TalkBlockHost): Extension {
   return [talkUiExt(id => host.talkOf(id)), EditorView.decorations.compute([taskMarks, talkAnchors, taskRev, talkUi, "selection", "doc"], (state): DecorationSet => {
-    const specs = talkBlocks(state, host);
+    // A discussion open in its tab has no box here (one place at a time)
+    const specs = talkBlocks(state, host).filter(s => !inTab(s.talk));
     if (!specs.length) return Decoration.none;
     return Decoration.set(specs.map(s => Decoration.widget({ widget: new TalkBlock(s, host.view(s.talk), host, host.pet()), block: true, side: 1 }).range(s.at)), true);
   }),
   // The AI key, or ↑ from the line: the cursor goes into the box once it is drawn
   ViewPlugin.define(view => ({ update(u: ViewUpdate) {
-    for (const tr of u.transactions) for (const e of tr.effects) if (e.is(focusTalk)) { const f = e.value; window.setTimeout(() => focusIn(view.dom, f.talk, f.where), 0); }
+    for (const tr of u.transactions) for (const e of tr.effects) {
+      if (e.is(focusTalk)) { const f = e.value; window.setTimeout(() => focusIn(platform.touch ? view.dom.ownerDocument.body : view.dom, f.talk, f.where), 0); }
+      // Opened here while its tab is open: its tab comes to the front instead
+      if (e.is(openTalk)) { const talk = e.value, tab = inTab(talk); window.setTimeout(() => { if (!tab) { reveal(view, openBoxOf(view.dom, talk)); return; } view.dispatch({ effects: foldTalk.of(talk) }); revealTab(talk); }, 0); }
+    }
   } }))];
 }

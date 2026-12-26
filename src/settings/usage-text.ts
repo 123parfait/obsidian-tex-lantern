@@ -11,8 +11,8 @@ const KIND_NAMES: Record<string, () => string> = {
   rewrite: () => T("长算式改写", "long math rewrites"),
   manual: () => T("按快捷键", "AI key"),
   auto: () => T("停顿续写", "on a pause"),
-  quick: () => T(";; 快速生成", ";; quick"),
-  deep: () => T(";;; 深度分析", ";;; deep"),
+  quick: () => T(";; 插入内容", ";; insert"),
+  deep: () => T(";;; 讨论问题", ";;; ask"),
 };
 
 /** One line for a kind of AI task: how many were sent, how they ended, what they used. */
@@ -30,8 +30,8 @@ export function usageLines(u: AiUsage, days: DayStat[], cap: number, today = new
     `Tokens: ${n(u.tokens)} (reported by the AI for ${u.measured} requests; ${n(u.cacheTokens)} from the cache)`));
   if (u.rough) out.push(T(`另有约 ${n(u.rough)} Token：程序没报告的请求，按字数粗略估算`, `Plus about ${n(u.rough)} tokens: requests the program did not report, roughly estimated from their length`));
   // AI tasks, the two kinds apart (a deep request costs much more than a quick one)
-  if (u.modes.quick.requests) out.push(modeLine(T("快速生成（;;）", "Quick (;;)"), u.modes.quick));
-  if (u.modes.deep.requests) out.push(modeLine(T("深度分析（;;;）", "Deep (;;;)"), u.modes.deep));
+  if (u.modes.quick.requests) out.push(modeLine(T("插入内容（;;）", "Insert (;;)"), u.modes.quick));
+  if (u.modes.deep.requests) out.push(modeLine(T("讨论问题（;;;）", "Ask (;;;)"), u.modes.deep));
   if (u.times.length) {
     const avg = u.times.reduce((a, b) => a + b, 0) / u.times.length / 1000, fast = Math.min(...u.times) / 1000, slow = Math.max(...u.times) / 1000;
     const started = u.warm + u.cold ? T(`；今天 ${u.warm} 次是已开着的 AI 直接答，${u.cold} 次要先启动`, `; today ${u.warm} answered by AI already running, ${u.cold} had to start it first`) : "";

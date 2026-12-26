@@ -1,4 +1,4 @@
-import { Suggestion, endsInUnitPrice, ins, inFilePath, messyMath, plainMath, spokenSoFar, spokenTail } from "../../core";
+import { Suggestion, endsInUnitPrice, ins, inFilePath, mathChain, messyMath, plainMath, spokenSoFar, spokenTail } from "../../core";
 
 /** Every Obsidian-native Markdown syntax (no other plugins). */
 export function markdownRules(pos: number, before: string, after: string, firstLine: boolean, nextLine: string | null, prevLine: string | null = null): Suggestion | Suggestion[] | null {
@@ -134,9 +134,11 @@ export function markdownRules(pos: number, before: string, after: string, firstL
   const messy = messyMath(before, false);
   const said = inFilePath(before) ? null : spokenTail(before);
   if (said && (!pm || said.start < pm.start) && !(messy && messy.start < said.start)) return wrap(said.start, said.tex, "白话变成公式");
-  if (pm && !(messy && messy.start < pm.start)) {
+  const chain = !pm || pm.fixed.length || before[pm.start - 1] === "$" ? null : mathChain(before, pm); // "设x=3，y=4": both, not only the last
+  if (pm && !(messy && messy.start < pm.start && !(chain && chain.start <= messy.start))) {
     const what = pm.square === "2" ? "变成真正的平方" : pm.square === "3" ? "变成真正的立方" : "变成真正的公式";
     const typo = pm.fixed.map(([bad, good]) => `「${good}」不是「${bad}」`).join("，");
+    if (chain) return wrap(chain.start, chain.tex, "变成真正的公式");
     return wrap(pm.start, pm.tex, typo ? `${what}（是${typo}）` : what, pm.fixed.length ? pm.fixed.map(f => f.join("→")).join(" ") : undefined);
   }
   // Said halfway ("x的平方加"): it is understood so far; say so instead of going quiet

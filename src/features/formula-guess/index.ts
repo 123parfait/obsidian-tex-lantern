@@ -5,4 +5,4 @@ export { formulaGuesses, guessContext, LEADS_TO_FORMULA, messySpan, rewriteSugge
 export type { FormulaSources, MessySpan } from "./guess";
 export { FORMULAS, formulaByName, formulasNamedIn } from "./library";
 
-export const formulaGuess: Feature = { id: "formula-guess", name: "Guess the whole formula", zones: [] };
+export const formulaGuess: Feature = { id: "formula-guess", order: 50, name: "Guess the whole formula", zones: [] };

@@ -14,8 +14,8 @@ import type { Shown, SuggestionService } from "./services/suggestion-service";
 import type { LearningService } from "./services/learning-service";
 import type { AiService } from "./services/ai-service";
 import type { TaskService } from "./services/task-service";
-import type { AiProblem } from "./services/ai-health";
-import type { AutoAi } from "./services/ai-gate";
+import type { AiProblem } from "./ai/health";
+import type { AutoAi } from "./editor/ai-gate";
 
 /** The settings and the one way to write them. */
 export interface SettingsCtx {
@@ -33,7 +33,7 @@ export interface GhostCtx extends SettingsCtx {
   /** What Esc does now (set by the keymap; used by the ✕ button on phones). */
   dismissNow: (view: EditorView) => boolean;
   /** What the keys of an AI task's answer do (the version before / after); buttons on phones. */
-  taskDo: (view: EditorView, what: "prev" | "next") => boolean;
+  taskDo: (view: EditorView, what: "prev" | "next" | "talk") => boolean;
   /** The gray text of the AI task whose request the cursor is on, or null (services/task-service.ts). */
   taskGhost?(state: EditorState): Ghost | null;
   readonly suggestions: SuggestionService;
@@ -68,7 +68,7 @@ export interface AiCtx extends SettingsCtx {
   /** The API key for the web AI service in the settings ("" = none). */
   apiKey(): string;
   /** Keep a new API key for that service (empty = forget it) and save. */
-  setApiKey(key: string): Promise<void>;
+  setApiKey(key: string): Promise<import("./settings/api-key").KeyPlace>;
   openAiSetup(done?: () => void): void;
 }
 
@@ -88,13 +88,17 @@ export interface LearningCtx extends SettingsCtx {
 /** The practice note. */
 export interface PracticeCtx {
   openPractice(moveHere?: boolean): Promise<void>;
+  /** The one-minute try note (first run, or the command). */
+  openTrial(): Promise<void>;
   restartPractice(): Promise<void>;
   isPracticeFile(f: TFile | null | undefined): boolean;
 }
 
 /** The app shell: Obsidian's plugin calls, the status light, keys and language. */
-export interface ShellCtx extends Pick<Plugin, "app" | "addCommand" | "addStatusBarItem" | "register" | "registerDomEvent"> {
+export interface ShellCtx extends Pick<Plugin, "app" | "manifest" | "addCommand" | "addStatusBarItem" | "register" | "registerDomEvent" | "registerEvent"> {
   paintLight: () => void;
+  /** The light at the bottom right turns green for a few seconds (set by ui/status-light.ts). */
+  lightUp?: (words: string, go: () => void) => void;
   applyKeys(refresh?: boolean): void;
   applyLanguage(): void;
 }

@@ -1,14 +1,15 @@
-// The lantern bunny of the discussion box: a small living cursor, drawn only, never in anyone's way. It rests in the
-// bottom right corner of an open box; while the keys pick in an answer it stands at the lit item, in the narrow
-// strip kept free left of the answer, so it never covers a word:
-//   AI at work     steps on the spot              the answer is back   one small jump
-//   ↑ ↓            hops to the lit item           ← →                  a bigger hop to the paragraph
-//   Space          a bob, the lantern glows       Esc                  back to the corner, asleep
-//   Enter          runs to the right of the cursor in the note, stays a moment, fades
+// The lantern bunny of the discussion box (design baseline 1.0: a quiet helper that comes out with its lantern only
+// while the lantern works for you; it does not hop about and never speaks). It is only ever in an open discussion box,
+// so it never shows while you write a plain note:
+//   AI thinking      waits with its lantern, a light step       AI writing the answer   stands still
+//   picking keys     follows the lit sentence, standing left of that line's start (never inside the sentence)
+//   Space            its lantern glows                           Esc                     back to the corner, asleep
+//   the answer back  a short glow                                the box closes          fades out
+//   Enter            runs to the right of the cursor in the note, stays a moment, fades
+//   animation off    (the setting, or the system reducing motion): a still picture in the corner, nothing moves
 // It only ever follows: every key has done its work before the bunny hears of it (the "tl-pick" event, a class, the
-// state of the discussion), each move replaces the one before (nothing queues), and with it switched off in the
-// settings, or with the system set to reduce motion, picking and its light are just the same.
-// The rules are petNext (no DOM: tests/pet.test.ts); the pictures are assets/bunny (seven 64 px frames, one icon).
+// state of the discussion), each move replaces the one before (nothing queues), and picking and its light are the
+// same with it still. The rules are petNext (no DOM: tests/pet.test.ts); the pictures are assets/bunny.
 import type { EditorView } from "@codemirror/view";
 import { platform } from "../platform";
 import glow from "../../assets/bunny/glow.png";
@@ -25,8 +26,9 @@ export const PET_FRAMES: Readonly<Record<string, string>> = { "step-a": stepA, "
 export const LANTERN_SVG: string = lantern;
 
 export type PetPose = "stand" | "wait" | "jump" | "glow" | "sleep";
-/** What the bunny goes by: AI is at work on this discussion, the keys are in its answers, how many answers it has. */
-export interface PetFacts { busy: boolean; picking: boolean; answers: number }
+/** What the bunny goes by: AI is at work on this discussion (and already writing its answer), the keys are in its
+ *  answers, how many answers it has. */
+export interface PetFacts { busy: boolean; writing?: boolean; picking: boolean; answers: number }
 export interface PetState {
   pose: PetPose;
   /** In the corner of the box, or at the lit item of the chosen answer. */
@@ -50,18 +52,17 @@ export const PET_MAX_MS = 300;
 
 /** What the bunny does next. Every event gives its new state at once: a new one simply replaces a move under way. */
 export function petNext(s: PetState, e: PetEvent, f: PetFacts): PetState {
-  const at = f.picking ? "item" : "corner", rest: PetPose = f.busy && !f.picking ? "wait" : "stand";
+  const at = f.picking ? "item" : "corner", rest: PetPose = f.busy && !f.writing && !f.picking ? "wait" : "stand";
   const to = (pose: PetPose, up = 0, ms = 0, where: PetState["at"] = at): PetState => ({ pose, at: where, up, ms, busy: f.busy, answers: f.answers });
-  if (e === "step") return to("jump", 5, 150, "item");
-  if (e === "jump") return to("jump", 9, 220, "item");
-  if (e === "keep") return to("glow", 4, 280, "item");
-  if (e === "drop") return to("stand", 3, 150, "item");
+  // Picking: it simply goes along to the lit line, no hops (baseline 1.0: "不蹦来蹦去")
+  if (e === "step" || e === "jump" || e === "drop") return to("stand", 0, 0, "item");
+  if (e === "keep") return to("glow", 0, 280, "item");
   if (e === "esc") return to("sleep", 0, 0, "corner");
-  if (e === "idle") return s.ms || f.busy || f.picking || s.pose !== "stand" ? s : to("sleep");
+  if (e === "idle") return s.ms || f.busy || f.picking || s.pose !== "stand" || s.at !== "corner" ? s : to("sleep");
   if (e === "wake") return s.pose === "sleep" ? to(rest) : s;
   if (e === "settle") return to(rest);
-  // The answer is back: one small jump (not while you are picking, and not for a request that failed or was stopped)
-  if (s.busy && !f.busy && !f.picking && f.answers > s.answers) return to("jump", 6, 300);
+  // The answer is back: a short glow (not while you are picking, and not for a request that failed or was stopped)
+  if (s.busy && !f.busy && !f.picking && f.answers > s.answers) return to("glow", 0, 300);
   if (s.pose === "sleep" && !f.busy && !f.picking) return to("sleep");
   if (s.ms && s.at === at) return { ...s, busy: f.busy, answers: f.answers }; // in the middle of a hop: it goes on
   return to(rest);
@@ -92,11 +93,13 @@ class Pet {
   /** The answer it stood at last: it glides only up and down the free strip of one answer, anywhere else it is simply there. */
   private last: HTMLElement | null = null;
   private facts: PetFacts = { busy: false, picking: false, answers: 0 };
+  /** Where it stood last in the note (the scroller's own coordinates), for fading out when the box closes. */
+  seen?: { sc: HTMLElement; x: number; y: number; pose: PetPose };
   constructor(readonly dom: HTMLElement, readonly el: HTMLElement) {}
 
   /** Something happened. The facts are read fresh; the bunny shows its new state at once. */
-  on(e: PetEvent, facts?: Pick<PetFacts, "busy" | "answers">) {
-    this.facts = { ...this.facts, ...facts, picking: !platform.touch && this.dom.hasClass("is-picking") };
+  on(e: PetEvent, facts?: Pick<PetFacts, "busy" | "writing" | "answers">) {
+    this.facts = { ...this.facts, ...facts, picking: this.dom.hasClass("is-picking") };
     const was = this.s, to = petNext(was, e, this.facts);
     this.s = to;
     // A picking key starts its hop afresh each time; anything else only shows when the pose itself changed
@@ -137,6 +140,8 @@ class Pet {
     el.toggleClass("is-snap", !here || here !== this.last); // never gliding across words
     this.last = here;
     el.setCssProps({ "--tl-pet-x": `${Math.round(x)}px`, "--tl-pet-y": `${Math.round(y)}px` });
+    const sc = dom.closest<HTMLElement>(".cm-scroller");
+    if (sc) { const r = sc.getBoundingClientRect(); this.seen = { sc, x: b.left + x - r.left + sc.scrollLeft, y: b.top + y - r.top + sc.scrollTop, pose: this.s.pose }; }
     // Shown, and moving smoothly, only from its first place on (it never flies in from the box's corner)
     if (!el.hasClass("is-set")) window.setTimeout(() => el.addClass("is-set"), 0);
   }
@@ -160,19 +165,40 @@ export function petIn(dom: HTMLElement, box: HTMLElement) {
   dom.addEventListener("focusout", later("sync"));
   // Awake at once with any key or tap in the box (not while an input method is choosing)
   dom.addEventListener("keydown", e => { if (!e.isComposing && e.key !== "Process") pet.on("wake"); }, true);
-  dom.addEventListener("pointerdown", () => pet.on("wake"), true);
-  // On a phone or tablet it stays in its corner (no room is kept for it beside the answer there)
-  if (!platform.touch) dom.addEventListener("tl-pick", e => { const what = (e as CustomEvent<{ what?: string }>).detail?.what; if (what === "step" || what === "jump" || what === "keep" || what === "drop" || what === "esc") pet.on(what); });
+  // (not by a finger: a tap that picks nothing leaves it asleep, one that keeps a sentence brings it there)
+  if (!platform.touch) dom.addEventListener("pointerdown", () => pet.on("wake"), true);
+  dom.addEventListener("tl-pick", e => { const what = (e as CustomEvent<{ what?: string }>).detail?.what; if (what === "step" || what === "jump" || what === "keep" || what === "drop" || what === "esc") pet.on(what); });
   box.querySelector(".tl-talk-body")?.addEventListener("scroll", () => pet.place(), { passive: true });
 }
 
 /** The box was drawn again: the bunny goes by what the discussion is doing now. */
-export function petSync(dom: HTMLElement, busy: boolean, answers: number) {
+export function petSync(dom: HTMLElement, busy: boolean, answers: number, writing = false) {
   const pet = pets.get(dom);
   if (!pet) return;
-  if (dom.isConnected) pet.on("sync", { busy, answers });
-  else window.setTimeout(() => pet.on("sync", { busy, answers }), 0);
+  if (dom.isConnected) pet.on("sync", { busy, writing, answers });
+  else window.setTimeout(() => pet.on("sync", { busy, writing, answers }), 0);
   window.requestAnimationFrame(() => pet.place()); // once more when the answers are laid out and scrolled to their place
+}
+
+/**
+ * The box is gone from the note (the widget was destroyed): when it closed (no box of the same discussion with a
+ * bunny took its place), a double of the bunny fades out where it stood. Nothing waits for it.
+ */
+export function petFade(dom: HTMLElement) {
+  const seen = pets.get(dom)?.seen, talk = dom.dataset.talk;
+  if (!seen || !talk) return;
+  window.requestAnimationFrame(() => {
+    const { sc } = seen;
+    if (!sc.isConnected || sc.querySelector(`.tl-talk.has-pet[data-talk="${talk}"]`)) return;
+    const el = petEl();
+    el.addClass("is-fade");
+    el.dataset.pose = seen.pose === "wait" ? "stand" : seen.pose;
+    el.setCssProps({ "--tl-pet-x": `${Math.round(seen.x)}px`, "--tl-pet-y": `${Math.round(seen.y)}px` });
+    sc.appendChild(el);
+    el.getBoundingClientRect();
+    el.addClass("is-gone");
+    window.setTimeout(() => el.remove(), 400);
+  });
 }
 
 /**

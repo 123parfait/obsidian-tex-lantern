@@ -5,6 +5,7 @@
 // No Obsidian here: tests use fake processes.
 import type { AskImage, Effort } from "../provider";
 import type { TokenUsage } from "../usage";
+import { noteTrouble } from "../../platform/trouble";
 import type { WarmLevel } from "./process";
 
 /** What the pool needs of a process (WarmClaude in process.ts, WarmCodex in codex-server.ts). */
@@ -105,7 +106,9 @@ export class WarmPool {
   /** Have a process started and waiting (sends nothing, costs no quota). Nothing new while one is at work. */
   warmUp(command: string, model: string) {
     const l = this.lane(command, model, "", false);
-    if (l && l !== "busy" && !l.proc.started) l.proc.start();
+    if (!l || l === "busy" || l.proc.started) return;
+    // Refused before it ran (platform/launch.ts): nothing is waiting then, and the next request says what is wrong
+    try { l.proc.start(); } catch (e) { noteTrouble("warm-start", e); this.drop(l); }
   }
 
   /** Stop processes nobody used for a long time. True while one is still open (worth checking again later). */

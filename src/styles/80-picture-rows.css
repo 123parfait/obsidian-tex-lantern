@@ -1,0 +1,35 @@
+/* Pictures side by side (extras/image-rows) */
+.tl-ir { position: relative; padding: 4px 0; container-type: inline-size; cursor: text; }
+.tl-ir-row { break-inside: avoid; display: flex; align-items: flex-start; gap: 10px; width: 100%; }
+.tl-ir-read { display: block; margin: 4px 0; container-type: inline-size; }
+.tl-ir-item { position: relative; min-width: 0; display: block; flex: var(--tl-ir-share, 1) 1 0px; }
+.tl-ir .tl-ir-item { cursor: grab; border-radius: 3px; }
+/* (!important: Obsidian writes the width you dragged a picture to into the picture itself) */
+.tl-ir-item img, .tl-ir-item .internal-embed, .tl-ir-item .image-wrapper { display: block; width: 100% !important; max-width: 100%; height: auto !important; margin: 0; }
+.tl-ir-item.is-picked { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+.tl-ir-item { transition: opacity 0.15s; }
+.tl-ir-item.tl-ir-dragging, .image-embed.tl-ir-dragging { opacity: 0.3; }
+.tl-ir-missing { display: block; padding: 18px 10px; border: 1px dashed var(--background-modifier-border); border-radius: 4px; color: var(--text-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
+.tl-ir-seam { position: absolute; top: 0; bottom: 0; right: -10px; width: 10px; cursor: col-resize; z-index: 1; touch-action: none; }
+.tl-ir-seam::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 4px; border-radius: 2px; background: var(--interactive-accent); opacity: 0; transition: opacity 0.12s; }
+.tl-ir-seam:hover::after, .is-sizing .tl-ir-seam::after { opacity: 0.8; }
+.tl-ir-edit { position: absolute; top: 8px; right: 4px; padding: 0 6px; border-radius: 4px; font: var(--font-ui-smaller) var(--font-monospace); color: var(--text-muted); background: var(--background-primary); border: 1px solid var(--background-modifier-border); opacity: 0; cursor: pointer; }
+.tl-ir:hover .tl-ir-edit { opacity: 1; }
+.is-mobile .tl-ir-edit { opacity: 0.7; }
+.tl-ir-bar { position: fixed; left: 0; top: 0; transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.16s; animation: tl-ir-in 0.12s; z-index: var(--layer-dragged-item, 60); border-radius: 2px; background: var(--interactive-accent); pointer-events: none; }
+.tl-ir-bar span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 4px; padding: 1px 8px; border-radius: 4px; background: inherit; color: var(--text-on-accent, #fff); font-size: var(--font-ui-smaller); white-space: nowrap; }
+.tl-ir-bar.is-low span { bottom: auto; top: 6px; margin: 0; }
+.tl-ir-bar.is-full { background: var(--text-muted); }
+@keyframes tl-ir-in { from { opacity: 0; } }
+/* The picture in the hand */
+.tl-ir-held { position: fixed; left: 0; top: 0; z-index: var(--layer-dragged-item, 60); transform-origin: 0 0; pointer-events: none; will-change: transform; transition: opacity 0.12s; }
+.tl-ir-held img { display: block; transform-origin: var(--tl-ir-grab, 0 0); width: 100%; height: 100%; border-radius: 4px; transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s, opacity 0.18s; }
+.tl-ir-held.is-up img { opacity: 0.9; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28); }
+.tl-ir-held.is-away { opacity: 0; }
+.tl-ir-holding .drag-ghost { display: none; }
+@media (prefers-reduced-motion: reduce) { .tl-ir-bar { transition: none; animation: none; } }
+.tl-ir-ghost { position: fixed; left: -9999px; top: 0; }
+.tl-ir-large { width: auto; max-width: 96vw; max-height: 96vh; }
+.tl-ir-large img { display: block; max-width: 92vw; max-height: 86vh; cursor: zoom-out; }
+/* Too narrow for two: one under the other (phones, a small pane). Paper is always wide enough */
+@container (max-width: 420px) { .tl-ir-row { flex-direction: column; } .tl-ir-row > .tl-ir-item { flex: none; width: 100%; } .tl-ir-seam { display: none; } }
