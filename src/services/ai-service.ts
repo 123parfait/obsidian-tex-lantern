@@ -9,13 +9,17 @@ import { Suggestion, contextAt } from "../core";
 import { AiClient, buildPrompt, parseAnswer } from "../ai/client";
 import { FormulaCache } from "../ai/formula-cache";
 import type { AiProvider, ModelChoice } from "../ai/provider";
-import { getProvider, listProviders } from "../ai/providers";
+import { getProvider } from "../ai/providers";
+import { ModelLists } from "./model-lists";
+import { QuotaService } from "./quota-service";
 import { bodyStart } from "../context/identity";
 import { textBefore } from "../context/request";
 import { Ghost, clearEffect, setEffect } from "../editor/state";
 import { attachPreview } from "../editor/widget";
 import { T } from "../i18n";
 import { CoachSettings, aiAnswersShown, aiMay } from "../settings/settings";
+import { rememberAi } from "../settings/known-ai";
+import { type AiPick, aiKey } from "../ai/which";
 import type { AiKind } from "../ai/usage";
 import type { AiMemory } from "../learning/ai-memory";
 import { AutoAi, autoAiAllowed } from "../editor/ai-gate";
@@ -34,8 +38,8 @@ export interface AiHost {
   reportSignedOut?(): void;
   /** A request found that the program cannot use its model (usually: too old): the ⚠ offers the update. */
   reportTooOld?(): void;
-  /** The API key for the web AI service in the settings ("" = none). */
-  apiKey?(): string;
+  /** The API key for the web AI service at an address ("" = none). */
+  apiKey?(base?: string): string;
   /** AI is off for the note this editor shows (settings › AI context): nothing is sent from it. */
   aiOffAt?(state: EditorState): boolean;
   /** ";;request" at the cursor becomes an AI task (services/task-service.ts). */
@@ -55,18 +59,19 @@ export class AiService {
   private sessions = new WeakMap<EditorView, AiSession>();
   /** When an AI suggestion was last taken (the AI practice level checks this). */
   acceptedAt = 0;
-  private builtInModels: Record<string, ModelChoice[]> = {};
+  private models: ModelLists;
+  /** What is left at each AI (the 「额度」 card). */
+  readonly quota: QuotaService;
 
   constructor(private host: AiHost) {
-    this.client = new AiClient(() => host.settings, () => host.saveSoon(), () => host.apiKey?.() ?? "");
+    this.models = new ModelLists(host);
+    this.quota = new QuotaService({ settings: () => host.settings, apiKey: b => host.apiKey?.(b) ?? "" });
+    this.client = new AiClient(() => host.settings, () => host.saveSoon(), base => host.apiKey?.(base) ?? "", ai => rememberAi(host.settings, ai, true));
     // Formula guesses and messy-math rewrites are always sent by TeX Lantern itself: they count toward the daily cap
     this.formulaCache = new FormulaCache((p, key) => this.client.ask(p, { timeoutMs: 15000, kind: key.startsWith("rewrite:") ? "rewrite" : "formula", auto: true }), () => host.styleNote());
   }
 
-  /** Read the built-in model lists once. */
-  loadModelLists() {
-    for (const pr of listProviders()) void pr.models(null).then(l => { this.builtInModels[pr.id] = l; });
-  }
+  loadModelLists() { this.models.load(); }
 
   /** The AI chosen in the settings can work on this device (on a phone: only a web service with an API key). */
   here(): boolean { return !!getProvider(this.host.settings.aiBackend); }
@@ -129,8 +134,9 @@ export class AiService {
   }
 
   /** A request failed in a way the settings can fix: show the small ⚠ (and stop asking by itself with a wrong key). */
-  noteFailure(msg: string) {
+  noteFailure(msg: string, ai?: AiPick) {
     noteTrouble("ai", msg);
+    if (ai && aiKey(ai) !== aiKey(this.host.settings)) return; // of the AI used before: the one in use now is not marked for it
     if (NEEDS_FIX.includes(msg)) {
       this.host.reportSignedOut?.();
       // A wrong key stays wrong: no more requests by itself until it is changed in the settings
@@ -241,19 +247,9 @@ export class AiService {
     this.host.saveSoon();
   }
 
-  /** Models for the dropdown: the last list read from the program, else the provider's built-in one. */
-  modelList(provider: AiProvider): ModelChoice[] {
-    return this.host.settings.aiModels[provider.id]?.list ?? this.builtInModels[provider.id] ?? [];
-  }
-
-  /** Ask the program for its models again (after Check, or when its version changed) and remember them. */
-  async refreshModels(provider: AiProvider, exe: string, version: string | null) {
-    try {
-      const list = await provider.models(exe);
-      const was = this.host.settings.aiModels[provider.id]; // the model "default" used stays known until a new version
-      if (list.length) { this.host.settings.aiModels[provider.id] = { version, list, actual: was?.version === version ? was.actual : undefined }; await this.host.saveNow(); }
-    } catch (e) { noteTrouble("model-list", e); /* keep the old list */ }
-  }
+  /** The models each AI offers (services/model-lists.ts). */
+  modelList(provider: AiProvider): ModelChoice[] { return this.models.of(provider); }
+  refreshModels(provider: AiProvider, exe: string, version: string | null) { return this.models.refresh(provider, exe, version); }
 
   /** Stop the AI programs (another model or program was chosen). */
   stop() { this.client.stop(); }
@@ -273,5 +269,5 @@ export class AiService {
   }
 
   /** Plugin off: stop the AI programs, and drop answers still on their way. */
-  unload() { this.stopped = true; this.client.stop(); }
+  unload() { this.stopped = true; this.quota.stop(); this.client.stop(); }
 }

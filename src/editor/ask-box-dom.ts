@@ -3,14 +3,15 @@
 // a request, not your text", and under that one light row of words (ask-ctl.ts). Drafts are kept per note.
 import { platform } from "../platform";
 import { type EditorView, WidgetType } from "@codemirror/view";
-import { T } from "../i18n";
-import { type AskBoxHost, type AskRequest, type Box, askBoxField, closeBox, modeEffect } from "./ask-box";
+import { KEYS, T } from "../i18n";
+import { type AskBoxHost, type AskRequest, type Box, askBoxField, askingHere, backEffect, closeBox, modeEffect } from "./ask-box";
 import type { ThinkPick } from "../tasks/types";
 import { type CtlOpts, type CtlRow, ctlRow } from "./ask-ctl";
 import { touchRow } from "./ask-composer";
 import type { RefScope } from "../context/scope";
+import { asksFirst } from "../context/read-range";
 import { type FoundRows, foundRows } from "./ask-found";
-import { draftOf, onlySigns, setDraft } from "./ask-drafts";
+import { draftOf, lastDraft, onlySigns, setDraft } from "./ask-drafts";
 import { boxKeys } from "./ask-box-keys";
 import { stillAsking } from "./ask-stray";
 import { press } from "./press";
@@ -50,7 +51,7 @@ function fill(c: Ctl, box: Box, host: AskBoxHost, view: EditorView) {
   c.sign.setText(signWord(host, box.deep));
   const ask = box.sel ? (box.deep ? T("这段想弄明白什么，或要怎么改？", "What about this part, or how to change it?") : T("要怎么改选中的文字？", "How should the selected text change?"))
     : box.deep ? T("想弄明白什么？", "What do you want to understand?") : T("要插入什么？", "What should go in here?");
-  const d = draftOf(c.note);
+  const d = draftOf(c.note, c.id);
   // Said by the placeholder alone: an aria-label shows as a black tip of Obsidian over the answer, wherever the mouse rests
   c.input.placeholder = ask + (d && !platform.touch ? T("　↑ 找回上次没发的", "   ↑ brings back what you did not send") : "");
   c.row?.redraw();
@@ -68,7 +69,7 @@ export interface Live {
 }
 
 const reqNow = ({ c }: Live, b: Box): AskRequest => ({ pos: b.pos, deep: b.deep, text: c.input.value.trim(), note: c.note, ...(b.sel ? { sel: b.sel } : {}), ...(c.scope !== "auto" ? { ref: c.scope } : {}),
-  ...(b.deep && c.think ? { think: c.think } : {}), ...(c.found?.list().length ? { found: c.found.list() } : {}) });
+  ...(b.deep && c.think ? { think: c.think } : {}), ...(c.found?.list(c.scope).length ? { found: c.found.list(c.scope) } : {}) });
 
 export function build(view: EditorView, box: Box, host: AskBoxHost): Ctl {
   const dom = createDiv({ cls: "tl-askbox" + (platform.touch ? " is-touch" : "") });
@@ -89,7 +90,11 @@ export function build(view: EditorView, box: Box, host: AskBoxHost): Ctl {
   if (platform.touch) input.setAttribute("enterkeyhint", "send");
   if (host.find) {
     const find = host.find.bind(host);
-    c.found = foundRows(dom, { find: (text, scope) => find(view.state, text, scope), where: p => host.whereFound?.(view.state, p) ?? "", changed: () => c.row?.redraw() });
+    const ask = host.readAsk;
+    c.found = foundRows(dom, { find: (text, scope) => find(view.state, text, scope), where: p => host.whereFound?.(view.state, p) ?? "", asks: scope => asksFirst(scope, ask?.on() ?? true),
+      names: (text, scope) => host.names?.(view.state, text, scope) ?? false, ...(ask ? { never: () => ask.set(false) } : {}), changed: () => { keepDraft(c, live.cur()?.deep); c.row?.redraw(); } });
+    dom.insertBefore(c.found.el, c.row.el); // right under the question: in sight also in a narrow note or at the bottom of the window
+    c.found.el.addEventListener("keydown", e => c.row?.keys?.(e));
   }
   boxKeys(live, { send, useDraft: () => useDraft(live) });
   foldAway(live);
@@ -97,12 +102,24 @@ export function build(view: EditorView, box: Box, host: AskBoxHost): Ctl {
   return c;
 }
 
-/** The question kept from last time, back in the box. */
-function useDraft({ c, fit }: Live) {
-  const d = draftOf(c.note);
-  if (!d) return;
-  c.input.value = d; fit(); c.input.focus();
-  c.input.setSelectionRange(d.length, d.length);
+/** What is in the box now is this note's draft (nothing in it: none any more). */
+export function keepDraft(c: Ctl, deep: boolean | undefined) {
+  setDraft(c.note, { box: c.id, text: c.input.value, deep, scope: c.scope, think: c.think, ...c.found?.chosen() });
+}
+
+/** The question kept from last time, back in the box as it was: its kind, where it reads, the passages you put on it. */
+function useDraft({ view, host, c, cur, fit }: Live) {
+  const d = lastDraft(c.note, c.id), b = cur();
+  if (!d || !b) return;
+  c.input.value = d.text; fit();
+  if (d.scope) c.scope = d.scope;
+  c.think = d.think ?? c.think;
+  if (d.deep !== undefined && d.deep !== b.deep && !b.sel) view.dispatch({ effects: modeEffect.of({ id: b.id, deep: d.deep, typed: signWord(host, d.deep) }) });
+  c.found?.restore(d, d.text, c.scope);
+  keepDraft(c, cur()?.deep);
+  c.row?.redraw();
+  c.input.focus();
+  c.input.setSelectionRange(d.text.length, d.text.length);
 }
 
 /** Enter / 发送: the question goes as it is now (once: a second press while it goes does nothing). */
@@ -124,12 +141,13 @@ function sender(live: Live) {
       const b2 = cur();
       if (!b2) { sending = false; return; }
       const went = host.send(view, reqNow(live, b2));
-      if (went === true) { setDraft(c.note, ""); closeBox(view, "sent"); }
+      if (went === true) { setDraft(c.note, { box: c.id, text: "" }); closeBox(view, "sent"); }
       else { sending = false; say.setText(went); offerSetup(live); }
     };
     // what goes is what the question says now: look in the notes first when the question changed since
+    // (nothing goes by itself, no note named: nothing to wait for)
     const f = c.found;
-    if (f && !f.ready(input.value, c.scope)) { say.setText(T("正在本机查找相关内容…", "Looking in your notes…")); void f.ensure(input.value, c.scope).then(ok => { say.setText(""); if (!ok) new Notice(T("本机查找太慢，这次只发了这一篇，没有带其他笔记。", "Looking in your notes took too long: only this note was sent, no other notes.")); go(); }); }
+    if (f?.waits(input.value, c.scope)) { say.setText(T("正在本机查找相关内容…", "Looking in your notes…")); void f.ensure(input.value, c.scope).then(ok => { say.setText(""); if (!ok) new Notice(T("本机查找太慢，这次只发了这一篇，没有带其他笔记。", "Looking in your notes took too long: only this note was sent, no other notes.")); go(); }); }
     else go();
   };
 }
@@ -165,8 +183,10 @@ function rowOpts(live: Live, send: (fromKey: boolean) => void): CtlOpts {
     },
     choices: () => (host.scopes ? host.scopes(view.state) : []),
     current: () => c.scope,
+    ...(host.readAsk ? { ask: { on: () => host.readAsk?.on() ?? true, set: (v: boolean) => { host.readAsk?.set(v); c.found?.redraw(); } } } : {}),
+    chips: () => c.found?.chips() ?? [],
     pick: s => { c.scope = s; c.found?.update(input.value, s, true); },
-    refText: () => { const b = cur(); return (b && host.refLabel?.(view.state, b.pos, c.scope, b.sel, c.found?.list().length ?? 0)) ?? ""; },
+    refText: () => { const b = cur(); return (b && host.refLabel?.(view.state, b.pos, c.scope, b.sel, c.found?.list(c.scope).length ?? 0)) ?? ""; },
     think: () => c.think ?? "auto",
     setThink: t => { c.think = t; },
     ...(host.showSent ? { sent: () => {
@@ -178,10 +198,10 @@ function rowOpts(live: Live, send: (fromKey: boolean) => void): CtlOpts {
       if (a && dom.contains(a)) (a as HTMLElement).blur();
       host.showSent?.(view, reqNow(live, b), back);
     } } : {}),
-    draft: () => (input.value.trim() ? "" : draftOf(c.note)),
+    draft: () => (input.value.trim() ? "" : draftOf(c.note, c.id)),
     useDraft: () => useDraft(live),
     send: () => send(false),
-    close: () => { if (cur()) closeBox(view, "keep"); },
+    close: () => { if (cur()) closeBox(view, askingHere(view.state) ? "keep" : "leave"); }, // you write somewhere else: the cursor stays there
     toInput: () => input.focus(),
     empty: () => !input.value.trim(),
     ...(host.pickNote && host.find ? { clip: () => host.pickNote?.(view.state, p => { if (typeof p === "string") c.say.setText(p); else c.found?.add(p); input.focus(); }) } : {}),
@@ -189,15 +209,18 @@ function rowOpts(live: Live, send: (fromKey: boolean) => void): CtlOpts {
 }
 
 /**
- * The cursor went somewhere else (you clicked another line, another pane): the request folds away right there,
- * what you wrote stays as this note's draft, and the cursor stays where you put it. Not when the window only lost
- * focus, or a menu or window of the request itself has it (参考 ⌄, 发送预览).
+ * The cursor went somewhere else (you clicked another line, another pane): a request with nothing in it folds away
+ * right there, and the cursor stays where you put it. With words in it, it stays open where it is (user test 12-26: a
+ * click beside it and the question seemed lost); × or Esc closes it. On a phone the keyboard goes, and the request with
+ * it: its words stay as this note's draft. Not when the window only lost focus, or a menu or window of the request
+ * itself has it (参考 ⌄, 发送预览).
  */
 function foldAway({ view, c, cur, peek }: Live) {
   const { dom, input } = c;
   let pressed = 0;
   const press = (e: PointerEvent) => { if (cur()) pressed = e.timeStamp; else view.dom.removeEventListener("pointerdown", press, true); };
   view.dom.addEventListener("pointerdown", press, true);
+  dom.addEventListener("focusin", () => { dom.querySelector(".tl-askbox-back")?.remove(); c.row?.fit?.(); if (cur() && !askingHere(view.state)) view.dispatch({ effects: backEffect.of(c.id) }); });
   dom.addEventListener("focusout", e => {
     const left = e.timeStamp - 400; // a click in the note a moment before it: you did leave
     window.setTimeout(() => {
@@ -208,6 +231,13 @@ function foldAway({ view, c, cur, peek }: Live) {
       if (a?.closest(".menu, .modal-container, .suggestion-container")) return;
       // Drawn anew with the table beside it, the keyboard fell back to the note: you did not go anywhere
       if ((!a || a === activeDocument.body || a === view.contentDOM) && pressed < left && stillAsking(view)) { input.focus({ preventScroll: true }); return; }
+      if (!platform.touch && !onlySigns(input.value)) { // it waits; the lantern key brings the cursor back (ask-stray.ts)
+        if (KEYS.ai && !dom.querySelector(".tl-askbox-back")) { // in the row, before 发送: never over the question
+          dom.querySelector(".tl-askbox-go")?.before(createSpan({ cls: "tl-askbox-back", text: T(`还没发 · ${KEYS.ai} 回来写`, `Not sent · ${KEYS.ai} to go on`) }));
+          c.row?.fit?.();
+        }
+        return;
+      }
       closeBox(view, "leave");
     }, 120);
   });

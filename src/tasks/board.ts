@@ -109,12 +109,12 @@ export class TaskBoard {
   }
 
   /**
-   * Give up the change being worked on (or waiting in line) for a task that already has an answer: the request is
-   * stopped and the answer it had is back. False when there is no earlier answer (then cancelling removes the task).
+   * Give up the change being worked on (or waiting in line) for a task that already has an answer (or a question
+   * AI asked you): the request is stopped and what it had is back. False when there is nothing earlier (then cancelling removes the task).
    */
   back(id: number): boolean {
     const t = this.tasks.get(id);
-    if (!t || !t.versions.length || (t.state !== "queued" && t.state !== "running")) return false;
+    if (!t || (!t.versions.length && !t.asked) || (t.state !== "queued" && t.state !== "running")) return false;
     this.halt(t);
     t.state = "ready"; t.partial = ""; t.error = "";
     this.tell(t);

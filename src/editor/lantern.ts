@@ -1,18 +1,19 @@
 // The empty-line lantern (0.5.3, design baseline 1.0 "我要创建什么"): when the cursor rests on an empty line, a faint
-// lantern shows in the left margin. A click (or the lantern key) opens a small menu: heading, to-do list, table,
-// formula, quote, note link, and "ask the lantern" (the request box). Hovering an item teaches the typed way, so the
-// menu slowly stops being needed. Typing anything makes it go; it never takes room in the text (drawn in the margin)
+// lantern shows in the left margin. A click (or the lantern key) opens a small menu: "ask the lantern" (the
+// request box), heading, to-do list, table, formula, quote, note link, this note's discussions. Hovering an item
+// teaches the typed way, so the menu slowly stops being needed. Typing anything makes it go; it never takes room in the text (drawn in the margin)
 // and never goes into the note. The first time, a short line next to it says what it is, until the first use.
 // Not on phones (there the keyboard toolbar is the way in), not in code, formulas or the properties block.
 import { type EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { contextAt } from "../core";
 import { T } from "../i18n";
-import { askBoxField } from "./ask-box";
+import { askingHere } from "./ask-box";
 import { taskMarks } from "./task-marks";
 import { openMenu } from "./lantern-menu";
 import { clearEffect, ghostShowing, suggestOpen } from "./state";
 import { inSmallEditor } from "./guard";
+import { switched } from "./on-off";
 import { lanternMark } from "./talk-pet";
 
 /** What the lantern needs of the app. */
@@ -26,6 +27,8 @@ export interface LanternHost {
   teach(): void;
   /** Run an Obsidian command (the note link picker): false = there is none. */
   command(id: string): boolean;
+  /** What you type to ask (";;"). */
+  trigger?(): string;
 }
 
 /** How long the cursor rests on an empty line before the lantern shows (ms): typing on never makes it flicker. */
@@ -33,11 +36,12 @@ export const LANTERN_REST = 450;
 
 const showEffect = StateEffect.define<number | null>();
 
-/** The line start where the lantern shows, or null. Any edit or cursor move hides it at once. */
+/** The line start where the lantern shows, or null. Any edit or cursor move hides it at once, and so does pausing. */
 const shownField = StateField.define<number | null>({
   create: () => null,
   update(v, tr) {
     for (const e of tr.effects) if (e.is(showEffect)) return e.value;
+    if (tr.effects.some(e => e.is(switched) && !e.value)) return null;
     return tr.docChanged || tr.selection ? null : v;
   },
 });
@@ -52,7 +56,7 @@ export function lanternPlace(state: EditorState): number | null {
   if (line.text.trim() !== "") return null;
   if (contextAt(state.doc, line.from).zone !== "text") return null;
   if (inProps(state, line.number)) return null;
-  if (state.field(askBoxField, false)) return null;
+  if (askingHere(state)) return null;
   return line.from;
 }
 
@@ -61,7 +65,7 @@ export function lanternKeyPlace(state: EditorState): number | null {
   const sel = state.selection;
   if (sel.ranges.length !== 1 || !sel.main.empty) return null;
   const head = sel.main.head, line = state.doc.lineAt(head);
-  if (contextAt(state.doc, head).zone !== "text" || inProps(state, line.number) || state.field(askBoxField, false)) return null;
+  if (contextAt(state.doc, head).zone !== "text" || inProps(state, line.number) || askingHere(state)) return null;
   return head;
 }
 
@@ -83,7 +87,7 @@ class LanternWidget extends WidgetType {
   eq(o: LanternWidget) { return o.hint === this.hint; }
   toDOM(view: EditorView) {
     const wrap = createSpan({ cls: "tl-lantern", attr: { "aria-hidden": "true" } });
-    const icon = wrap.createSpan({ cls: "tl-lantern-icon", attr: { title: T("插入：标题、待办、表格、公式…", "Insert: heading, to-do, table, formula…") } });
+    const icon = wrap.createSpan({ cls: "tl-lantern-icon", attr: { title: T("问灯笼，或插入标题、待办、表格、公式…", "Ask the lantern, or insert a heading, to-do, table, formula…") } });
     lanternMark(icon);
     if (this.hint) wrap.createSpan({ cls: "tl-lantern-hint", text: T("点这里插入表格、公式或待办", "Click here to insert a table, formula or to-do") });
     wrap.addEventListener("mousedown", e => { e.preventDefault(); e.stopPropagation(); openLantern(view); });
@@ -103,6 +107,7 @@ export function openLantern(view: EditorView, asked = false): boolean {
   openMenu(view, at, {
     done: () => { if (!host.taught()) host.teach(); view.dispatch({ effects: showEffect.of(null) }); },
     command: id => host.command(id),
+    trigger: () => host.trigger?.() ?? "",
   });
   return true;
 }
@@ -112,7 +117,7 @@ export function lantern(host: LanternHost): Extension {
   const timer = ViewPlugin.fromClass(class {
     private t = 0;
     constructor(readonly view: EditorView) { this.plan(); }
-    update(u: ViewUpdate) { if (u.docChanged || u.selectionSet || u.focusChanged) this.plan(); }
+    update(u: ViewUpdate) { if (u.docChanged || u.selectionSet || u.focusChanged || u.transactions.some(t => t.effects.some(e => e.is(switched)))) this.plan(); }
     plan() {
       window.clearTimeout(this.t);
       // Never in a table cell or a canvas card (real-device test 12-23: a cut-off 「点这里」 in an empty cell)

@@ -1,6 +1,7 @@
 // What shows at the cursor for an AI task: its state while it waits or works, its answer once it is ready (with the
 // version it shows), the change you are typing on that answer, or the request you are writing about
 // selected text. Built from the task and its mark; nothing here asks AI or changes the note.
+import { UNCLEAR } from "../context/only-text";
 import { type NeedOffer, whereOutside } from "./task-need";
 import type { EditorState } from "@codemirror/state";
 import type { Suggestion } from "../core";
@@ -8,14 +9,17 @@ import { inOnePiece } from "../editor/guard";
 import { selTarget } from "../editor/sel-guard";
 import { gapAt, keepBreak } from "../editor/table-range";
 import type { Ghost } from "../editor/state";
-import { TaskMark, closedTask, markAt, taskMarks } from "../editor/task-marks";
+import { TaskMark, closedTask, isUnder, markAt, taskMarks } from "../editor/task-marks";
+import { talkUi } from "../editor/talk-ui";
 import { KEYS, T as plainT, withKeys } from "../i18n";
 import { platform } from "../platform";
 import { Task, answerOf } from "../tasks/types";
 import { aiHintText } from "../i18n/ai-errors";
 import type { SourcesHost } from "../core/source";
 import type { Round } from "../discuss/talks";
-import { forNote } from "../discuss/to-note";
+import { forNote, ownNumbers } from "../discuss/to-note";
+import { answerWords, otherWords } from "../editor/source-rows";
+import { type Rewrite, rewriteOf } from "../editor/review-hunks";
 import { changeIn, countChars, needsContext, selectionItems } from "./ask";
 
 /** Texts here name Tab and Esc: shown as the keys you chose, or as the ✓ / ✕ buttons on a phone. */
@@ -45,6 +49,14 @@ function failText(t: Task): string {
   return aiHintText(t.error);
 }
 
+/** What to do comes first, then the beginning of what AI wrote (all of it is in the discussion). */
+function unclearText(said: string, trigger: string): string {
+  const words = said.trim().replace(/\s+/g, " "), cut = words.length > UNCLEAR_SHOWN ? words.slice(0, UNCLEAR_SHOWN).trimEnd() + "…" : words;
+  return T(`💬 分不清哪些是改好的文字，所以没有写进正文。接着打 ${trigger} 再说一次要怎么改，按 Tab 发出（Esc 先放着）。AI 写的是：${cut}`,
+    `💬 It is not clear which part is the new text, so nothing went into the note. Type ${trigger} and say again how to change it, Tab sends it (Esc leaves it for now). AI wrote: ${cut}`);
+}
+const UNCLEAR_SHOWN = 80;
+
 /** The gray text for the cursor of this state when it stands on an AI task or on a request about selected text. */
 export function taskGhostAt(d: TaskGhostDeps, state: EditorState): Ghost | null {
   const sel = state.selection.main;
@@ -59,14 +71,18 @@ export function taskGhostAt(d: TaskGhostDeps, state: EditorState): Ghost | null 
   const marks = state.field(taskMarks, false);
   const m = marks?.length ? markAt(marks, head) : null, t = m ? d.get(m.id) : undefined;
   if (!m || !t || state.field(closedTask, false) === t.id) return null;
+  // The box of another discussion asked at the same place is open: you are in that one, and Tab takes its answer
+  const open = state.field(talkUi, false)?.open ?? [];
+  if (open.length && !open.includes(t.talk) && marks!.some(x => x !== m && markAt([x], head) && open.includes(d.get(x.id)?.talk ?? NaN))) return null;
   const base = { from: m.sel ?? m.from, to: m.to, pos: head, replace: true, math: t.math, keepHint: true, task: t.id, aiKind: t.mode };
   const deep = t.mode === "deep", again = t.versions.length > 0;
   // A request from the box: its 灯痕 says it is waiting or thinking, and a deep answer is read in its box (opened by a
-  // click on the 灯痕 or the AI key). Only a quick answer shows as gray text, being written or ready to take
+  // click on the 灯痕 or the AI key). Only a quick answer shows at its place
   if (m.point && (t.state === "queued" || (deep && (t.state === "running" || t.state === "ready")))) return null;
-  if (m.point && t.state === "running" && !again) return t.partial ? one({ ...base, id: "task-run", insert: t.partial, hint: "" }) : null;
+  // Being written: only the lantern is lit, the answer comes once and whole (user 12-27). Tab does nothing there yet
+  if (m.point && t.state === "running") return one({ ...base, id: "task-run", insert: "", hint: "" });
   if (t.state === "queued") return one({ ...base, id: "task-queue", insert: "", hint: T("⏳ 排队中：前面的写完就轮到它，可以先去写别的（Esc 取消）", "⏳ Waiting in line: it starts when the ones before it are done, keep writing meanwhile (Esc to cancel)") });
-  if (t.state === "running") return one({ ...base, id: "task-run", insert: t.partial, hint: again
+  if (t.state === "running") return one({ ...base, id: "task-run", insert: "", hint: again
     ? T("✨ AI 在改…可以先去写别的（Esc 不改了，回到上一版）", "✨ AI is changing it… keep writing (Esc to stop and keep the version before)")
     : deep ? T("✨ AI 在仔细想…", "✨ AI is thinking it through… ") + (t.partly ? T("笔记较长，只读了这里前后的一部分。", "(long note: only the part around here was read) ") : "")
         + T("可以先去写别的，好了它在这里等你（Esc 取消）", "keep writing, the answer will wait here (Esc to cancel)")
@@ -74,12 +90,18 @@ export function taskGhostAt(d: TaskGhostDeps, state: EditorState): Ghost | null 
   if (t.state === "failed") return one({ ...base, id: "task-error", insert: "", hint: failText(t) + T("，按 Tab 再试一次（Esc 取消）", ", Tab to try again (Esc to cancel)") });
   // AI asked you something first: its question shows here, never as text to take. Your reply is typed after the request
   const o = t.asked && m.base === undefined ? d.offer?.(t.talk) : undefined, p = o?.parts[0];
-  if (o && p) return one({ ...base, id: "task-need", insert: "", hint: T(`💬 AI 还缺：${o.words} · 在${whereOutside(t.note, p.path)}找到《${p.name}》 · Tab 给它读（Esc 先放着）`, `💬 AI lacks: ${o.words} · found in ${whereOutside(t.note, p.path)}: “${p.name}” · Tab lets it read that (Esc leaves it)`) });
+  if (o && p) return one({ ...base, id: "task-need", insert: "", hint: T(`💬 AI 还缺：${o.words} · 在${whereOutside(t.note, p.path)}找到《${p.name}》 · Tab 带上它再答（Esc 先放着）`, `💬 AI lacks: ${o.words} · found in ${whereOutside(t.note, p.path)}: “${p.name}” · Tab lets it read that (Esc leaves it)`) });
+  if (t.asked?.startsWith(UNCLEAR()) && m.base === undefined) return one({ ...base, id: "task-ask", insert: "", hint: unclearText(t.asked.slice(UNCLEAR().length), d.trigger()) });
   if (t.asked && m.base === undefined) return one({ ...base, id: "task-ask", insert: "", hint: T(`💬 AI 想先问你：${t.asked}`, `💬 AI asks first: ${t.asked}`)
     + T("　接着打 " + d.trigger() + " 写你的回答，按 Tab 发出（Esc 先放着）", "   Type " + d.trigger() + " and your reply right after, Tab sends it (Esc leaves it for now)") });
-  const item = m.base === undefined ? answerItem(d, t, m, base, state) : changeItem(d, t, m, base, doc.sliceString(m.base, m.to));
-  if (d.preview) showPreview(d.preview, state, t, m, item);
-  return one(item);
+  return one(m.base === undefined ? answerItem(d, t, m, base, state) : changeItem(d, t, m, base, doc.sliceString(m.base, m.to)));
+}
+
+/** The answer of a request from the box as it stands at its place while the cursor is elsewhere (editor/stays.ts). */
+export function answerAway(d: TaskGhostDeps, state: EditorState, id: number): Suggestion | null {
+  const marks = state.field(taskMarks, false) ?? [], m = marks.find(x => x.id === id), t = d.get(id);
+  if (!m?.point || t?.state !== "ready" || t.asked || t.mode === "deep" || isUnder(marks, m)) return null;
+  return answerItem(d, t, m, { from: m.sel ?? m.from, to: m.to, pos: m.to, replace: true, math: t.math, keepHint: true, task: t.id, aiKind: t.mode }, state);
 }
 
 /** At a request whose discussion is folded: how it is going, in a few words, and that Tab opens it. */
@@ -101,25 +123,39 @@ function spaced(state: EditorState, t: Task, m: TaskMark, words: string): string
   return lead + words + tail;
 }
 
-/** The finished answer: Tab takes all of it. With more than one version, the hint says which keys show the others. */
+/** With more than one version: which one this is, and the keys that show the others. */
+const versionWords = (t: Task) => (t.versions.length < 2 ? "" : T(`第 ${t.shown + 1}/${t.versions.length} 版`, `version ${t.shown + 1} of ${t.versions.length}`) + (platform.touch ? "" : T(`（${KEYS.prev} ${KEYS.next} 换一版）`, ` (${KEYS.prev} ${KEYS.next} for another)`)));
+/** What went wrong with it, in orange. */
+const troubles = (t: Task) => [t.error ? T("这次没问成，这还是之前的回答", "that did not go through, this is still the answer from before") : "", t.cut && t.cut === answerOf(t) ? T("太长，后面的没写完（点灯笼写「继续」就接着写）", "it got too long: the rest is missing (click the lantern and write “go on”)") : ""].filter(Boolean);
+
+/** Worked out once for an answer: the cursor moving on does not compare it all again. */
+let worked: { key: string; r: Rewrite } | null = null;
+/** The finished rewrite of selected text, as its changes in that text (editor/review.ts). */
+function rewriteItem(t: Task, m: TaskMark, base: Base, state: EditorState, neu: string, round?: Round): Suggestion {
+  const old = state.sliceDoc(m.sel, m.from), seen = round?.marks ? ownNumbers(round, "new").map(x => x.text) : undefined, key = [t.id, t.shown, t.asking, seen?.join() ?? "-", old, neu].join("\u0000"), n = t.versions.length;
+  if (worked?.key !== key) worked = { key, r: rewriteOf(old, neu, t.asking, seen) };
+  const same = !worked.r.hunks.length, hint = versionWords(t);
+  const warns = [...troubles(t), ...(round ? otherWords(round) : []), round?.marks?.some(x => x.is === "lost") ? T("有一句引用没找到原文", "one quoted sentence was not found") : ""].filter(Boolean);
+  const out: Suggestion = { ...base, id: "task", insert: same ? "" : neu, hint, to: m.from, drop: { from: m.from, to: m.to },
+    taskUi: { versions: n > 1 ? [t.shown + 1, n] : undefined, warns, ...(round && (round.marks || round.read) ? { rests: { answer: answerOf(t), sources: round.sources, marks: round.marks, read: round.read } } : {}) } };
+  return same ? { ...out, hint: T("✨ AI 看过了，觉得不用改（Esc 收起）", "✨ AI looked at it and would change nothing (Esc closes this)") + (hint ? "　" + hint : "") } : { ...out, changes: worked.r };
+}
+
+/** The finished answer: Tab takes all of it. */
 function answerItem(d: TaskGhostDeps, t: Task, m: TaskMark, base: Base, state: EditorState): Suggestion {
-  const answer = answerOf(t), round = d.roundOf?.(t), words = forNote(answer, round ?? { answer }), insert = m.sel === undefined ? spaced(state, t, m, words) : keepBreak(state.sliceDoc(m.sel, m.from), words), trigger = d.trigger(), deep = t.mode === "deep", selected = m.sel !== undefined;
-  const n = t.versions.length, keys = !platform.touch, notes: string[] = [];
-  if (n > 1) notes.push(T(`第 ${t.shown + 1}/${n} 版`, `version ${t.shown + 1} of ${n}`) + (keys ? T(`，${KEYS.prev} 上一版，${KEYS.next} 下一版`, `, ${KEYS.prev} older, ${KEYS.next} newer`) : ""));
-  if (t.cut && t.cut === answer) notes.push(T("太长，后面的没写完", "it got too long: the rest is missing")
-    + (selected || t.math ? "" : T("，收下后再打 " + trigger + "，在框里写「继续」就接着写", ": take it, then type " + trigger + " and write “go on” in the box to continue")));
-  if (t.partly) notes.push(PARTLY());
-  const what = t.error ? T("⚠ 这次没问成，这还是之前的回答", "⚠ That did not go through, this is still the answer from before")
-    : selected ? T("✨ AI 改好的（原文还没动）", "✨ Changed by AI (your text is untouched so far)")
-      : deep ? T("✨ AI 想好了", "✨ Thought through by AI") : T("✨ AI 写好的", "✨ Written by AI");
+  const answer = answerOf(t), round = d.roundOf?.(t), words = forNote(answer, round ?? { answer }), insert = m.sel === undefined ? spaced(state, t, m, words) : keepBreak(state.sliceDoc(m.sel, m.from), words), deep = t.mode === "deep", selected = m.sel !== undefined;
+  if (selected && !t.math && !inOnePiece(state, m.sel!, m.from)) return rewriteItem(t, m, base, state, insert, round);
+  const n = t.versions.length, beside = round?.marks ? answerWords({ answer, sources: round.sources, marks: round.marks }) : { warn: [], says: [] };
   // An answer that does not lean on the text around it is worth keeping: the same words get it again without AI
   // (never one that rests on your notes, or that has a number found nowhere: those are only true where they were said)
   const own = !t.read?.length && !round?.sources?.length && !round?.marks?.some(x => x.is !== "plain" && x.is !== "known");
   const keep = own && !deep && !selected && !t.round && t.request && !needsContext(t.request) ? { kind: "ask" as const, intent: t.request, tex: words, name: "" } : undefined;
-  return { ...base, id: "task", insert, hint: what + (notes.length ? T("（", " (") + notes.join(T("；", "; ")) + T("）", ")") : ""), learnAs: keep,
-    taskUi: { versions: n > 1 ? [t.shown + 1, n] : undefined, ...(round && (round.marks || round.read) ? { rests: { answer, sources: round.sources, marks: round.marks, read: round.read }, from: d.from } : {}) },
+  const item: Suggestion = { ...base, id: "task", insert, hint: versionWords(t), learnAs: keep,
+    taskUi: { versions: n > 1 ? [t.shown + 1, n] : undefined, warns: [...troubles(t), ...beside.warn], says: beside.says, ...(round && (round.marks || round.read) ? { rests: { answer, sources: round.sources, marks: round.marks, read: round.read }, from: d.from } : {}) },
     // Selected text: the answer takes its place, and the request typed after it goes first, outside undo
-    ...(selected ? { to: m.from, drop: { from: m.from, to: m.to }, reviews: !t.math && !inOnePiece(state, m.sel!, m.from) } : {}) };
+    ...(selected ? { to: m.from, drop: { from: m.from, to: m.to }} : {}) };
+  if (d.preview && t.math) showPreview(d.preview, state, t, m, item);
+  return item;
 }
 
 /** A follow-up being typed on the answer (";;换成标幺值", ";;为什么"): nothing is sent until Tab. The answer stays in view. */
@@ -134,13 +170,9 @@ function changeItem(d: TaskGhostDeps, t: Task, m: TaskMark, base: Base, typed: s
     : T("按 Tab 发给 AI：是问题就只回答，要改才重写（Esc 不问了）", "Tab sends it to AI: a question is only answered, a change rewrites (Esc to leave it)") };
 }
 
-/** How the note will look once the answer is taken: the whole request is replaced, wherever in it the cursor stands. */
+/** In a formula: how the whole of it will look once the answer is taken (editor/answer-view.ts draws that instead of its source). */
 function showPreview(preview: (state: EditorState, items: Suggestion[]) => void, state: EditorState, t: Task, m: TaskMark, item: Suggestion) {
-  const answer = answerOf(t);
-  // Plain words would look just like the gray text: no second picture of the same answer (user 12-20)
-  if (m.point && m.sel === undefined && !/[$\\]|^\s*[|#>*+-]\s|\*\*|`/m.test(answer)) return;
-  if (m.sel !== undefined && !t.math) { item.preview = { md: answer }; return; } // the new text for the selection
-  const whole: Suggestion = { ...item, id: "task", from: m.sel ?? m.from, pos: m.to, insert: m.sel === undefined ? spaced(state, t, m, answer) : answer, preview: undefined };
+  const whole: Suggestion = { ...item, id: "task", from: m.sel ?? m.from, pos: m.to, insert: answerOf(t), preview: undefined };
   preview(state, [whole]);
   item.preview = whole.preview;
 }
@@ -151,5 +183,5 @@ function showPreview(preview: (state: EditorState, items: Suggestion[]) => void,
  */
 export function boxedGhost(g: Ghost, box: "open" | "folded", partly: (task: number) => boolean): Ghost {
   const open = box === "open";
-  return { ...g, items: g.items.map(x => ({ ...x, id: open ? "task-box" : "task-fold", insert: "", hint: open ? "" : foldHint(x.id, x.task !== undefined && partly(x.task)), preview: undefined, learnAs: undefined, taskUi: undefined })) };
+  return { ...g, items: g.items.map(x => ({ ...x, id: open ? "task-box" : "task-fold", insert: "", hint: open ? "" : foldHint(x.id, x.task !== undefined && partly(x.task)), preview: undefined, changes: undefined, learnAs: undefined, taskUi: undefined })) };
 }

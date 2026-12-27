@@ -12,7 +12,7 @@ export class RelatedModal extends SuggestModal<Related> {
       { command: T("怎么找的", "How"), purpose: T("看链接、标签、标题、小标题、问题里的词和公式，不用 AI，不花钱", "by links, tags, titles, headings, the words and formulas of the question: no AI, no cost") },
       { command: T("选中后", "Chosen"), purpose: T("加到这次追问，发送时才一起发", "added to this question: it goes only when you send") },
     ]);
-    this.emptyStateText = T("没找到相关的笔记。可以用 📎「库里的笔记…」自己选。", "No related notes found. Choose one yourself with 📎 “A note of the vault…”.");
+    this.emptyStateText = T("没找到相关的笔记。可以点回形针，用「库里的笔记…」自己选。", "No related notes found. Choose one yourself with the paperclip, “A note of the vault…”.");
     if (rows instanceof Promise) void rows.then(r => { this.rows = r; this.inputEl.dispatchEvent(new Event("input")); });
   }
   getSuggestions(query: string): Related[] {

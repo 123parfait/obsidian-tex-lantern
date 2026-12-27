@@ -6,13 +6,12 @@ import { EditorView } from "@codemirror/view";
 import { Notice } from "obsidian";
 import { T } from "../i18n";
 import { platform } from "../platform";
-import { askBoxField, closeBox, focusBox } from "./ask-box";
+import { askBoxField, askingHere, closeBox, focusBox } from "./ask-box";
 import { ctls } from "./ask-box-dom";
 
 /** The box is open and nothing in the note was clicked or moved since. */
 export function stillAsking(view: EditorView): boolean {
-  const b = view.state.field(askBoxField, false);
-  return !!b?.at && !platform.touch && b.at.eq(view.state.selection);
+  return !platform.touch && !!view.state.field(askBoxField, false)?.at && askingHere(view.state);
 }
 
 /** The box could not be drawn at all: closed, its words kept, and the text it was about not left selected for the next key to replace. */
@@ -22,6 +21,16 @@ function giveUp(view: EditorView) {
   closeBox(view, "keep");
   if (b.sel) view.dispatch({ selection: { anchor: Math.min(b.sel.to, view.state.doc.length) } });
   new Notice(T("这里放不下输入框，请换一行再打 ;;（写了的字留着，按 ↑ 找回）", "The request box cannot be shown here: type ;; on another line (your words are kept, ↑ brings them back)"));
+}
+
+/** The lantern key while a question waits (you clicked somewhere else): the cursor goes back into it, wherever it is. */
+export function backToBox(view: EditorView): boolean {
+  const b = view.state.field(askBoxField, false);
+  if (!b || platform.touch) return false;
+  if (focusBox(view)) return true;
+  view.dispatch({ effects: EditorView.scrollIntoView(b.pos, { y: "center" }) }); // scrolled away: it is drawn first
+  window.setTimeout(() => focusBox(view), 60);
+  return true;
 }
 
 export const strayKeys = (): Extension => Prec.highest(EditorView.inputHandler.of((view, _from, _to, text) => {

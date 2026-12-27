@@ -123,11 +123,17 @@ export function lostMarks(before: readonly TaskMark[], after: readonly TaskMark[
   return before.filter(m => !still.has(m.id)).map(m => m.id);
 }
 
-/** The task whose request the cursor is on: inside it or at its end (where you stand after writing it). */
+/**
+ * The task whose request the cursor is on: inside it or at its end (where you stand after writing it). Several asked at
+ * one place (user 12-27: a new question never takes an old discussion away): the newest one is what shows there.
+ */
 export function markAt(marks: readonly TaskMark[], pos: number): TaskMark | null {
-  for (const m of marks) if (m.point ? pos === m.from : pos > m.from && pos <= m.to) return m;
+  for (let i = marks.length - 1; i >= 0; i--) { const m = marks[i]; if (m.point ? pos === m.from : pos > m.from && pos <= m.to) return m; }
   return null;
 }
+
+/** A newer request stands at the same place, so this one never shows as gray text there: it is read in its box. */
+export const isUnder = (marks: readonly TaskMark[], m: TaskMark) => (markAt(marks, m.to)?.id ?? m.id) !== m.id;
 
 /** The task whose finished answer you closed with Esc (null = none). Leaving its request, or typing there, opens it again. */
 export const closedTask = StateField.define<number | null>({

@@ -1,32 +1,41 @@
-import { localThisWeek } from "../ai/usage";
 import { Notice } from "obsidian";
 import type { AiCtx, ShellCtx } from "../plugin-context";
 import { LANG, T } from "../i18n";
 import { openTerminal } from "../ai/cli/setup";
 import { problemText } from "../ai/health";
 import { lampDot } from "../editor/lamps";
+import { lanternMark } from "../editor/talk-pet";
+import { openLightMenu, quotaNow } from "./light-menu";
+import { closeQuota } from "./quota-card";
 
 /** How long the light stays green for an answer in another note (ms); longer while you point at it. */
 const LIT_MS = 8000;
 
-/** Small light in the status bar: click to pause / resume suggestions. Next to it, a small ⚠ only when the AI needs a fix.
- *  Lit green for a few seconds when an answer is ready in a note you do not see (services/ready-light.ts). */
+/** Small light in the status bar, the same lantern as at the start of an empty line: a click opens its menu
+ *  (ui/light-menu.ts). Next to it, a small ⚠ only when the AI needs a fix.
+ *  Lit green for a few seconds (a click goes straight to the answer then) when an answer is ready in a note you do not see (services/ready-light.ts). */
 export function addStatusLight(plugin: AiCtx & ShellCtx) {
   const light = plugin.addStatusBarItem();
   light.addClass("tl-light", "mod-clickable");
+  light.setAttr("aria-haspopup", "menu");
   const warn = plugin.addStatusBarItem();
   warn.addClass("tl-ai-warn", "mod-clickable");
   let lit: { words: string; go: () => void; timer: number } | null = null;
+  /** An answer that came while TeX Lantern was paused: the light says so once it is on again. */
+  let held: { words: string; go: () => void } | null = null;
   const out = () => { if (light.matches(":hover") && lit) { lit.timer = window.setTimeout(out, 1000); return; } lit = null; paint(); };
+  const said = () => { const q = quotaNow(plugin); return (plugin.settings.enabled ? "TeX Lantern" : T("TeX Lantern（已暂停）", "TeX Lantern (paused)")) + (q ? T(`，${q}`, `, ${q}`) : ""); };
+  plugin.registerDomEvent(light, "pointerenter", () => { if (!lit) light.setAttr("aria-label", said()); });
   const paint = () => {
+    if (held && plugin.settings.enabled) { const h = held; held = null; lightUp(h.words, h.go); return; }
+    if (!plugin.settings.enabled && lit) { held = lit; window.clearTimeout(lit.timer); lit = null; }
     light.toggleClass("is-answer", !!lit);
-    if (lit) { light.empty(); light.appendChild(lampDot("fresh")); light.appendText("TeX"); light.setAttr("aria-label", lit.words); return; }
-    light.setText(plugin.settings.enabled ? "✦ TeX" : "✧ TeX");
     light.toggleClass("is-off", !plugin.settings.enabled);
-    // What it wrote for you locally this week, with no AI (user 12-19: the local part should be seen)
-    const local = localThisWeek(plugin.ai.usage.days());
-    const week = local ? T(` · 这周本地帮你写了 ${local} 处，不花 AI`, ` · wrote ${local} thing${local === 1 ? "" : "s"} for you locally this week, no AI`) : "";
-    light.setAttr("aria-label", (plugin.settings.enabled ? T("TeX Lantern 提示中，点一下暂停", "TeX Lantern on — click to pause") : T("TeX Lantern 已暂停，点一下继续", "TeX Lantern paused — click to resume")) + week);
+    if (lit) { light.empty(); light.appendChild(lampDot("fresh")); light.appendText("TeX"); light.setAttr("aria-label", lit.words); return; }
+    light.empty();
+    lanternMark(light.createSpan({ cls: "tl-light-icon" }));
+    light.appendText("TeX");
+    light.setAttr("aria-label", said());
     const p = plugin.aiProblem;
     warn.toggleClass("is-hidden", !p);
     if (p) {
@@ -35,20 +44,22 @@ export function addStatusLight(plugin: AiCtx & ShellCtx) {
       warn.setAttr("aria-label", `${t.reason}。${t.fix}`.replace("。", T("。", ". ")));
     }
   };
-  paint();
-  plugin.paintLight = paint;
-  plugin.lightUp = (words, go) => {
+  const lightUp = (words: string, go: () => void) => {
+    if (!plugin.settings.enabled) { held = { words, go }; return; }
     if (lit) window.clearTimeout(lit.timer);
     lit = { words, go, timer: window.setTimeout(out, LIT_MS) };
     paint();
   };
-  plugin.register(() => { if (lit) window.clearTimeout(lit.timer); });
-  plugin.registerDomEvent(light, "mouseenter", () => { if (!lit) paint(); }); // the count of the week is fresh when you point at it
-  light.onClickEvent(async () => {
+  paint();
+  plugin.paintLight = paint;
+  plugin.lightUp = lightUp;
+  plugin.register(() => { if (lit) window.clearTimeout(lit.timer); closeQuota(); });
+  const pause = () => { void plugin.switchOn(!plugin.settings.enabled); };
+  // The click leaves the keys where they are: you write on after the menu (and the line you are on gets its lantern back)
+  plugin.registerDomEvent(light, "mousedown", e => { e.preventDefault(); });
+  light.onClickEvent(() => {
     if (lit) { const { go, timer } = lit; window.clearTimeout(timer); lit = null; paint(); go(); return; }
-    plugin.settings.enabled = !plugin.settings.enabled;
-    await plugin.saveNow();
-    paint();
+    openLightMenu(plugin, light, pause);
   });
   // One click: check again first (it may be fixed already, e.g. after installing), then fix what is still wrong
   warn.onClickEvent(async () => {

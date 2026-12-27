@@ -5,9 +5,11 @@
 
 import type { KeptRound } from "./round-format";
 export type { ReadPart } from "./round-format";
+import { countedRounds } from "./round-count";
 import { newRoundId, timeOf } from "./round-id";
 import { movedSources } from "./round-merge";
 import { asPut, forNote } from "./to-note";
+import { OF_NUMBER } from "../core/source";
 
 /** One round: what was asked and what came back (as it is kept, round-format.ts), and the task that asked it. */
 export interface Round extends KeptRound { readonly task: number }
@@ -36,8 +38,13 @@ export interface Talk {
 /** What goes back to AI from a discussion: these rounds, oldest first. gap = how many rounds right before this one stay behind; cut = the middle of its answer does; bare = it has numbers with nothing behind them. */
 export interface Recall { request: string; answer: string; taken: boolean; asked?: boolean; gap?: number; cut?: boolean; bare?: boolean }
 
-/** Rounds sent back to AI: the first one and the last few. */
-export const RECALL_LAST = 5;
+/**
+ * Rounds sent back to AI: all of them while they are short together (user 12-26: after 8 short questions AI no longer
+ * knew what was said in the 2nd). Past RECALL_WHOLE characters the oldest ones after the first stay behind, never the
+ * first and the last few. 6,000 = about 40 short rounds; it is what is read again with every question, at most some
+ * 5,000 tokens in Chinese (1,500 in English), a third of what the note itself may take.
+ */
+export const RECALL_LAST = 5, RECALL_WHOLE = 6000;
 /** One answer sent back to AI is cut to this many characters, and all of them together to this many. */
 export const RECALL_ANSWER = 3000, RECALL_TOTAL = 12000;
 /** All discussions together keep about this many characters in memory; past that the oldest finished ones are let go (what is kept on this device stays). */
@@ -50,8 +57,22 @@ export function clip(text: string, max: number): string {
   return text.slice(0, head) + "\n[…]\n" + text.slice(text.length - tail);
 }
 
+/**
+ * Which rounds go back to AI, by place, oldest first (the rounds between two of them are said to be left out): the
+ * first one and the newest ones, from the newest back without a hole, so that what was corrected later is never
+ * missing next to the old value. As many as RECALL_WHOLE holds, at least RECALL_LAST, all together RECALL_TOTAL.
+ */
+export function pickRounds(rounds: readonly Pick<KeptRound, "request" | "answer">[]): number[] {
+  if (!rounds.length) return [];
+  const long = rounds.map(r => r.request.length + clip(r.answer, RECALL_ANSWER).length);
+  let from = rounds.length, all = long[0];
+  while (from > 1 && all + long[from - 1] <= (rounds.length - from < RECALL_LAST ? RECALL_TOTAL : RECALL_WHOLE)) all += long[--from];
+  if (from === rounds.length && from > 1) from--; // the newest one always goes, however long
+  return [0, ...rounds.map((_r, i) => i).slice(Math.max(1, from))];
+}
+
 /** Where an answer has words or numbers with nothing behind them: general knowledge, a number found nowhere, one that was compared with nothing. */
-export const bareParts = (r: Pick<KeptRound, "marks" | "loose">): (readonly [number, number])[] => [...(r.marks ?? []).filter(m => m.is === "number" || m.is === "known").map(m => [m.from, m.to] as const), ...(r.loose ?? [])];
+export const bareParts = (r: Pick<KeptRound, "marks" | "loose">): (readonly [number, number])[] => [...(r.marks ?? []).filter(m => OF_NUMBER.has(m.is) || m.is === "known").map(m => [m.from, m.to] as const), ...(r.loose ?? [])];
 const hasBare = (r: KeptRound) => !r.asked && bareParts(r).some(([a, b]) => /\d/.test(r.answer.slice(a, b)));
 
 const sizeOf = (t: Talk) => t.rounds.reduce((n, r) => n + r.request.length + r.answer.length, t.seen.length);
@@ -84,7 +105,8 @@ export class Talks {
 
   /** A discussion kept on this device comes back as talk `id` (its rounds now belong to task `task`; none = taken). */
   revive(id: number, note: string, task: number, from: { rounds: readonly Omit<Round, "task">[]; seen: string; pick?: number; deep: boolean }) {
-    const t: Talk = { id, note, rounds: from.rounds.map(r => ({ ...r, task })), seen: from.seen, deep: from.deep, unread: false, usedAt: this.now(), ...(from.pick !== undefined ? { pick: from.pick } : {}) };
+    const was = this.talks.get(id)?.rounds; // brought back under its own number: a round keeps the task that asked it (Ctrl+Z goes by it)
+    const t: Talk = { id, note, rounds: from.rounds.map(r => ({ ...r, task: (r.id && was?.find(x => x.id === r.id)?.task) || task })), seen: from.seen, deep: from.deep, unread: false, usedAt: this.now(), ...(from.pick !== undefined ? { pick: from.pick } : {}) };
     this.talks.set(id, t);
   }
 
@@ -98,6 +120,15 @@ export class Talks {
       // A piece taken first: the round that is taken is the answer as it stood (what went in counts)
       if (answer === undefined || r.answer.endsWith(answer) || r.answer === answer) { r.taken = true; break; }
     }
+    t.usedAt = this.now();
+    this.told(id);
+  }
+
+  /** Rounds (by id) whose words stand in the note from now on, and those that do not any more: kept that way, so after a restart none is taken for an answer that still waits. */
+  stands(id: number, on: readonly string[], off: readonly string[]) {
+    const t = this.talks.get(id);
+    if (!t) return;
+    for (const r of t.rounds) if (r.id && (on.includes(r.id) || off.includes(r.id))) r.taken = on.includes(r.id);
     t.usedAt = this.now();
     this.told(id);
   }
@@ -124,21 +155,21 @@ export class Talks {
     this.told(id);
   }
 
-  /** What a discussion sends back to AI: the first round and the last few, each cut short, all together capped (said = what is sent for an answer instead of just its words). */
+  /** What a discussion sends back to AI: every round while they are short, else the first and the newest ones, each cut short, all together capped (said = what is sent for an answer instead of just its words). */
   recall(id: number, skip?: (r: Round) => boolean, said?: (r: Round, answer: string) => string): Recall[] {
     const t = this.talks.get(id);
     if (!t) return [];
-    const rounds = t.rounds.filter(r => !skip?.(r));
+    const rounds = countedRounds(t.rounds).filter(r => !skip?.(r));
     if (!rounds.length) return [];
-    const picked = rounds.length <= RECALL_LAST + 1 ? rounds : [rounds[0], ...rounds.slice(-RECALL_LAST)];
-    const out: Recall[] = picked.map(r => ({ request: r.request, answer: said?.(r, clip(r.answer, RECALL_ANSWER)) ?? clip(r.answer, RECALL_ANSWER), taken: r.taken, ...(r.asked ? { asked: true } : {}), ...(r.answer.length > RECALL_ANSWER ? { cut: true } : {}), ...(hasBare(r) ? { bare: true } : {}) }));
-    const size = () => out.reduce((n, r) => n + r.request.length + r.answer.length, 0);
-    // Too long all together: the older ones after the first go first, then the first one is cut shorter
-    while (size() > RECALL_TOTAL && out.length > 2) out.splice(1, 1);
-    const first = size() > RECALL_TOTAL ? clip(out[0].answer, Math.max(200, RECALL_TOTAL - size() + out[0].answer.length)) : out[0].answer;
+    const at = pickRounds(rounds);
+    const out: Recall[] = at.map((k, i) => {
+      const r = rounds[k], gap = i ? k - at[i - 1] - 1 : 0;
+      return { request: r.request, answer: said?.(r, clip(r.answer, RECALL_ANSWER)) ?? clip(r.answer, RECALL_ANSWER), taken: r.taken, ...(r.asked ? { asked: true } : {}), ...(r.answer.length > RECALL_ANSWER ? { cut: true } : {}), ...(hasBare(r) ? { bare: true } : {}), ...(gap ? { gap } : {}) };
+    });
+    // Still too long all together (the first and the newest one always go): the first one is cut shorter
+    const size = out.reduce((n, r) => n + r.request.length + r.answer.length, 0);
+    const first = size > RECALL_TOTAL ? clip(out[0].answer, Math.max(200, RECALL_TOTAL - size + out[0].answer.length)) : out[0].answer;
     if (first !== out[0].answer) out[0] = { ...out[0], answer: first, cut: true }; // (long questions alone cut nothing)
-    // Rounds only ever stay behind right after the first one: said there, so that AI does not take them for never said
-    if (out.length < rounds.length && out.length > 1) out[1] = { ...out[1], gap: rounds.length - out.length };
     return out;
   }
 

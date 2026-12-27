@@ -1,17 +1,23 @@
 // The line to go on asking in, at the bottom of an open discussion box. It stays in place while the conversation
 // above it scrolls. Made once per box: drawing the rounds again keeps what you typed, the pictures you added and
 // the part you quoted. Above the line: the quoted part and the pictures as small chips. Under it: one muted line
-// when something was not sent, and the main keys the first time you use it (desktop; all of them behind ⌨).
-//   Enter sends · Shift+Enter new line · Esc back to the note · ↑ on an empty line (or Alt+↑) into the answers
-//   Alt+[ / Alt+] another round · Tab on an empty line puts the chosen answer into the note
+// when something was not sent, and the main keys the first time you use it (desktop; all of them behind ?).
+//   Enter sends · Shift+Enter new line · Esc back to the note · Alt+[ / Alt+] another round · ? all of them (in the empty line)
+//   on an empty line: ↑ into the answers (or onto what AI asks for, talk-need.ts) · Tab puts the chosen answer into the
+//   note · Delete deletes the discussion (asked first)
 // Keys are left alone while an input method is choosing.
 import type { EditorView } from "@codemirror/view";
 import { joinQuotes } from "../context/quotes";
+import { rangeWord } from "../context/read-range";
 import { T } from "../i18n";
 import { platform } from "../platform";
 import type { TalkView } from "../services/task-talks";
-import { imeKey } from "./ime";
+import { menuTool, refMenu } from "./ask-ctl";
+import { imeKey, isHelp } from "./ime";
 import { press } from "./press";
+import { type AskPlace, askKeys, keyTable } from "./key-table";
+import { intoNeed } from "./talk-need";
+import { canRemove, removeByKey } from "./talk-remove";
 import type { TalkBlockHost } from "./talk-block";
 import { attachUi } from "./talk-attach";
 import { PET_FRAMES, petRun } from "./talk-pet";
@@ -19,41 +25,64 @@ import { PET_FRAMES, petRun } from "./talk-pet";
 /** Follow-ups sent from boxes since Obsidian started: the key line shows until the first one, then only ⌨ stays. */
 let used = 0;
 
-const KEYS_SHORT = () => T("Enter 发送 · Shift+Enter 换行 · ↑ 挑句子 · Esc 回正文", "Enter sends · Shift+Enter new line · ↑ pick sentences · Esc back to the note");
-/** Every key of the box, in groups (the ? sheet; user 12-22: no long black tooltip). */
-const keySheet = (): [string, [string, string][]][] => [
-  [T("发送", "Send"), [["Enter", T("发送", "send")], ["Shift+Enter", T("换行", "new line")]]],
-  [T("回答", "Answers"), [["↑ / Alt+↑", T("到回答里一句一句挑（这一行空着时）", "pick sentence by sentence (with this line empty)")],
-    [`${platform.keyLabels.prev} / ${platform.keyLabels.next}`, T("换一轮", "another round")], ["Tab", T("整轮插入正文（这一行空着时）", "put the whole round into the note (line empty)")]]],
-  [T("其他", "Other"), [["Esc", T("回到正文，打的字留着", "back to the note, what you typed stays")], ["📎 / [[", T("带上笔记；图片可粘贴、拖进来", "add a note; paste or drop pictures")]]],
-];
+const KEYS_SHORT = () => T("Enter 发送 · ? 全部按键", "Enter sends · ? all keys");
 
-/** The ? sheet under the ask line: opened and closed by its button, or Esc in the line; light, in the theme's colors. */
-function keysButton(line: HTMLElement, ask: HTMLElement, input: HTMLTextAreaElement) {
-  const btn = line.createEl("button", { cls: "tl-talk-keyall", text: "?", attr: { "aria-label": T("按键说明", "Keys"), "aria-expanded": "false" } });
-  const close = () => { ask.querySelector(".tl-talk-keysheet")?.remove(); btn.setAttribute("aria-expanded", "false"); ask.removeClass("is-keys"); };
+/** The ? table under the ask line: opened and closed by its button, or a ? typed into the empty line, closed by Esc in the line. */
+function keysButton(line: HTMLElement, ask: HTMLElement, input: HTMLTextAreaElement, place: () => AskPlace) {
+  const btn = line.createEl("button", { cls: "tl-talk-keyall", text: "?", attr: { "aria-label": T("按键（空行里打 ? 也行）", "Keys (or type ? into the empty line)"), "aria-expanded": "false" } });
+  const close = () => { ask.querySelector(".tl-keytable")?.remove(); btn.setAttribute("aria-expanded", "false"); ask.removeClass("is-keys"); };
+  const turn = () => {
+    // in a column of the panel: the panel has one table for all of it
+    if (ask.closest(".in-panel")) { ask.dispatchEvent(new CustomEvent("tl-keys", { bubbles: true })); return; }
+    if (ask.querySelector(".tl-keytable")) { close(); return; }
+    const table = keyTable(ask, askKeys(place()));
+    line.after(table); btn.setAttribute("aria-expanded", "true"); ask.addClass("is-keys");
+    table.scrollIntoView({ block: "nearest" });
+  };
   btn.addEventListener("mousedown", e => e.preventDefault()); // the line keeps the focus
-  btn.addEventListener("click", () => {
-    if (ask.querySelector(".tl-talk-keysheet")) { close(); return; }
-    const sheet = createDiv({ cls: "tl-talk-keysheet" });
-    for (const [head, rows] of keySheet()) {
-      sheet.createDiv({ cls: "tl-talk-keyhead", text: head });
-      for (const [k, what] of rows) { sheet.createEl("kbd", { text: k }); sheet.createSpan({ text: what }); }
-    }
-    line.after(sheet); btn.setAttribute("aria-expanded", "true"); ask.addClass("is-keys");
-  });
-  // Esc in the line closes the sheet first (heard before the panel's or the note's own Esc, which come earlier)
+  btn.addEventListener("click", turn);
+  // Esc in the line closes the table first (heard before the panel's or the note's own Esc, which come earlier)
   const esc = (e: KeyboardEvent) => {
     if (!input.isConnected) { input.ownerDocument.removeEventListener("keydown", esc, true); return; }
-    if (e.key === "Escape" && e.target === input && ask.querySelector(".tl-talk-keysheet")) { close(); e.preventDefault(); e.stopImmediatePropagation(); }
+    if (e.key === "Escape" && e.target === input && ask.querySelector(".tl-keytable")) { close(); e.preventDefault(); e.stopImmediatePropagation(); }
   };
-  btn.addEventListener("click", () => { input.ownerDocument.removeEventListener("keydown", esc, true); input.ownerDocument.addEventListener("keydown", esc, true); });
-  return close;
+  input.addEventListener("focus", () => { input.ownerDocument.removeEventListener("keydown", esc, true); input.ownerDocument.addEventListener("keydown", esc, true); });
+  return turn;
+}
+
+/** 「会读：自动 ⌄」 in the ask line (user 12-26: seen and changed for a follow-up too): the menu of the request box. A tab has it below its line. */
+function rangeWordIn(line: HTMLElement, talk: number, host: TalkBlockHost) {
+  const el = line.createSpan({ cls: "tl-talk-range", attr: { role: "button", "aria-label": T("下一次追问读哪里（Alt+↓）", "Where the next question reads (Alt+↓)") } }), menus = menuTool();
+  const draw = () => {
+    const r = host.range?.(talk);
+    el.toggleClass("is-none", !r);
+    if (r) el.setText((platform.touch ? "" : T("会读：", "Reads: ")) + rangeWord(r.current(), r.ask?.on()) + " ⌄");
+  };
+  const open = () => { const r = host.range?.(talk); if (r) menus.at(el, m => refMenu(m, r, draw)); };
+  el.addEventListener("mousedown", e => e.preventDefault()); // the line keeps the focus
+  press(el, open);
+  return { draw, open, has: menus.has };
 }
 
 /** A short muted line under the ask line (why something was not sent). It goes with the next thing you type. */
 export function say(dom: HTMLElement, text: string) { dom.querySelector<HTMLElement>(".tl-talk-say")?.setText(text); }
 
+
+/** ? alone, typed into the empty line (also through an input method): the table of keys, no question. */
+function helpTyped(input: HTMLTextAreaElement, show: () => void) {
+  let was = "";
+  const look = () => { if (was || !isHelp(input.value)) return; input.value = ""; show(); };
+  input.addEventListener("beforeinput", e => { if (!e.isComposing) was = input.value; });
+  input.addEventListener("compositionstart", () => { was = input.value; });
+  input.addEventListener("input", e => { if (!(e as InputEvent).isComposing) look(); });
+  input.addEventListener("compositionend", () => window.setTimeout(look, 0));
+}
+
+/** What there is around the line now: the ? table lists only its keys. */
+function placeOf(box: HTMLElement, talk: number, host: TalkBlockHost): AskPlace {
+  const v = host.view(talk);
+  return { answers: v.rounds.some(r => !r.asked), rounds: v.rounds.length, need: !!box.querySelector(".tl-talk-need"), reads: !!host.range?.(talk), notes: !!host.notes, tab: !!box.closest(".in-tab"), remove: canRemove() };
+}
 
 /** Builds the ask line into `box` (once). */
 export function askLine(box: HTMLElement, view: EditorView, talk: number, host: TalkBlockHost) {
@@ -63,7 +92,8 @@ export function askLine(box: HTMLElement, view: EditorView, talk: number, host: 
   const line = ask.createDiv({ cls: "tl-talk-line" });
   line.createSpan({ cls: "tl-talk-prompt", text: "↳" });
   const input = line.createEl("textarea", { cls: "tl-talk-input", attr: { rows: "1" } });
-  if (!platform.touch) keysButton(line, ask, input);
+  const range = rangeWordIn(line, talk, host);
+  const keys = platform.touch ? null : keysButton(line, ask, input, () => placeOf(box, talk, host));
   const sendBtn = line.createEl("button", { cls: "tl-talk-send", text: platform.touch ? "↑" : "↵", attr: { "aria-label": T("发送", "Send") } });
   // The corner of the lantern bunny (editor/talk-pet.ts); with its animation off a still picture stays there
   line.createSpan({ cls: "tl-talk-pet", attr: { "aria-hidden": "true" } }).createEl("img", { cls: "tl-pet-still", attr: { src: PET_FRAMES["step-a"], alt: "", draggable: "false" } });
@@ -92,14 +122,18 @@ export function askLine(box: HTMLElement, view: EditorView, talk: number, host: 
   };
 
   input.addEventListener("input", () => { host.drafts.set(talk, input.value); say(dom, ""); cards.typed(); fit(); });
+  if (keys) helpTyped(input, () => { host.drafts.delete(talk); fit(); keys(); });
   input.addEventListener("paste", e => {
     const files = Array.from(e.clipboardData?.items ?? []).filter(i => i.kind === "file" && i.type.startsWith("image/")).map(i => i.getAsFile()).filter((f): f is File => !!f);
     if (!files.length) return;
     e.preventDefault(); void cards.addFiles(files);
   });
   input.addEventListener("keydown", e => {
-    if (imeKey(e)) return; // an input method is still choosing: its keys are not ours
+    if (imeKey(e) || range.has(e)) return; // an input method is still choosing, or 「会读」 is open: its keys are not ours
+    if (e.key === "ArrowDown" && e.altKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); range.open(); return; }
     const v = host.view(talk), empty = !input.value;
+    // Delete with nothing typed and nothing put on the question: this discussion goes (a window asks first)
+    if (empty && !added.get(talk)?.length && !files()?.length && !host.quotes.get(talk)?.length && removeByKey(e, talk, view)) { e.preventDefault(); e.stopPropagation(); return; }
     const enter = e.key === "Enter" && !e.shiftKey && !platform.touch, esc = e.key === "Escape";
     const tab = e.key === "Tab" && !e.shiftKey && !input.value.trim() && !v.asks;
     const step = e.altKey && (e.key === "[" || e.key === "]" || e.code === "BracketLeft" || e.code === "BracketRight");
@@ -116,6 +150,7 @@ export function askLine(box: HTMLElement, view: EditorView, talk: number, host: 
     if (!enter && !esc && !tab && !step && !up) return;
     e.preventDefault(); e.stopPropagation();
     if (step) host.pick(talk, e.key === "[" || e.code === "BracketLeft" ? "prev" : "next");
+    else if (up && empty && intoNeed(dom)) return;
     else if (up) dom.querySelector<HTMLElement>(".tl-talk-body")?.focus({ preventScroll: true });
     else if (tab) petRun(view, dom.closest<HTMLElement>(".tl-talk") ?? dom, () => host.insert(view, talk));
     else if (esc) view.focus();
@@ -124,8 +159,8 @@ export function askLine(box: HTMLElement, view: EditorView, talk: number, host: 
   // Pressed while you type: the keyboard stays for the next question (iPhone test 12-23)
   press(sendBtn, () => { const typing = input.ownerDocument.activeElement === input; send(); if (typing) input.focus({ preventScroll: true }); });
   // Asked for again from outside (the rounds were drawn again, a quote was set, a question came back to be edited)
-  ask.addEventListener("tl-sync", () => { cards.draw(); fit(); });
-  cards.draw(); fit();
+  ask.addEventListener("tl-sync", () => { cards.draw(); range.draw(); fit(); });
+  cards.draw(); range.draw(); fit();
 }
 
 /**
@@ -156,7 +191,7 @@ export function askState(dom: HTMLElement, talk: number, v: TalkView, host: Talk
   if (!input || !ask) return;
   const busy = v.live?.state === "running" || v.live?.state === "queued";
   // Short (user 12-18): pasting pictures, dropping notes and [[ are said on 📎 and in the list of keys
-  input.placeholder = v.asks ? T("补充信息…", "Tell AI more…") : busy ? platform.touch ? T("可以先打，排队发", "Ask next, it waits") : T("追问…（可以先打，排队发）", "Ask more… (sent when this answer is back)") : platform.touch ? T("继续问…", "Ask more…") : T("追问…", "Ask more…");
+  input.placeholder = v.asks ? !platform.touch && dom.querySelector(".tl-talk-need") ? T("补充信息…（↑ 选上面的）", "Tell AI more… (↑ to choose above)") : T("补充信息…", "Tell AI more…") : busy ? platform.touch ? T("可以先打，排队发", "Ask next, it waits") : T("追问…（可以先打，排队发）", "Ask more… (sent when this answer is back)") : platform.touch ? T("继续问…", "Ask more…") : T("追问…", "Ask more…");
   // A question brought back to be edited is in the line now (only ever into an empty one)
   const draft = host.drafts.get(talk) ?? "";
   if (draft !== input.value && draft.trim() !== input.value.trim()) input.value = draft;

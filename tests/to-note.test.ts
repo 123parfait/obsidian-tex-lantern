@@ -14,7 +14,7 @@ const round = (answer: string, ...words: string[]) => ({ answer, marks: mark(ans
 {
   const r = round("手冲 20.1%，法压 18.9%。另一次 18.9% 是记的。", "18.9%");
   eq("whole answer: only the number that was marked", forNote(r.answer, r), "手冲 20.1%，法压 [数字待查]。另一次 18.9% 是记的。");
-  eq("which one it is: the first of the same ones", badNumbers(r), [{ text: "18.9%", nth: 0 }]);
+  eq("which one it is: the first of the same ones", badNumbers(r).map(b => [b.text, b.nth]), [["18.9%", 0]]);
   eq("a part of it: the same number there", [forNote("法压 18.9%。", r), forNote("手冲 20.1%，", r), forNote("**18.9** %", r)], ["法压 [数字待查]。", "手冲 20.1%，", "**[数字待查]"]);
   eq("you changed the number yourself: yours stays", forNote("法压 18.7%。", r), "法压 18.7%。");
   eq("nothing marked, or never compared: as it is", [forNote("法压 18.9%。", { answer: "法压 18.9%。" }), forNote("法压 18.9%。", { answer: "法压 18.9%。", marks: [] })], ["法压 18.9%。", "法压 18.9%。"]);

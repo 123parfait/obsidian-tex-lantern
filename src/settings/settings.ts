@@ -1,3 +1,4 @@
+import { apiBase } from "../ai/providers/openai-services";
 import { AiUsage, DayStat, emptyUsage, readUsage } from "../ai/usage";
 import type { KeyMap } from "./keys";
 import type { PracticeProgress } from "../features/practice/progress";
@@ -5,6 +6,8 @@ import type { ModelChoice } from "../ai/provider";
 import { HabitData, emptyHabits, keepTop } from "../learning/habits";
 import type { Lang } from "../i18n";
 import { DeviceAi, readDeviceAi } from "./device";
+import { type KnownAi, commandOf, readKnown, rememberAi } from "./known-ai";
+import { type AiPick, aiKey, isProgram } from "../ai/which";
 import { ABOUT_DEFAULTS, AboutOpts } from "../context/identity";
 import { LAMP_SHOWS, type LampShow } from "../editor/lamps";
 
@@ -39,7 +42,8 @@ export interface CoachSettings {
   aiConsent: boolean;             // the user turned AI on themselves ("Use this" / a provider picked / the switch). Separate from aiReady:
                                   // finding a signed-in AI never turns it on, and nothing is sent by itself without this
   aiBackend: string;              // an AI provider id (ai/providers), or "off"
-  aiCommand: string;              // path to the CLI; empty = find it
+  aiCommand: string;              // path to the CLI in use; empty = find it (the others' paths: aiKnown)
+  aiKnown: KnownAi[];             // the AIs set up here so far, each with its path, address and models (settings/known-ai.ts)
   aiBaseUrl: string;              // address of a web AI service (provider "openai": DeepSeek, Qwen, OpenAI, Claude, Gemini…)
   aiKeys: Record<string, string>; // API keys on Obsidian older than 1.11.4 (newer ones keep them in Obsidian's secret storage)
   aiModel: string;
@@ -52,9 +56,10 @@ export interface CoachSettings {
   aiDelay: number;                // ms of pause before asking on a pause (smart mode)
   aiContext: AboutOpts;           // what a request says about its note: title, headings, tags (on); folder, other properties (off)
   aiOffPaths: string[];           // folders / notes / patterns where AI is off (one rule each, see context/privacy.ts)
+  readAsk: boolean;                 // 「会读：自动」 asks before a note it found goes along (off only by your click, for this vault; a named note never asks)
   aiNoCap: boolean;                 // no daily limit on requests TeX Lantern sends by itself (off by default; modes that send none are not changed)
   readyTell: ReadyTell;             // how a ready discussion tells you: the bubble + side-by-side panel (default), only the mark at its line, or nothing
-  lampShow: LampShow;               // which 灯痕 (discussion marks) show: all, only unfinished, unread and not used (default), none
+  lampShow: LampShow;               // which 灯痕 (discussion marks) show: all (default, user 12-27: a used answer keeps its gray lantern), only unfinished, unread and not used, none
   talkManyQuiet: boolean;
   traceKeep: boolean;               // AI 痕迹: keep a record of what AI writes into notes (spec v0.9 T5; default on)
   traceBefore: boolean;             // …and the text a rewrite replaced (default off: it may hold what you deleted on purpose)           // "many discussions kept, back them up" is not said any more (you chose 以后不再提醒)
@@ -88,7 +93,7 @@ export const parallelFor = (s: Pick<CoachSettings, "aiBackend" | "aiParallelApi"
 /** Fresh default settings (new objects each time, so nothing is shared between two loads). */
 export const defaults = (): CoachSettings => ({
   version: 6, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, learnHabits: true, showPreview: true, previewSize: null, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
-  aiBackend: "claude", aiCommand: "", aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], aiNoCap: false, readyTell: "panel", lampShow: "open", talkKeepDays: KEEP_DAYS_MAX, talkFolder: "", talkManyQuiet: false, traceKeep: true, traceBefore: false, talkGitTold: false, lanternEntry: true, selectionBar: true, lanternTaught: false, imageRows: true, aiPet: true, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
+  aiBackend: "claude", aiCommand: "", aiKnown: [], aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], readAsk: true, aiNoCap: false, readyTell: "panel", lampShow: "all", talkKeepDays: KEEP_DAYS_MAX, talkFolder: "", talkManyQuiet: false, traceKeep: true, traceBefore: false, talkGitTold: false, lanternEntry: true, selectionBar: true, lanternTaught: false, imageRows: true, aiPet: true, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
 });
 export const DEFAULTS: CoachSettings = defaults();
 
@@ -122,13 +127,14 @@ export function migrateSettings(raw: unknown): CoachSettings {
   s.aiOffPaths = Array.isArray(s.aiOffPaths) ? s.aiOffPaths.filter(r => typeof r === "string" && r.trim()) : [];
   if (!["ask", "always", "never"].includes(s.aiImages)) s.aiImages = "ask";
   s.aiNoCap = s.aiNoCap === true;
+  s.readAsk = s.readAsk !== false;
   s.imageRows = s.imageRows !== false;
   s.aiPet = s.aiPet !== false;
   s.lanternEntry = s.lanternEntry !== false;
   s.lanternTaught = s.lanternTaught === true;
   s.selectionBar = s.selectionBar !== false;
   if (!READY_TELLS.includes(s.readyTell)) s.readyTell = "panel";
-  if (!LAMP_SHOWS.includes(s.lampShow)) s.lampShow = "open";
+  if (!LAMP_SHOWS.includes(s.lampShow)) s.lampShow = "all";
   s.talkKeepDays = within(s.talkKeepDays, 0, KEEP_DAYS_MAX, KEEP_DAYS_MAX);
   s.talkManyQuiet = s.talkManyQuiet === true;
   s.traceKeep = s.traceKeep !== false;
@@ -144,6 +150,7 @@ export function migrateSettings(raw: unknown): CoachSettings {
   if (typeof s.aiBaseUrl !== "string") s.aiBaseUrl = "";
   if (typeof s.aiModelDeep !== "string") s.aiModelDeep = null;
   s.aiPhone = readDeviceAi(s.aiPhone);
+  s.aiKnown = readKnown(s.aiKnown);
   s.aiUsage = readUsage(s.aiUsage);
   s.aiDays = Array.isArray(s.aiDays) ? s.aiDays.filter(x => x && typeof x.day === "string") : [];
   if (!(s.aiBudget in BUDGETS)) s.aiBudget = "save";
@@ -215,11 +222,21 @@ export function noteCheck(s: CoachSettings, readyIds: string[]) {
 
 /** The user picked an AI tool ("Use this" in the setup, or the "Use" menu in the settings): that is their yes. */
 export function chooseAi(s: CoachSettings, id: string, model: string, ready: boolean | null) {
+  rememberAi(s); // the one you leave: its path and models are there when you come back
+  if (isProgram(id) && (id !== s.aiBackend || aiKey(s) !== aiKey({ ...s, aiModel: model }))) s.aiCommand = commandOf(s, id, model);
   s.aiBackend = id;
   s.aiModel = model;
   s.aiModelDeep = null; // another AI: its deep requests start with the same model again
   s.aiConsent = id !== "off";
   s.aiReady = id === "off" ? null : ready;
+}
+
+/** Use an AI that was set up before, with the program and the models it had (「换成它」). What is on its way goes on with the AI it was sent to. */
+export function switchAi(s: CoachSettings, k: AiPick) {
+  // Left from the card, it stays on the card: an address of your own too, also before its first answer in this version
+  rememberAi(s, s, s.aiConsent && s.aiBackend === "openai" && !!apiBase(s.aiBaseUrl));
+  Object.assign(s, { aiBackend: k.aiBackend, aiModel: k.aiModel, aiModelDeep: k.aiModelDeep, aiConsent: true, aiReady: true },
+    isProgram(k.aiBackend) ? { aiCommand: k.aiCommand } : { aiBaseUrl: k.aiBaseUrl });
 }
 
 /** "AI off" in the settings: nothing is sent any more, but the AI chosen before (and its model) stays for next time. */

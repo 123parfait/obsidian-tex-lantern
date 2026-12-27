@@ -21,13 +21,13 @@ export interface Suggestion {
   /** A kept answer brought back (its place was lost): which one. */
   kept?: number;
   /** An answer of an AI task: which version shows ([this one, how many]), and what it rests on (compared by the plugin). */
-  taskUi?: { versions?: [number, number]; rests?: { answer: string; sources?: readonly Source[]; marks?: readonly Mark[]; read?: readonly { path: string; name: string; heading: string }[] }; from?: SourcesHost };
+  taskUi?: { versions?: [number, number]; rests?: { answer: string; sources?: readonly Source[]; marks?: readonly Mark[]; read?: readonly { path: string; name: string; heading: string }[] }; from?: SourcesHost; /** Said in orange beside it (something is wrong). */ warns?: string[]; /** Said in gray beside it. */ says?: string[] };
   /** Text taken away first, outside undo, when this is accepted: the request typed for selected text (undo then gives back the text alone). */
   drop?: { from: number; to: number };
   /** Its hint is the only answer there is (the ";;" input box): never faded, never muted, shown even with hints off. */
   keepHint?: boolean;
-  /** Tab opens a review of the changes (AI rewrote selected text): the hint says so instead of "Tab to use it". */
-  reviews?: boolean;
+  /** AI rewrote selected text: what it changes there, shown right in it (editor/review.ts). */
+  changes?: { old: string; hunks: { from: number; to: number; old: string; insert: string; odd?: { gone: string[]; came: string[]; moved: boolean } }[]; whole: boolean; slip: boolean };
   /** How sure this is what you want, 0–100 (core/confidence.ts); left out = by its kind. */
   sure?: number;
   /**

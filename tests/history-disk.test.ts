@@ -126,4 +126,12 @@ await (async () => {
     await S.clear(); S.store.put(talk("y", "a.md", "after")); await S.flush();
     eq("全部清空 also clears what the other device wrote that was not read here yet", d.f.get(A)?.includes("from laptop"), false);
   }
+  {
+    // Seen in real Obsidian 12-27: text moved first (a write 15 s later), then an answer came: it waited along with it
+    const d = disk(), waits: number[] = [], h = new TaskHistory({ settings: () => s, talks: { get: () => undefined } as never, board: () => ({ list: () => [], get: () => undefined }) as never, io: folderIo(d.a, "d"), later: (_run, ms) => waits.push(ms) });
+    await h.load();
+    h.moved(); h.store.put(talk("n", "a.md", "new one")); h.saveSoon(); h.saveSoon(); h.moved();
+    eq("an answer does not wait for the slow write of moved places; asked for once", waits, [15000, 2000]);
+    await h.flush();
+  }
 })();

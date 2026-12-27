@@ -9,7 +9,8 @@ import { aiOffFor } from "../context/privacy";
 import { findAnchor } from "../core/anchor";
 import { type Wrote, aiParts, byAiAt } from "./ai-wrote";
 import type { Source, SourceNow } from "../core/source";
-import type { StaleAsk } from "./fresh-gate";
+import type { OtherAsk, StaleAsk } from "./fresh-gate";
+import type { NumbersAsk } from "./number-gate";
 export type { SourceNow } from "../core/source";
 
 export interface PlaceHost {
@@ -22,6 +23,10 @@ export interface PlaceHost {
   openText?(path: string): string | undefined;
   /** An answer rests on a sentence that was changed: 按新内容重算, or 仍插入旧答案? */
   askStale?(a: StaleAsk): void;
+  /** A number of the answer is not in the sentence AI quoted for it: 照样写进去, or 先不写? */
+  askOther?(a: OtherAsk): void;
+  /** A rewrite that goes in as one piece has other numbers than your text: 照样写进去, or 先不写? (number-gate.ts) */
+  askNumbers?(a: NumbersAsk): void;
   /** Open that note and light up these places in it; none = go to the heading. */
   showPlace?(path: string, to: { at?: [number, number][]; heading?: string; say?: "gone" | "changed" | "many" }): void;
 }

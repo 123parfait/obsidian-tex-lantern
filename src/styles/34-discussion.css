@@ -32,6 +32,9 @@
 .tl-talk.is-open .tl-talk-head { cursor: default; padding: 3px 10px; border-bottom: 1px solid var(--tl-talk-edge); }
 /* Under the box: clicking there goes on writing below it */
 .tl-talk-after { height: 1.2em; cursor: text; }
+/* Standing aside while you write elsewhere: as high as it was, a click opens it */
+.tl-talk.is-aside > .tl-talk-box { box-sizing: border-box; overflow: hidden; cursor: pointer; }
+.tl-talk.is-aside .tl-talk-status.is-ready { color: var(--color-green, #16a34a); font-weight: 600; }
 .tl-talk.is-line .tl-talk-after { height: 0.3em; }
 .tl-talk-mark { display: inline-flex; color: var(--interactive-accent); }
 .tl-talk-mark svg { width: 1.15em; height: 1.15em; }
@@ -130,6 +133,8 @@
 .tl-talk.is-picking .tl-talk-round.is-picked .tl-talk-s.is-lit.is-kept { background: color-mix(in srgb, var(--color-yellow, #e0ac00) 32%, transparent); }
 .tl-talk-tag.is-kept { border-color: color-mix(in srgb, var(--color-yellow, #e0ac00) 60%, transparent); color: var(--text-muted); }
 .tl-talk-tag.is-kept + .tl-talk-tag { margin-left: 0; }
+/* On a line of its own (a discussion in its tab): as wide as its words */
+.in-tab .tl-talk-round.tl-talk-round > .tl-talk-tag { flex: none; align-self: flex-start; width: fit-content; margin-left: 0; }
 /* Tab: what is kept, as it will go into the note */
 .tl-talk-basket { max-height: 14em; overflow-y: auto; padding: 3px 10px 4px; border-top: 1px dashed var(--tl-talk-edge); background: color-mix(in srgb, var(--color-yellow, #e0ac00) 7%, transparent); }
 .tl-talk-basket-head { font-size: 0.85em; color: var(--text-faint); }
@@ -164,7 +169,6 @@
 /* What the keys do in the conversation: said only while the cursor is in it */
 .tl-talk-roundkeys { display: none; padding: 0 10px 3px; font-size: 0.85em; color: var(--text-faint); }
 .tl-talk.is-picking .tl-talk-roundkeys { display: block; }
-.tl-talk-roundkeys.is-all { white-space: pre-line; }
 /* 已选 3 段 · 插入到 公式下方 · 预览: shown whenever something is kept (focus or not), gone when nothing is */
 .tl-talk .tl-talk-roundkeys.is-kept, .tl-panel-col .tl-talk.in-panel .tl-talk-roundkeys.is-kept, .tl-talk.in-tab .tl-talk-roundkeys.is-kept { display: flex; gap: 14px; align-items: baseline; color: var(--text-muted); }
 .tl-kept-n { color: var(--text-normal); }
@@ -183,13 +187,6 @@
 .tl-pending-b:hover { color: var(--text-normal); }
 .tl-pending-b.is-put { color: var(--color-purple, #8a5cf5); }
 .tl-pending-md { opacity: 0.6; }
-/* 逐处审阅: a mouse resting on a change offers 保留原文 / 接受 right above it */
-.tl-rv-new { position: relative; }
-.tl-rv-acts { display: none; position: absolute; left: 0; bottom: 100%; z-index: 5; white-space: nowrap; gap: 2px; padding: 2px; border-radius: 6px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); box-shadow: var(--shadow-s); font-size: 0.8em; line-height: 1.4; }
-.tl-rv-new:hover > .tl-rv-acts { display: inline-flex; }
-.tl-rv-act { cursor: pointer; padding: 0 6px; border-radius: 4px; color: var(--text-muted); text-decoration: none; }
-.tl-rv-act:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
-.tl-rv-act.is-take { color: var(--color-green, #2e9e5b); }
 .tl-pending-md > :first-child { margin-top: 0; }
 .tl-pending-md > :last-child { margin-bottom: 0; }
 .tl-talk-find, .tl-talk-find:focus { width: 100%; height: auto; padding: 0; border: none; box-shadow: none; outline: none; background: transparent; font: inherit; color: var(--text-normal); }

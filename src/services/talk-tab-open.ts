@@ -91,16 +91,17 @@ export function registerTalkTabs(p: TabPlugin, base: TalkBlockHost) {
     if (state.talk !== undefined) { const v = tabs.viewFor(state.talk); v?.dispatch({ effects: foldTalk.of(state.talk) }); }
   };
   const openTalkTab = (talk: number) => { const key = p.tasks.history.keyOf(talk); void open({ talk, ...(key ? { key } : {}) }, "note"); };
-  setTabHooks({ has: talk => !!leafOf(talk), reveal: talk => { const l = leafOf(talk); if (l) { void app.workspace.revealLeaf(l); app.workspace.setActiveLeaf(l, { focus: true }); } }, open: openTalkTab });
+  setTabHooks({ has: talk => !!leafOf(talk), reveal: talk => { const l = leafOf(talk); if (l) { void app.workspace.revealLeaf(l); app.workspace.setActiveLeaf(l, { focus: true }); } }, open: openTalkTab, close: talk => leafOf(talk)?.detach() });
 
   /** A follow-up typed while its note is closed: the note opens in the background, then it goes. */
   const host: TalkBlockHost = { ...tabs.host(base), followUp: (v, talk, text, pics, quote, files) => {
     if (tabs.viewFor(talk) || tabs.floating(talk)) return tabs.host(base).followUp(v, talk, text, pics, quote, files);
-    const note = p.tasks.talks.get(talk)?.note;
+    const note = p.tasks.talks.get(talk)?.note, h = p.tasks.history, key = h.nameOf(talk), f = p.tasks.follow;
     if (!note) return "no";
     void openNote(note).then(view => window.setTimeout(() => {
-      const went = view ? p.tasks.follow.followUp(tabs.viewFor(talk), talk, text, pics, quote, files) : "no";
-      if (went !== "sent" && went !== "queued") { p.tasks.follow.drafts.set(talk, text); new Notice(T("原文没能打开：问题留在输入框里", "Its note could not be opened: your question stays in the box")); }
+      const now = (key && (h.talkOf(key) ?? h.wasTalk(key))) || talk; // it may go on under another number by now
+      const went = view ? f.followUp(tabs.viewFor(now), now, text, pics, quote, files) : "no";
+      if (went !== "sent" && went !== "queued") { f.keep(now, { text, ...(pics ? { pics } : {}), ...(quote ? { quote } : {}), ...(files ? { files } : {}) }); new Notice(T("原文没能打开：问题留在输入框里", "Its note could not be opened: your question stays in the box")); }
     }, 300));
     return "queued";
   } };

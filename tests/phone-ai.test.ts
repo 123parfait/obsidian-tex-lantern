@@ -36,7 +36,7 @@ const anyAi = () => true;
   Object.assign(phone, { aiBackend: "openai", aiBaseUrl: "https://api.deepseek.com", aiModel: "deepseek-flash", aiConsent: true, aiReady: true });
   const saved = forFile(phone, true);
   eq("phone saves: the computer's choice is still in the plain fields", [saved.aiBackend, saved.aiModel, saved.aiConsent, saved.aiBaseUrl], ["codex", "", true, ""]);
-  eq("phone saves: its own choice goes to its own place", saved.aiPhone, { aiBackend: "openai", aiModel: "deepseek-flash", aiModelDeep: null, aiBaseUrl: "https://api.deepseek.com", aiConsent: true, aiReady: true });
+  eq("phone saves: its own choice goes to its own place", saved.aiPhone, { aiBackend: "openai", aiModel: "deepseek-flash", aiModelDeep: null, aiBaseUrl: "https://api.deepseek.com", aiConsent: true, aiReady: true, aiKnown: [] });
   eq("phone saves: nothing else changes", [saved.askTrigger, saved.fadeAfter, saved.version], [phone.askTrigger, phone.fadeAfter, phone.version]);
 
   // the file travels: each device reads its own
@@ -55,7 +55,7 @@ const anyAi = () => true;
   eq("phone, first time, computer on a web service: address filled in, still off until you say yes here", [web.aiBackend, web.aiBaseUrl, web.aiConsent], ["off", "https://api.moonshot.cn/v1", false]);
   // odd saved data
   eq("a program chosen for a phone (odd data) counts as off", forDevice(migrateSettings({ aiPhone: { aiBackend: "codex", aiConsent: true, aiReady: true } }), true, onPhone).aiBackend, "off");
-  eq("odd saved phone choices are cleaned", [readDeviceAi(5), readDeviceAi({ aiBackend: 1 }), readDeviceAi({ aiBackend: "openai", aiModel: 3, aiConsent: "yes", aiReady: "x" })], [null, null, { aiBackend: "openai", aiModel: "", aiModelDeep: null, aiBaseUrl: "", aiConsent: false, aiReady: null }]);
+  eq("odd saved phone choices are cleaned", [readDeviceAi(5), readDeviceAi({ aiBackend: 1 }), readDeviceAi({ aiBackend: "openai", aiModel: 3, aiConsent: "yes", aiReady: "x" })], [null, null, { aiBackend: "openai", aiModel: "", aiModelDeep: null, aiBaseUrl: "", aiConsent: false, aiReady: null, aiKnown: [] }]);
   eq("settings from 0.4.x load with no phone choice", migrateSettings({ version: 5, aiBackend: "claude" }).aiPhone, null);
 }
 
@@ -89,6 +89,7 @@ for (const lang of ["zh", "en"] as const) {
   eq(`phone settings draw, web service chosen (${lang})`, draw(), "");
   const names = drawn.map(r => r.name ?? "");
   eq(`phone settings: key, check and model rows; no program path (${lang})`, [names.includes("API key"), names.filter(n => /^(检测|Check)$/.test(n)).length, names.some(n => /程序路径|Program path/.test(n))], [true, 1, false]);
+  eq(`phone settings: 额度 has a row, as there is no light's menu (${lang})`, names.filter(n => /^(额度|Quota)$/.test(n)).length, 1);
 }
 setLang("zh");
 

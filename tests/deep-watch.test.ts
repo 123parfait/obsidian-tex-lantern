@@ -2,7 +2,7 @@
 // minutes and was cut; Claude writes while it thinks). Stopped while writing, what is whole so far is kept.
 import { eq } from "./harness";
 import { DEEP_IDLE, DEEP_MAX, runTask } from "../src/services/task-runner";
-import { talkStatus } from "../src/editor/talk-block";
+import { talkStatus } from "../src/editor/talk-status";
 
 const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 

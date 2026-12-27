@@ -3,7 +3,9 @@
 // whole: first the notes whose name, headings, tags or aliases have one of the words (Obsidian's own cache), then
 // the latest changed, at most READ_MAX of them.
 import { type App, TFile, getAllTags } from "obsidian";
-import { type FoundPart, type IndexedSection, type ScoredSection, indexNote, missingTerms, pickParts, termsIn } from "../context/find-parts";
+import { type FoundPart, type IndexedSection, type ScoredSection, FOUND_MAX, cutPart, indexNote, questionTerms, missingTerms, pickParts, termsIn } from "../context/find-parts";
+import { ATTACH_CHARS, attachText } from "../context/attached";
+import { namedNotes } from "../context/named-notes";
 import { aiOffFor } from "../context/privacy";
 import { T } from "../i18n";
 import type { RefScope } from "../context/scope";
@@ -40,7 +42,8 @@ export function slices(ms = SLICE_MS): () => Promise<void> {
   };
 }
 
-export type FindParts = (note: string, noteText: string, question: string, scope: RefScope) => Promise<FoundPart[]>;
+/** `asked`: the words of yours that may name a note (the question itself unless said). */
+export type FindParts = (note: string, noteText: string, question: string, scope: RefScope, asked?: string) => Promise<FoundPart[]>;
 
 /** The folder a note is in ("" = the top of the vault). */
 export const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -53,12 +56,26 @@ export function notesIn(app: App, note: string, scope: RefScope, aiOff: readonly
     && (scope !== "folder" || (dir ? f.path.startsWith(dir + "/") : true)));
 }
 
+/** The question names a note this range looks in (from the names alone: nothing is read). */
+export const namesNote = (app: App, note: string, question: string, scope: RefScope, aiOff: readonly string[]): boolean =>
+  scope !== "note" && !!question.trim() && namedNotes(question, notesIn(app, note, scope, aiOff).map(f => f.path)).paths.length > 0;
+
+/** A note the question names, whole (a long one: the paragraphs with words of the question first). */
+async function wholeNote(app: App, f: TFile, question: string): Promise<FoundPart> {
+  const raw = await app.vault.cachedRead(f), a = attachText(f.name, raw), long = a.cut ? attachText(f.name, raw, undefined, Infinity).text : a.text;
+  return { key: f.path + "#", path: f.path, name: a.name, heading: "", text: cutPart(long, questionTerms(question), ATTACH_CHARS), snippet: "", terms: [], named: true };
+}
+
 export function findHost(app: App, aiOff: () => readonly string[]): FindParts {
-  return async (note, noteText, question, scope) => {
+  return async (note, noteText, question, scope, asked = question) => {
     if (scope === "note") return [];
-    const want = missingTerms(question, noteText);
-    if (!want.length) return [];
     let files = notesIn(app, note, scope, aiOff());
+    const { paths, rest } = namedNotes(asked, files.map(f => f.path)), whole: FoundPart[] = [];
+    for (const p of paths.slice(0, FOUND_MAX)) { const f = files.find(x => x.path === p); if (f) whole.push(await wholeNote(app, f, asked)); }
+    // The others: for what the question says besides those names
+    const want = missingTerms(asked === question ? rest : question, noteText);
+    if (!want.length || whole.length >= FOUND_MAX) return whole;
+    files = files.filter(f => !paths.includes(f.path));
     if (files.length > READ_MAX) {
       const named = (f: TFile) => {
         const c = app.metadataCache.getFileCache(f), fm = c?.frontmatter as { aliases?: unknown } | undefined;
@@ -72,7 +89,7 @@ export function findHost(app: App, aiOff: () => readonly string[]): FindParts {
     for (const f of files) {
       for (const sec of await sectionsOf(app, f)) { all.push({ s: sec, terms: termsIn(want, sec) }); await turn(); }
     }
-    return pickParts(all, scope === "auto");
+    return [...whole, ...pickParts(all, scope === "auto")].slice(0, FOUND_MAX);
   };
 }
 

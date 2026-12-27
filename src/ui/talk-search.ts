@@ -15,7 +15,7 @@ import { openInTab } from "../editor/talk-tab-reg";
 import { foldTalk, openTalk } from "../editor/talk-ui";
 import { T } from "../i18n";
 import { placeWords } from "../editor/panel-dom";
-import { FREE_NOTE } from "../discuss/free-note";
+import { FREE_NOTE, noPlaceWords } from "../discuss/free-note";
 import type { lampsIn } from "../services/task-hosts";
 import type { TaskService } from "../services/task-service";
 import { ago, jumpTo, openKeptTalk } from "./recent-talks";
@@ -98,7 +98,7 @@ export class TalkSearchModal extends SuggestModal<Hit> {
     }
     for (const k of this.all ? h.store.list() : this.note ? h.store.inNote(this.note) : []) {
       if (seen.has(k.key)) continue;
-      out.push({ group: "past", key: k.key, note: k.note, where: k.lost ? T("原文位置已失效", "place gone") : ago(k.usedAt), request: k.title || k.rounds[0]?.request || k.source, kind: k.lost ? "lost" : "read", when: k.usedAt });
+      out.push({ group: "past", key: k.key, note: k.note, where: k.lost ? noPlaceWords(k) : ago(k.usedAt), request: k.title || k.rounds[0]?.request || k.source, kind: k.lost ? "lost" : "read", when: k.usedAt });
     }
     return out;
   }

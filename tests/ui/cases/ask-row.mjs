@@ -10,10 +10,10 @@ await page.keyboard.type(";;;"); await sleep(150);
 eq("request open with the row under it", [(await L("q", ".tl-askbox-ref")).length, (await L("q", ".tl-askbox-think"))[0], (await L("q", ".tl-askbox-sent")).length], [1, EN ? "Thinking · Auto ⌄" : "思考 · 自动 ⌄", 1]);
 await page.keyboard.type("为什么成立"); await sleep(80);
 const ref0 = (await L("q", ".tl-askbox-ref"))[0];
-eq("auto label: 会读：这一篇", ref0, EN ? "Reads: this note ⌄" : "会读：这一篇 ⌄");
+eq("auto label: 会读：自动（先这一篇）", ref0, EN ? "Reads: auto (this note first) ⌄" : "会读：自动（先这一篇） ⌄");
 await page.keyboard.down("Alt"); await page.keyboard.press("ArrowDown"); await page.keyboard.up("Alt"); await sleep(80);
 const rows = await page.evaluate(() => [...document.querySelectorAll(".menu .menu-item")].map(e => e.textContent));
-eq("Alt+↓: the 会读 menu alone (4 ranges + a line + the AI-off words, no thinking in it), auto ticked", [rows.length, rows[0].startsWith("✓")], [6, true]);
+eq("Alt+↓: the 会读 menu alone (4 ranges, 先问我 / 不用问, + the AI-off words, no thinking in it), auto ticked", [rows.length, rows[0].startsWith("✓")], [9, true]);
 await page.shot("scope-menu");
 await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await sleep(80);
 const ref1 = (await L("q", ".tl-askbox-ref"))[0];
@@ -35,4 +35,18 @@ await page.keyboard.press("Enter"); await sleep(150);
 const all = await L("sentAll");
 eq("Enter sends exactly what was shown", [all.length, all[0] === m?.pre], [1, true]);
 await page.shot("after");
+// A narrow note (user 12-27: 「页面收窄的话，enter 就在下面了」): one line, 发送 and × whole at its right end, the rest gives way
+{
+  await L("set", doc); await sleep(100); await page.keyboard.type(";;;"); await sleep(150); await page.keyboard.type("为什么成立"); await sleep(80);
+  const row = () => page.evaluate(() => { const r = document.querySelector(".tl-askbox-ctl"), b = r.getBoundingClientRect(), of = s => r.querySelector(s).getBoundingClientRect(); return { line: Math.round(b.height) < 30 && Math.abs(of(".tl-askbox-go").top - of(".tl-askbox-kind").top) < 4, go: of(".tl-askbox-go").width > 0, end: of(".tl-askbox-x").right <= b.right + 1 && of(".tl-askbox-go").right <= of(".tl-askbox-x").left + 1 }; });
+  const width = async w => { await page.evaluate(w => { document.getElementById("ed").style.width = w; }, w); await sleep(250); }, fine = { line: true, go: true, end: true };
+  for (const w of [560, 400, 300, 220, 170]) { await width(w + "px"); eq(`${w} px wide: one line, 发送 and × at its end`, await row(), fine); await page.shot("narrow-" + w); }
+  await page.click(".tl-askbox-more"); await sleep(150);
+  const under = await page.evaluate(() => [...document.querySelectorAll(".menu .menu-item")].map(e => e.textContent));
+  eq("what gave way is under ···: 会读, 思考, 发送预览", (EN ? ["Reads · ", "Thinking · ", "Preview"] : ["会读 · ", "思考 · ", "发送预览"]).map(x => under.some(y => y.includes(x))), [true, true, true]);
+  await page.keyboard.press("Escape"); await sleep(100);
+  await width("260px"); await page.evaluate(() => { document.activeElement.blur(); }); await sleep(100); await L("cur", 3); await sleep(300);
+  eq("the cursor somewhere else: 还没发 does not push them out", [await row(), (await L("q", ".tl-askbox-back")).length], [fine, 1]);
+  await page.shot("narrow-away"); await width("");
+}
 await finish();

@@ -4,19 +4,22 @@
 // What you can do with one: go there, keep its question or its answer in the note, save the whole discussion as a
 // note of its own, take it off its place, delete it, and link a lost one again where the cursor is. Nothing here
 // sends anything; only "delete" forgets a discussion, and only when you ask for it.
+import { roundCount } from "../discuss/round-count";
 import { isolateHistory } from "@codemirror/commands";
 import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { KeptRound } from "../discuss/history-format";
+import { noPlaceWords } from "../discuss/free-note";
 import { type Compared, asPut, forNote } from "../discuss/to-note";
 import type { LampKind } from "../editor/lamps";
 import { placeWords } from "../editor/panel-dom";
 import { unanchorTalk, talkAnchors } from "../editor/talk-anchors";
-import { openTalk } from "../editor/talk-ui";
+import { foldTalk, openTalk, talkUi } from "../editor/talk-ui";
 import { openTask, taskMarks } from "../editor/task-marks";
 import { type AiWrite, aiWrote } from "../editor/trace-mark";
 import { T } from "../i18n";
 import { lampsIn } from "./task-hosts";
+import { TalkTabs } from "./talk-tabs";
 import { relinkAt } from "./task-revive";
 import type { TaskService } from "./task-service";
 
@@ -42,32 +45,32 @@ export interface PastRow {
   rounds: number;
   /** Its newest answer ("" = none yet). */
   answer: string;
-  /** How many records of what it wrote into notes there are (AI 痕迹), and whether to delete them with it. */
-  traces?: number;
-  dropTraces?: boolean;
 }
 
 export type PastAct = "open" | "question" | "answer" | "note" | "unlink" | "delete" | "relink";
 
 const lastAnswer = (rounds: readonly (Compared & { asked?: boolean })[]) => { const r = [...rounds].reverse().find(x => !x.asked); return r ? forNote(r.answer, r) : ""; };
 
-/** The discussions of the note shown in this editor (see the top of the file). */
+/**
+ * The discussions of the note shown in this editor (see the top of the file). Each has exactly one row, whatever just
+ * happened to its text: the one of its place while it has one, else that of a discussion with no place (also in the
+ * moment before that is kept, and while it goes on in a tab).
+ */
 export function pastRows(t: TaskService, state: EditorState, note: string, now = Date.now()): PastRow[] {
   const rows: PastRow[] = [], here = new Set<string>();
   for (const l of lampsIn(t, state)) {
-    const key = t.history.keyOf(l.talk), rec = key ? t.history.store.get(key) : undefined, d = t.talks.get(l.talk);
+    const key = t.history.nameOf(l.talk), rec = key ? t.history.store.get(key) : undefined, d = t.talks.get(l.talk);
     if (key) here.add(key);
     rows.push({ ...(key ? { key } : {}), talk: l.talk, kind: l.kind, request: l.request || rec?.rounds[0]?.request || "", where: placeWords(state, l.to),
-      when: rec?.startedAt ?? now, to: l.to, rounds: d?.rounds.length ?? 0, answer: lastAnswer(d?.rounds ?? []) });
+      when: rec?.startedAt ?? now, to: l.to, rounds: roundCount(d?.rounds ?? []), answer: lastAnswer(d?.rounds ?? []) });
   }
   rows.sort((a, b) => (a.to ?? 0) - (b.to ?? 0));
-  const traces = (key?: string) => { const n = key ? t.history.store.adoptsOf(key).length : 0; return n ? { traces: n } : {}; };
-  for (const r of rows) Object.assign(r, traces(r.key));
   for (const k of note ? t.history.store.inNote(note) : []) {
-    if (here.has(k.key) || t.history.live(k.key)) continue;
+    const open = t.history.talkOf(k.key);
+    if (here.has(k.key) || (open !== undefined && t.places.viewOf(open))) continue;
     rows.push({ key: k.key, kind: k.place ? "lost" : "loose", ...(k.place && k.unsure ? { unsure: true } : {}), request: k.rounds[0]?.request || k.source,
-      where: !k.place ? T("没有关联位置", "not linked") : k.unsure ? T("位置不确定", "not sure where") : T("原文位置已失效", "its place is gone"),
-      when: k.startedAt, rounds: k.rounds.length, answer: lastAnswer(k.rounds), ...traces(k.key) });
+      where: noPlaceWords(k),
+      when: k.startedAt, rounds: roundCount(k.rounds), answer: lastAnswer(k.rounds) });
   }
   return rows;
 }
@@ -110,6 +113,19 @@ export interface PastDeps {
 export function pastAct(t: TaskService, deps: PastDeps, view: EditorView, row: PastRow, act: PastAct): boolean {
   const live = row.talk !== undefined && row.to !== undefined;
   const rec = row.key ? t.history.store.get(row.key) : undefined;
+  // Its text went a moment ago: kept as one with no place from now on, not only at the next saving
+  const open = live || !row.key ? undefined : t.history.talkOf(row.key), tab = open !== undefined && t.follow.floats.has(open);
+  if (open !== undefined && (act === "relink" || act === "answer")) {
+    const asked = t.desk.liveOf(open)?.state;
+    if (asked === "queued" || asked === "running") { deps.say?.(T("AI 还在回答，等它答完再关联", "AI is still answering: link it when the answer is back")); return false; }
+    if (!tab) t.history.lose(open);
+  }
+  /** Linked in this note: one open in a tab goes on there as the same discussion. */
+  const link = (on?: { from: number; to: number }) => {
+    if (!tab) return relinkAt(view, reviveDeps(t, deps), row.key!, on);
+    const r = new TalkTabs(t, { noteOf: v => deps.noteOf(v), lastEditor: () => view, say: s => deps.say?.(s), copy() { /* never without a note */ } }).link(open, on);
+    return typeof r === "number" ? "ok" : r === "nowhere" ? "empty" : "no";
+  };
   switch (act) {
     case "open": {
       if (!live) return false;
@@ -129,7 +145,7 @@ export function pastAct(t: TaskService, deps: PastDeps, view: EditorView, row: P
       const round = [...(rec?.rounds ?? t.talks.get(row.talk ?? NaN)?.rounds ?? [])].reverse().find(x => !x.asked);
       if (!t.gate.pass(view, round, undefined, { again: () => { pastAct(t, deps, view, row, act); } })) return false;
       const r = putLine(view, view.state.selection.main.head, row.answer, { kind: "insert", ...(row.talk !== undefined ? { talk: row.talk } : {}), ...(row.key ? { key: row.key } : {}) });
-      if (row.key) relinkAt(view, reviveDeps(t, deps), row.key, r);
+      if (row.key) link(r);
       return true;
     }
     case "note": {
@@ -146,24 +162,32 @@ export function pastAct(t: TaskService, deps: PastDeps, view: EditorView, row: P
       return true;
     }
     case "delete": {
-      if (row.talk !== undefined) { t.history.lose(row.talk); takeOff(t, view, row.talk); }
-      if (row.key) t.history.forget(row.key, !!row.dropTraces);
+      removeTalk(t, row);
       return true;
     }
     case "relink": {
       if (live || !row.key) return false;
-      const r = relinkAt(view, reviveDeps(t, deps), row.key);
+      const r = link();
       if (r === "empty") deps.say?.(T("先把光标放到要关联的那段文字上（或选中它）", "Put the cursor on the text to link it to (or select it) first"));
       return r === "ok";
     }
   }
 }
 
+/** Its record goes, for good; notes are not changed. A request of it at work stops. withTraces = the records of what it wrote into notes go too. */
+export function removeTalk(t: TaskService, what: { talk?: number; key?: string }, withTraces = false) {
+  const key = what.key ?? (what.talk === undefined ? undefined : t.history.nameOf(what.talk));
+  // Also as the talk it was before its place went: Ctrl+Z must not bring a deleted discussion back
+  for (const talk of new Set([what.talk, key && t.history.talkOf(key), key && t.history.wasTalk(key)])) if (typeof talk === "number") { t.history.lose(talk); t.follow.floats.delete(talk); for (const v of [...t.places.views]) takeOff(t, v, talk); t.talks.remove(talk); }
+  if (key) t.history.forget(key, withTraces);
+}
+
 /** The discussion leaves the note (its request at work is stopped; the note itself is not changed). */
 function takeOff(t: TaskService, view: EditorView, talk: number) {
   for (const m of view.state.field(taskMarks, false) ?? []) if (t.board.get(m.id)?.talk === talk) t.board.remove(m.id);
   if (view.state.field(talkAnchors, false)?.some(a => a.talk === talk)) view.dispatch({ effects: unanchorTalk.of(talk) });
+  if (view.state.field(talkUi, false)?.open.includes(talk)) view.dispatch({ effects: foldTalk.of(talk) });
   t.talks.remove(talk);
 }
 
-const reviveDeps = (t: TaskService, deps: PastDeps) => ({ history: t.history, board: () => t.board, talks: t.talks, noteOf: (v: EditorView) => deps.noteOf(v), placed: (id: number, from: number) => t.places.placed(id, from) });
+const reviveDeps = (t: TaskService, deps: PastDeps) => ({ history: t.history, board: () => t.board, talks: t.talks, noteOf: (v: EditorView) => deps.noteOf(v), placed: (id: number, from: number) => t.places.placed(id, from), carry: (from: number, to: number) => t.follow.carry(from, to) });

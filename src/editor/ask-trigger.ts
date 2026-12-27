@@ -2,7 +2,7 @@
 // committed. Only signs typed one right after the other count, never pasted ones or a ";" typed long ago.
 import { type EditorState, StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { type AskBoxHost, askBoxField, openBox } from "./ask-box";
+import { type AskBoxHost, askBoxField, askingHere, openBox } from "./ask-box";
 import { loneSign, placeAllows, signsOf, triggerAtEnd } from "./ask-sign";
 
 /** The signs typed last, one right after the other, ending at `end` (only keyboard input; anything else clears it). */
@@ -44,7 +44,7 @@ export function typedTrigger(host: AskBoxHost) {
    */
   const take = (view: EditorView, from: number, to: number, text: string): boolean => {
     const st = view.state;
-    if (st.field(askBoxField, false) || from !== to || !text) return false;
+    if (askingHere(st) || from !== to || !text) return false;
     const sign = signsOf(host.trigger());
     let k = text.length;
     while (k > 0 && sign(text.charAt(k - 1))) k--;
@@ -70,7 +70,7 @@ export function typedTrigger(host: AskBoxHost) {
 
   /** After an input method committed: the signs it put into the note are read now and taken out again. */
   const afterCompose = (view: EditorView) => {
-    if (view.composing || view.state.field(askBoxField, false)) return;
+    if (view.composing || askingHere(view.state)) return;
     const st = view.state, sel = st.selection.main;
     if (!sel.empty) return;
     const tail = st.field(tailField, false);

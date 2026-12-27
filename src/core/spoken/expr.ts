@@ -1,6 +1,8 @@
 // Reading one expression said in plain words (used by spoken.ts): sums of products of powers, with word operators,
 // functions, Greek letters, fractions in Chinese order, roots, marks over letters. Fails (null) on any word it does not know.
-import { Reader, cnNumber } from "./text";
+import { chineseNumber } from "../chinese-number";
+import { isEnglish } from "./english";
+import { Reader } from "./text";
 import { ATOM_KEYS, DIV_OPS, FUNCS, FUNC_GLUED, FUNC_KEYS, GREEK, GREEK_KEYS, JOINER_KEYS, MUL_OPS, REL_KEYS, STOPS, SUM_OPS, ATOMS, group, join, pow, sizeOfLast, unwrap } from "./expr-words";
 export { JOINERS, JOINER_KEYS, REL_KEYS } from "./expr-words";
 
@@ -69,7 +71,6 @@ class Expr extends Reader {
       parts.push(right);
     }
   }
-
 
   /** Parts side by side with no operator between them: "ωC", "2πf". */
   term(): string | null {
@@ -185,7 +186,7 @@ class Expr extends Reader {
     const rest = this.s.slice(this.i);
     let m: RegExpExecArray | null;
     if ((m = /^\d+(?:\.\d+)?/.exec(rest))) { this.i += m[0].length; return m[0]; }
-    if ((m = /^[零一二两三四五六七八九十百千万]+/.exec(rest))) { this.i += m[0].length; return String(cnNumber(m[0])); }
+    if ((m = /^[零一二两三四五六七八九十百千万]+/.exec(rest))) { this.i += m[0].length; return String(chineseNumber(m[0], { row: true }) ?? m[0]); }
     // LaTeX typed directly: \frac{a}{b}, \alpha
     if ((m = /^\\[A-Za-z]+(?:\{[^{}]*\})*/.exec(rest))) { this.i += m[0].length; return m[0]; }
     if (this.eat("(", "（")) { const e = this.sum(); return e !== null && this.eat(")", "）") ? `(${e})` : null; }
@@ -208,8 +209,8 @@ class Expr extends Reader {
     // A letter (with digits after it as its index: x1 → x_1), or two or three letters side by side (ab, xyz)
     if ((m = /^([A-Za-z])(\d+)/.exec(rest)) || (m = /^([A-Za-z])(?![A-Za-z])/.exec(rest))) { this.i += m[0].length; return this.call(m[2] ? `${m[1]}_${group(m[2])}` : m[1]); }
     // U_m, R_s, T_e: a capital with one of the usual index letters after it is a name with its index (Rt stays R·t)
-    if ((m = /^([A-Z])([mdqsepnrc])(?![A-Za-z])/.exec(rest)) && !(m[0] in FUNCS)) { this.i += 2; return this.call(`${m[1]}_${m[2]}`); }
-    if ((m = /^[A-Za-z]{2,3}(?![A-Za-z])/.exec(rest)) && !/^(?:of|to|as|by|and|the|for|is|in|from|with|over|sub|dot|bar|hat)$/.test(m[0])) { this.i += m[0].length; return m[0]; }
+    if ((m = /^([A-Z])([mdqsepnrc])(?![A-Za-z])/.exec(rest)) && !(m[0] in FUNCS)) { if (isEnglish(this.s, this.i, m[0])) return null; this.i += 2; return this.call(`${m[1]}_${m[2]}`); }
+    if ((m = /^[A-Za-z]{2,3}(?![A-Za-z])/.exec(rest)) && !/^(?:of|to|as|by|and|the|for|is|in|from|with|over|sub|dot|bar|hat)$/.test(m[0]) && !isEnglish(this.s, this.i, m[0])) { this.i += m[0].length; return m[0]; }
     return null;
   }
 

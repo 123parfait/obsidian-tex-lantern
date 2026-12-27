@@ -11,10 +11,8 @@ import { isolateHistory } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import type { KeptTalk } from "../discuss/history";
 import type { TalkBlockHost } from "../editor/talk-block";
-import { talkAnchors } from "../editor/talk-anchors";
 import { type AiWrite, aiWrote } from "../editor/trace-mark";
 import { draftOf } from "../editor/talk-draft";
-import { taskMarks } from "../editor/task-marks";
 import { T } from "../i18n";
 import { FREE_NOTE } from "../discuss/free-note";
 import { forNote } from "../discuss/to-note";
@@ -42,20 +40,14 @@ export interface TabDeps {
 
 /** A discussion that belongs to no note (新的讨论). */
 export { isFree, nameOf } from "../discuss/free-note";
-import { isFree, nameOf } from "../discuss/free-note";
+import { isFree, nameOf, noPlaceWords } from "../discuss/free-note";
 
 export class TalkTabs {
   private may: MayPut;
   constructor(readonly t: TaskService, private d: TabDeps) { this.may = mayPut(t, (_v, talk) => (this.floating(talk) ? null : this.viewFor(talk))); }
 
   /** The editor that holds a discussion at its place now (null = none open, or it has no place). */
-  viewFor(talk: number): EditorView | null {
-    const board = this.t.board;
-    for (const v of this.t.places.views) {
-      if (v.state.field(taskMarks, false)?.some(m => board.get(m.id)?.talk === talk) || v.state.field(talkAnchors, false)?.some(a => a.talk === talk)) return v;
-    }
-    return null;
-  }
+  viewFor(talk: number): EditorView | null { return this.t.places.viewOf(talk); }
   floating(talk: number): boolean { return this.t.follow.floats.has(talk); }
   /** The exact text the next question would send (发送预览). */
   promptFor(talk: number, draft: string, quote?: string, files?: Attached[]): string { return sentText(this.t.follow, this.viewFor(talk), talk, draft, quote, files); }
@@ -77,7 +69,7 @@ export class TalkTabs {
 
   /** Brings a kept discussion back with no place (it stays lost, or free, until you link it). */
   float(k: KeptTalk): number {
-    const id = nextLooseId(), t = this.t;
+    const t = this.t, id = t.history.wasTalk(k.key) ?? nextLooseId();
     t.talks.revive(id, k.note, id, { rounds: k.rounds, seen: k.seen, pick: k.pick, deep: k.mode === "deep" });
     if (k.unread) t.talks.unread(id, true);
     t.follow.floats.add(id);
@@ -159,6 +151,8 @@ export class TalkTabs {
     if (talk !== undefined && round !== undefined && !this.may(view, talk, round, part, () => this.putAt(view, put, how, w, part))) return false; // a note it rests on was changed: you are asked
     const sel = view.state.selection.main, name = nameOf(this.d.noteOf(view));
     if (how === "over") {
+      const typed = talk === undefined ? "" : (this.t.talks.get(talk)?.rounds ?? []).map(r => r.request).join("\n");
+      if (!this.t.numbers.pass({ old: view.state.sliceDoc(sel.from, sel.to), neu: put, asked: typed, r: talk === undefined || round === undefined ? undefined : this.t.talks.get(talk)?.rounds[round], text: part }, () => this.putAt(view, put, how, w, part), () => view.focus())) return false;
       view.dispatch({ changes: { from: sel.from, to: sel.to, insert: put }, selection: { anchor: sel.from + put.length }, userEvent: "input.lantern", scrollIntoView: true,
         annotations: [isolateHistory.of("full"), aiWrote.of({ ...w, kind: "rewrite", before: view.state.sliceDoc(sel.from, sel.to), parts: [[sel.from, sel.from + put.length]] })] });
       this.d.say(T(`已替换「${name}」里选中的文字`, `Replaced the selected text in “${name}”`));
@@ -186,7 +180,7 @@ export class TalkTabs {
    * 关联到笔记: a discussion with no place is linked where you are in the note you were in last. A new one with no
    * note moves to that note. The talk number changes (the tab follows by its kept name): returns the new one.
    */
-  link(talk: number): number | "busy" | "nowhere" | "no" {
+  link(talk: number, on?: { from: number; to: number }): number | "busy" | "nowhere" | "no" {
     // (when it cannot be linked after all it floats on under a new number too: the tab follows by the kept name)
     const t = this.t, h = t.history, key = h.keyOf(talk), view = this.d.lastEditor(), note = view ? this.d.noteOf(view) : "";
     if (!key || !this.floating(talk)) return "no";
@@ -198,7 +192,7 @@ export class TalkTabs {
     h.lose(talk);
     t.talks.remove(talk);
     const moved = rec.note === note || moveKept(h, key, note, t.host.settings().aiOffPaths);
-    const r = moved ? relinkAt(view, { history: h, board: () => t.board, talks: t.talks, noteOf: v => this.d.noteOf(v), placed: (id, from) => t.places.placed(id, from) }, key) : "no";
+    const r = moved ? relinkAt(view, { history: h, board: () => t.board, talks: t.talks, noteOf: v => this.d.noteOf(v), placed: (id, from) => t.places.placed(id, from) }, key, on) : "no";
     // Not linked after all (nothing to put it on, or it may not go into that note): it floats on as it was
     const now = r === "ok" ? h.talkOf(key) : undefined, next = now ?? this.float(h.store.get(key) ?? rec);
     this.carry(talk, next);
@@ -206,18 +200,15 @@ export class TalkTabs {
   }
 
   /** What you were typing goes along when a discussion becomes another talk number. */
-  carry(from: number, to: number) {
-    const f = this.t.follow;
-    for (const m of [f.drafts, f.pics, f.quotes, f.files, f.hows] as Map<number, unknown>[]) { if (m.has(from)) { m.set(to, m.get(from)); m.delete(from); } }
-  }
+  carry(from: number, to: number) { this.t.follow.carry(from, to); }
 
   /** Where a discussion is, in a few words (for the row under the tab's title). */
   whereOf(talk: number | undefined, key: string | undefined): { note: string; where: string; kind: "here" | "closed" | "lost" | "free" } {
     const rec = this.record(key), note = talk !== undefined ? this.t.talks.get(talk)?.note ?? rec?.note ?? "" : rec?.note ?? "";
     if (isFree(note)) return { note: "", where: "", kind: "free" };
-    if (talk !== undefined && this.floating(talk)) return { note, where: "", kind: "lost" };
+    if (talk !== undefined && this.floating(talk)) return { note, where: noPlaceWords(rec ?? { place: {} }), kind: "lost" };
     if (talk !== undefined && this.viewFor(talk)) return { note, where: "", kind: "here" };
-    return { note, where: "", kind: rec?.lost ? "lost" : "closed" };
+    return rec?.lost ? { note, where: noPlaceWords(rec), kind: "lost" } : { note, where: "", kind: "closed" };
   }
 }
 

@@ -3,7 +3,8 @@
 // it is), the second one opens a request right after the selected text (";;" and then what to change), and a third
 // makes it a deep one. Any other key after the first ";" goes in as usual: the selection is replaced by ";" and
 // that key, exactly what the editor would have done. Esc or Backspace gives the ";" up. Esc while writing the
-// request takes the request away and selects the text again. "；；" from a Chinese input method works the same.
+// request takes the request away and selects the text again. Enter gives the ";" up too: it never puts an empty line in
+// place of the text (user's bottom line: nothing of a note is changed unasked). "；；" from a Chinese input method works the same.
 // With no AI set up it is the same (user 12-26: ";;" had replaced the selected text there): the text stays, and the
 // request box opens and leads to the setup. Only with TeX Lantern off is ";" an ordinary key.
 import { EditorSelection, Extension, Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
@@ -90,6 +91,9 @@ function hold(view: EditorView, h: Held, note = "") {
     hint: note || T(`再打一个 ${sign} ：让 AI 改选中的 ${n} 个字（打别的字照常替换，Esc 退出）`, `Type ${sign} once more: AI changes the ${n} selected characters (any other key replaces them as usual, Esc to leave)`) }] })] });
 }
 
+/** AI is made ready after the key is done with: starting it may take a moment or fail, and the text must not depend on that. */
+const warmSoon = (host: SelGuardHost) => { window.setTimeout(() => host.warm?.(), 0); };
+
 /** The trigger is complete: the request starts right after the selected text, which stays where it is. */
 function open(host: SelGuardHost, view: EditorView, h: Held, typed: string): boolean {
   const text = view.state.doc.sliceString(h.from, h.to);
@@ -98,7 +102,7 @@ function open(host: SelGuardHost, view: EditorView, h: Held, typed: string): boo
   if (to <= from) {
     if (!openBoxFor(view, h.from, false, typed)) return false;
     view.dispatch({ effects: [holdEffect.of(null), clearEffect.of(null)] });
-    host.warm?.();
+    warmSoon(host);
     return true;
   }
   if (to - from > MAX_REWRITE) {
@@ -108,7 +112,7 @@ function open(host: SelGuardHost, view: EditorView, h: Held, typed: string): boo
   // The request box: nothing goes into the note, the text stays as it is and is only marked
   if (openBoxFor(view, to, false, typed, { from, to })) {
     view.dispatch({ effects: [holdEffect.of(null), clearEffect.of(null)] });
-    host.warm?.();
+    warmSoon(host);
     return true;
   }
   view.dispatch({
@@ -117,7 +121,7 @@ function open(host: SelGuardHost, view: EditorView, h: Held, typed: string): boo
     effects: [holdEffect.of(null), targetEffect.of({ from, to, end: to + typed.length })],
     userEvent: "input.type", scrollIntoView: true,
   });
-  host.warm?.();
+  warmSoon(host);
   return true;
 }
 
@@ -155,12 +159,23 @@ export function leave(view: EditorView): boolean {
   return true;
 }
 
+/**
+ * A sign typed over a selection, before the browser writes anything (12-27). With 40 lines or more selected it wrote the
+ * second ";" into our own hint instead of the note, the editor never heard of it, and the next Enter replaced the text.
+ */
+function beforeInput(host: SelGuardHost, view: EditorView, e: InputEvent): boolean {
+  if (e.inputType !== "insertText" || !e.data || e.isComposing) return false;
+  const at = view.state.field(selHold, false) ?? view.state.selection.main;
+  return onInput(host, view, at.from, at.to, e.data);
+}
+
 export function makeSelGuard(host: SelGuardHost): Extension {
   trigger = () => host.trigger();
   return [selHold, selTarget,
     EditorView.inputHandler.of((view, from, to, text) => onInput(host, view, from, to, text)),
+    Prec.highest(EditorView.domEventHandlers({ beforeinput: (e, view) => beforeInput(host, view, e) })),
     Prec.highest(keymap.of([
       { key: "Escape", run: leave },
-      { key: "Backspace", run: v => { if (!v.state.field(selHold, false)) return false; v.dispatch({ effects: [holdEffect.of(null), clearEffect.of(null)] }); return true; } },
+      ...["Backspace", "Enter"].map(key => ({ key, run: (v: EditorView) => { if (v.composing || !v.state.field(selHold, false)) return false; v.dispatch({ effects: [holdEffect.of(null), clearEffect.of(null)] }); return true; } })),
     ]))];
 }

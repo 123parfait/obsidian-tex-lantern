@@ -9,17 +9,18 @@ import { headingsAt } from "../context/identity";
 import { type Sent, inNote } from "../context/sent";
 import { tidyMarkdown } from "../core";
 import { type Anchor, anchorOf } from "../core/anchor";
-import type { Mark, Source } from "../core/source";
+import { numbersIn, sameNumber } from "../core/numbers";
+import { type Mark, OF_NUMBER, type Source } from "../core/source";
 import { type Talks, bareParts } from "../discuss/talks";
 import { T } from "../i18n";
 import type { RunHandle } from "../tasks/board";
 import type { Task } from "../tasks/types";
-import { type Checked, type CheckWith, type Cited, type Piece, checkAnswer, piecesWithTags, saidBefore, textOf } from "./answer-check";
+import { type Checked, type CheckWith, type Cited, type Piece, checkAnswer, holding, piecesWithTags, saidBefore, textOf, yourParts } from "./answer-check";
 import { aiParts, onlyByAi } from "./ai-wrote";
 import type { KeptAdopt } from "../discuss/history-format";
 import { type SourceFinder, isOld } from "./source-find";
 import { quotedIn, restsOnOld, taskPrompt, textsOf } from "./task-prompt";
-import { type RunnerHost, type Told, maySend, runTask } from "./task-runner";
+import { type RunnerHost, type Told, maySend, runTask, withOneAi } from "./task-runner";
 
 export interface CheckDeps {
   host: RunnerHost & { /** The text of a note as it is now (null = it is gone). Never asked for a note where AI is off. */ readNote?(path: string): Promise<string | null> };
@@ -38,7 +39,8 @@ const FIX_TIMEOUT = 60_000, FIX_TOKENS = 3000;
 const FIX_MAX = 12;
 
 /** Ask for one task, and check what comes back. */
-export async function runChecked(d: CheckDeps, t: Task, h: RunHandle): Promise<string> {
+export async function runChecked(deps: CheckDeps, t: Task, h: RunHandle): Promise<string> {
+  const d = { ...deps, host: withOneAi(deps.host) };
   const before = d.sources ? quotedIn(d.talks, t.talk) : []; // (nothing quoted so far: sent at once)
   if (before.length) await d.sources?.look(before);
   if (h.cancelled()) return "";
@@ -47,21 +49,24 @@ export async function runChecked(d: CheckDeps, t: Task, h: RunHandle): Promise<s
   let told: Told | undefined;
   const raw = await d.withPictures(t.id, t.round, taskPrompt(t, texts, d.talks, s, old), (prompt, images) => runTask(d.host, t, h, prompt, images, x => { told = x; }));
   if (!told || h.cancelled() || t.math) return raw; // a question back, or a formula: nothing to compare
-  const answer = tidyMarkdown(raw, { auto: true }).text, c: CheckWith = { sent: texts, ...wordsOf(t, texts, d.talks, old), typed: [t.request, t.asking, ...(d.talks.get(t.talk)?.rounds ?? []).map(r => r.request)].join("\n"), seen: [d.talks.seenIn(t.talk), told.seen].join("\n") };
+  const answer = tidyMarkdown(raw, { auto: true }).text, c: CheckWith = { sent: texts, ...wordsOf(t, texts, d.talks, old), ...(t.mode === "quick" && t.selected ? { rewriting: t.selected } : {}), typed: [...(d.talks.get(t.talk)?.rounds ?? []).map(r => r.request), t.asking, t.request].join("\n"), seen: [d.talks.seenIn(t.talk), told.seen].join("\n") };
   let pieces = piecesWithTags(answer, told.tags), got = checkAnswer(pieces, c);
   if (got.wrong.length && got.wrong.length <= FIX_MAX && texts.length) { pieces = await askAgain(d, t, h, pieces, got, c); got = checkAnswer(pieces, c); }
   if (h.cancelled()) return "";
-  const sources = await placed(d, t, texts, got.cited), marks = whole(t, texts, got.marks, textOf(pieces), c);
+  const sources = await placed(d, t, texts, got.cited), marks = whole(t, texts, got.marks, pieces, c);
   h.also({ sources, marks, loose: got.loose });
   return textOf(pieces);
 }
 
 /** What is said of an answer as a whole, when none of its parts says anything. */
-function whole(t: Task, texts: readonly Sent[], marks: Mark[], answer: string, c: CheckWith): Mark[] {
-  if (t.mode === "quick" || t.selected !== undefined || marks.some(m => m.is !== "number")) return marks;
+function whole(t: Task, texts: readonly Sent[], marks: Mark[], pieces: readonly Piece[], c: CheckWith): Mark[] {
+  if (t.mode === "quick" || t.selected !== undefined || marks.some(m => m.is === "plain")) return marks;
+  if (marks.some(m => !OF_NUMBER.has(m.is))) return [...marks, ...yourParts(pieces, marks, c)];
+  const answer = textOf(pieces);
   // Nothing went along: it can only be what AI knows. Something did, and AI did not say what it used: said as it is,
   // or, when all its numbers are known from this discussion, where those are from
-  return [{ from: 0, to: answer.length, is: texts.length ? saidBefore(answer, c) ?? "none" : "known" }, ...marks];
+  if (!texts.length) return [{ from: 0, to: answer.length, is: "known" }, ...marks];
+  return [{ from: 0, to: answer.length, ...(saidBefore(answer, c) ?? { is: "none" }) }, ...marks];
 }
 
 /**
@@ -85,7 +90,7 @@ function wordsOf(t: Task, texts: readonly Sent[], talks: Talks, old: ReadonlySet
   return { said, claimed: claimed.join("\n"), checked: checked.join("\n") };
 }
 
-/** Ask once more, only for the places that do not match. A place is replaced only when it matches better than before. */
+/** Ask once more, only for the places that do not match. A place is replaced only when it matches better than before, and never when a number that was right is gone from it. */
 async function askAgain(d: CheckDeps, t: Task, h: RunHandle, pieces: Piece[], got: Checked, c: CheckWith): Promise<Piece[]> {
   if (h.cancelled() || !maySend(d.host, t) || t.selected !== undefined) return pieces;
   const places = [...new Set(got.wrong.map(w => w.piece))], why = (k: number) => got.wrong.filter(w => w.piece === k).map(w => w.why);
@@ -97,7 +102,8 @@ async function askAgain(d: CheckDeps, t: Task, h: RunHandle, pieces: Piece[], go
   const fixes = readFixes(reply), out: Piece[] = [];
   pieces.forEach((p, k) => {
     const anew = places.includes(k) ? fixed(p, fixes.get(places.indexOf(k) + 1) ?? "") : null;
-    out.push(...(anew && checkAnswer(anew, c).wrong.length < why(k).length ? anew : [p]));
+    const now = anew ? numbersIn(textOf(anew), { words: true }) : [], kept = !!anew && holding(pieces, k, got).every(n => now.some(x => sameNumber(n, x) || sameNumber(x, n)));
+    out.push(...(anew && kept && checkAnswer(anew, c).wrong.length < why(k).length ? anew : [p]));
   });
   return out;
 }
@@ -125,9 +131,10 @@ async function placed(d: CheckDeps, t: Task, texts: readonly Sent[], cited: read
   const byAi = (path: string, text: string, quote: string) => { let p = ours.get(path); if (!p) ours.set(path, p = aiParts(text, d.wrote?.(path) ?? [])); return onlyByAi(text, quote, p); };
   for (const [i, c] of cited.entries()) {
     const id = i + 1;
-    if (c.known) { out.push({ ...c.known, id }); continue; }
+    const check = c.found ? "found" : "same";
+    if (c.known) { out.push({ ...c.known, id, check }); continue; }
     if (c.seen) { out.push({ id, kind: "image", path: "", name: T("图片", "Picture"), quote: "", check: "unable" }); continue; }
-    const s = texts[c.sent], base = { id, kind: s.kind, path: s.path, name: s.name, quote: c.quote, check: "same" };
+    const s = texts[c.sent], base = { id, kind: s.kind, path: s.path, name: s.name, quote: c.quote, check };
     let doc: Text | null = null, at: { from: number; to: number } | null = null;
     if (s.doc) { at = inNote(s, c.from, c.to); doc = at ? Text.of(lf(s.doc.sliceString(0)).split("\n")) : null; }
     else if (s.kind === "note" && s.path) { doc = await read(s.path); at = doc && only(doc, c.quote, s.heading); }

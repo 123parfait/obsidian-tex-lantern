@@ -15,12 +15,20 @@ export interface RelocateOpts {
   headsAt?: (pos: number) => string[];
   /** The answer that was taken there (it begins at the place): found again by its own words too. */
   answer?: string;
+  /** The place is a request's own point: it may stand right before text another one holds (an answer taken at the same place). */
+  point?: boolean;
 }
 
 /** The shortest piece of text that may find a place alone (shorter ones are too common to be sure of). */
 const ALONE = 12;
 /** How much of the text on one side is tried alone. */
 const SIDE = 24;
+
+/** Two requests stood at the very same place when they were kept (asked one after the other there): they stand there together again. */
+export function together(a: KeptPlace, b: KeptPlace): boolean {
+  const end = (p: KeptPlace) => p.at + (p.quote ?? "").length, before = (p: KeptPlace) => (p.left + (p.quote ?? "")).slice(-SIDE);
+  return end(a) === end(b) && a.right === b.right && before(a) === before(b);
+}
 
 const all = (doc: string, key: string): number[] => {
   const out: number[] = [];
@@ -39,7 +47,7 @@ const meaningful = (s: string) => s.replace(/\s+/g, "").length >= ALONE - 4;
  */
 export function relocate(doc: string, p: KeptPlace, o: RelocateOpts = {}): number | null {
   const quote = p.quote ?? "", held = o.held ?? [];
-  const free = (at: number) => !held.some(h => (h.from === h.to ? h.from === at : h.from < at + 1 && at < h.to));
+  const free = (at: number) => !held.some(h => (h.from === h.to ? h.from === at : (o.point ? h.from < at : h.from <= at) && at < h.to));
   // The note did not change since the place was kept: it is where it was (after the selected text it was about)
   if (p.sum && p.sum === noteSum(doc) && doc.startsWith(quote, p.at) && free(p.at + quote.length)) return p.at + quote.length;
   const sameHeads = (cands: number[]) => (o.headsAt && p.heads ? cands.filter(at => o.headsAt!(at).join("\n") === p.heads!.join("\n")) : []);

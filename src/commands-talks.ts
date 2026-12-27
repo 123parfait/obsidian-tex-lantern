@@ -72,16 +72,16 @@ export function registerTalkCommands(plugin: PluginContext) {
       if (view) toggleTraces(view);
     },
   });
-  // 灯痕: all → only what is still open → none → all (the same setting as under 高级)
+  // 灯痕: all → only what is still open → none → all (the same choice as in the menu of the light at the bottom right)
   plugin.addCommand({
     id: "discussion-marks",
-    name: T("切换讨论标记（灯痕）：全部 / 没处理完的 / 隐藏", "Switch discussion marks: all / still open / hidden"),
+    name: T("切换灯痕：全部 / 没处理完的 / 不显示", "Switch lantern marks: all / still open / none"),
     callback: async () => {
       const s = plugin.settings;
       s.lampShow = LAMP_SHOWS[(LAMP_SHOWS.indexOf(s.lampShow) + 1) % LAMP_SHOWS.length];
       await plugin.saveNow();
       redrawLamps(plugin.tasks.places.views);
-      new Notice(T("讨论标记（灯痕）：", "Discussion marks: ") + lampShowLabel(s.lampShow));
+      new Notice(T("灯痕：", "Lantern marks: ") + lampShowLabel(s.lampShow));
     },
   });
 }

@@ -12,7 +12,7 @@
 import { T } from "../i18n";
 import { platform } from "../platform";
 import { PickDir, PickItem, Picking, litOf, joinPicked, pickAll, pickExtend, pickFind, pickItems, pickMove, pickStep, pickTake, pickTo, pickToggle, pickedText } from "../tasks/pick";
-import { imeKey } from "./ime";
+import { imeKey, isHelp } from "./ime";
 import { keptWords, pickHint } from "./talk-pick-keys";
 import { basket } from "./talk-pick-basket";
 import { type DraftCtx, editsOf, restoreItem, startDraft, withEdits } from "./talk-draft";
@@ -246,12 +246,12 @@ export function pickKey(c: PickCtx, e: KeyboardEvent, key: string, plain: boolea
   if (mod && lower === "f" && keys) { find(c, keys, items); return "done"; }
   if (mod && lower === "z") return restoreItem(draftCtx(c.a, c.talk, c.answer), s.at) ? "done" : "no";
   if (e.altKey && !e.ctrlKey && !e.metaKey && (lower === "q" || e.code === "KeyQ")) { c.quote(part()); return "done"; }
+  if (plain && isHelp(key) && keys) { keys.dataset.all = keys.dataset.all === "1" ? "" : "1"; showHint(c); return "done"; }
   // Typing edits the lit sentence (a draft): picking and editing are two states (design baseline 1.0)
   if (key === "F2" || key === "Process" || (plain && key.length === 1 && key !== " ")) {
     startDraft(draftCtx(c.a, c.talk, c.answer), s.at, key.length === 1 ? key : "");
     return key === "Process" ? "no" : "done"; // an input method goes on into the draft
   }
-  if (key === "F1" && keys) { keys.dataset.all = keys.dataset.all === "1" ? "" : "1"; showHint(c); return "done"; }
   if (!plain) return "no";
   if (key === " ") { const to = pickToggle(s, items); set(to, to.picked.size < s.picked.size ? "drop" : "keep"); }
   else if (key === "Enter") { const to = pickTake(items, s, !e.shiftKey); set(to, e.shiftKey ? "drop" : "keep"); }

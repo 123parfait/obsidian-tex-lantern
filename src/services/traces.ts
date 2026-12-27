@@ -57,19 +57,22 @@ export class Traces implements TraceHost {
 
   /** The records of this note follow its anchors now. */
   sync(view: EditorView) {
-    const note = this.d.noteOf(view.state), live = anchorsIn(view.state), h = this.d.tasks().history;
+    const note = this.d.noteOf(view.state), live = anchorsIn(view.state), h = this.d.tasks().history, moved = new Set<string>();
     if (!note) return;
     for (const [id, a] of live) {
       if (!id.startsWith(TRACE)) continue;
       const k = id.slice(TRACE.length), rec = this.store().adopt(k) ?? this.gone.get(k);
       if (!rec) continue;
       const parts = partsOf(view.state, a), t = this.talkOf.get(k), key = rec.talk ?? (t !== undefined ? h.keyOf(t) : undefined);
+      if (parts.length && key && !this.store().adopt(k)) moved.add(key);
       if (parts.length && (!this.store().adopt(k) || rec.note !== note || !same(parts, rec.parts) || key !== rec.talk)) { this.store().putAdopt({ ...rec, note, parts, ...(key ? { talk: key } : {}) }); this.gone.delete(k); }
     }
     const was = this.shownIn(view, note);
-    for (const rec of this.store().adoptsIn(note)) if (was.has(rec.id) && !live.has(TRACE + rec.id)) { this.gone.set(rec.id, rec); this.store().dropAdopt(rec.id); }
+    for (const rec of this.store().adoptsIn(note)) if (was.has(rec.id) && !live.has(TRACE + rec.id)) { this.gone.set(rec.id, rec); this.store().dropAdopt(rec.id); if (rec.talk) moved.add(rec.talk); }
     this.shown.set(view, { note, ids: new Set(idsIn(live)) });
     h.saveSoon();
+    // Its discussion says where its answers went: a record that left, or came back with a redo, changes that
+    for (const key of moved) { const talk = h.talkOf(key); if (talk !== undefined) this.d.tasks().places.redraw(talk); }
   }
 
   may(state: EditorState) {

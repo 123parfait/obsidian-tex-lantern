@@ -1,7 +1,7 @@
 /* The request (spec v0.9 T1.4 「融进句子」): written in the line itself, the note's own font and line height. A purple
    ";;" (";;;" when asking) before the question, a dotted line under it says "a request, not your text", and one row
    of light words under that. No frame, no shadow, no background. */
-.tl-askbox { width: 0; min-width: 100%; padding: 0 0 4px; }
+.tl-askbox { position: relative; width: 0; min-width: 100%; padding: 0 0 4px; }
 .tl-askbox-line {
   display: flex; align-items: flex-start; gap: 0.35em;
   border-bottom: 1px dotted color-mix(in srgb, var(--text-accent) 55%, transparent);
@@ -17,6 +17,8 @@
 .tl-askbox-input:focus, .tl-askbox-input:focus-visible, .tl-askbox-input:hover { border: none; box-shadow: none; background: transparent; }
 .tl-askbox-input::placeholder { color: var(--text-faint); }
 .tl-askbox-say { font-size: var(--font-ui-smaller); color: var(--text-warning); }
+/* It waits while you write somewhere else: the key back, in the row before 发送 (it never covers the question, and nothing below moves) */
+.tl-askbox-back { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); pointer-events: none; }
 .tl-askbox-say:empty { display: none; }
 .tl-askbox-setup { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 /* the row of words: what you can use is in the normal text colour (T2: faint only for what only helps) */
@@ -30,25 +32,34 @@
 .tl-askbox-sep { color: var(--background-modifier-border); user-select: none; }
 .tl-askbox-think.is-high { color: var(--text-accent); }
 .tl-askbox-more.is-none, .tl-askbox-think.is-none { display: none; }
+/* One line, however narrow the note: 发送 and × stay at its end, the rest gives way step by step (editor/ask-fit.ts) */
+body:not(.is-mobile) .tl-askbox-ctl { flex-wrap: nowrap; }
+.tl-askbox-ctl > * { flex: none; }
+.tl-askbox-ctl.is-fit-sent .tl-askbox-sent, .tl-askbox-ctl.is-fit-think .tl-askbox-think, .tl-askbox-ctl.is-fit-kind :is(.tl-askbox-k:not(.is-on), .tl-askbox-dot) { display: none; }
+.tl-askbox-ctl.is-fit-kind .tl-askbox-ref { flex: 0 1 auto; min-width: 3.4em; overflow: hidden; text-overflow: ellipsis; }
+.tl-askbox-ctl.is-fit-kind .tl-askbox-back { flex: 0 1 auto; }
+.tl-askbox-ctl.is-fit-bare { gap: 0 0.5em; }
+.tl-askbox-ctl.is-fit-bare .tl-askbox-kind { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl-askbox-ctl.is-fit-bare :is(.tl-askbox-sep, .tl-askbox-ref) { display: none; }
 .tl-askbox-gap { flex: 1 1 auto; }
 .tl-askbox-go { color: var(--text-accent); }
 .tl-askbox-x { padding: 0 2px; }
 /* a phone: a bigger place to tap, the whole row stays visible */
-/* 会读 (user 12-22): passages of other notes found for the question, under the row; each goes unless × */
+/* The notes that go along, as chips under the question (user 12-26); 「以后都不用问」 beside them. The same chip under AI's 「还缺」 */
 .tl-askbox-found:empty { display: none; }
-.tl-askbox-found { margin: 4px 0 2px; font-size: var(--font-ui-smaller); }
-.tl-askbox-found-row { display: flex; align-items: baseline; gap: 0.6em; padding: 2px 4px; border-radius: 4px; line-height: 1.7; }
-.tl-askbox-found-row:hover { background: var(--background-modifier-hover); }
-.tl-askbox-found-ok { color: var(--color-green); flex: none; }
-.tl-askbox-found-name { color: var(--text-normal); flex: none; white-space: nowrap; }
-.tl-askbox-found-snip { color: var(--text-muted); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-askbox-found-snip mark { background: rgba(var(--color-yellow-rgb), 0.3); color: inherit; border-radius: 2px; padding: 0 1px; }
-.tl-askbox-found-where { color: var(--text-faint); flex: none; white-space: nowrap; }
-.tl-askbox-found-x { color: var(--text-muted); cursor: pointer; flex: none; padding: 0 4px; border-radius: 3px; }
-.tl-askbox-found-x:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
-.tl-askbox-found-hint { color: var(--text-muted); padding: 2px 4px; }
-.is-mobile .tl-askbox-found-where { display: none; }
-.is-mobile .tl-askbox-found-x { padding: 0 10px; font-size: var(--font-ui-small); }
+.tl-askbox-found { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 7px 0 5px; font-size: var(--font-ui-small); }
+.tl-found-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; box-sizing: border-box; height: auto; min-height: 0; margin: 0; padding: 2px 10px; border: 1px solid transparent; border-radius: 12px; box-shadow: none; font: inherit; font-size: var(--font-ui-small); line-height: 1.5; cursor: pointer; }
+.tl-found-chip.is-on { background: rgba(var(--color-purple-rgb), 0.13); color: var(--text-normal); }
+.tl-found-chip.is-off, button.tl-found-chip.is-off { background: transparent; border: 1px dashed var(--text-faint); color: var(--text-muted); }
+.tl-found-chip:hover, button.tl-found-chip.is-off:hover { border-color: var(--interactive-accent); color: var(--text-normal); }
+.tl-found-sign { flex: none; color: var(--text-accent); }
+.tl-found-chip.is-off .tl-found-sign, .tl-found-x { flex: none; color: var(--text-muted); }
+.tl-found-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-found-never, button.tl-found-never { height: auto; min-height: 0; margin: 0; padding: 0 2px; border: none; border-radius: 3px; background: none; box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-smaller); cursor: pointer; }
+.tl-found-never:hover, button.tl-found-never:hover { background: none; color: var(--text-normal); text-decoration: underline; }
+:is(.tl-found-chip, .tl-found-never):focus { outline: none; box-shadow: 0 0 0 1px var(--background-modifier-border-focus); }
+.is-mobile .tl-found-chip { padding: 6px 14px; border-radius: 18px; }
+.is-mobile .tl-found-never { padding: 6px 4px; font-size: var(--font-ui-small); }
 .tl-menu-hint { color: var(--text-muted); margin-left: 1.5em; float: right; font-size: var(--font-ui-smaller); }
 .tl-sent-row.is-parts .tl-sent-v { white-space: pre-line; }
 /* two rows: insert or ask, send and × in the first; what it reads and the rest in the second (iPhone test 12-23) */

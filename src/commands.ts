@@ -2,6 +2,7 @@
 import { Editor, Notice, Platform, apiVersion } from "obsidian";
 import { noteTrouble, troubles } from "./platform/trouble";
 import { extrasLeft } from "./discuss/extra";
+import { openQuota } from "./ui/quota-card";
 import { diagnosticsText } from "./services/diagnostics";
 import { EditorView } from "@codemirror/view";
 import type { PluginContext } from "./plugin-context";
@@ -90,6 +91,12 @@ function registerOtherCommands(plugin: PluginContext) {
       callback: () => new AiSetupModal(plugin).open(),
     });
   }
+  // What is left at the AIs set up here: also in the light's menu, which phones do not have
+  plugin.addCommand({
+    id: "quota",
+    name: T("额度：AI 还剩多少", "Quota: what is left at your AI"),
+    callback: () => { openQuota(plugin, activeDocument.querySelector<HTMLElement>(".tl-light")); },
+  });
   plugin.addCommand({
     id: "check-note",
     name: T("检查这篇笔记的格式", "Check this note's formatting"),
@@ -117,10 +124,8 @@ function registerOtherCommands(plugin: PluginContext) {
     id: "toggle",
     name: T("开关输入提示", "Toggle suggestions"),
     callback: async () => {
-      plugin.settings.enabled = !plugin.settings.enabled;
-      await plugin.saveNow();
+      await plugin.switchOn(!plugin.settings.enabled);
       new Notice("TeX Lantern: " + (plugin.settings.enabled ? T("已开启", "on") : T("已关闭", "off")));
-      plugin.paintLight();
     },
   });
   // 「复制诊断信息」 (code review 12-22): versions and recent problems by code, never anything of your notes

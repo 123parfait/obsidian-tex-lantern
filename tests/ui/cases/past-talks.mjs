@@ -1,4 +1,4 @@
-// The list of this note's discussions: tabs, keys, opening in place, delete in two clicks, relink.
+// The list of this note's discussions: tabs, keys, opening in place, delete (asked once more, from every place), relink.
 import { start } from "../kit.mjs";
 const { page, L, sleep, eq, finish } = await start("plugin", { width: 790, height: 560 });
 await page.evaluate(() => { document.getElementById("ed").style.height = "530px"; });
@@ -31,7 +31,7 @@ const rows = await L("pastRows");
 eq("以前的: the one whose place is gone, with 原文位置已失效 and 重新关联", rows.length === 1 && rows[0].includes("原文位置已失效") && rows[0].includes("重新关联"), true);
 await page.shot("past-2-earlier");
 await page.keyboard.press("ArrowRight"); await sleep(100);
-eq("→: what else can be done with it", await page.evaluate(() => [...document.querySelectorAll(".tl-past-act")].map(e => e.textContent)), ["关联到光标处", "问题放进正文", "回答放进正文", "保存为笔记", "删除讨论"]);
+eq("→: what else can be done with it", await page.evaluate(() => [...document.querySelectorAll(".tl-past-act")].map(e => e.textContent)), ["关联到光标处", "问题放进正文", "回答放进正文", "保存为笔记", "删除讨论…"]);
 await page.shot("past-3-acts");
 await page.keyboard.press("Escape"); await sleep(60);
 // relink it on the last line (the cursor goes there first)
@@ -47,4 +47,37 @@ await page.shot("past-4-opened");
 await page.keyboard.press("Escape"); await sleep(60);
 await L("past", false); await sleep(100);
 eq("closed: no list", await L("pastRows"), []);
+// ── deleting (user 12-26: 「哪有删除」): a bin in every row, on the title of the box, in the menu of the lantern; asked first
+const bin = s => page.evaluate(s => [...document.querySelectorAll(s)].map(b => { const st = getComputedStyle(b), r = b.getBoundingClientRect(); return st.opacity !== "0" && st.visibility === "visible" && r.width > 8 && !!b.querySelector("svg"); }), s);
+const ask = () => page.evaluate(() => { const m = document.querySelector(".modal"); return m ? { title: m.querySelector(".modal-title").textContent, text: m.querySelector(".modal-content").textContent, on: document.activeElement?.textContent } : null; });
+const button = async t => { await page.evaluate(t => [...document.querySelectorAll(".modal button")].find(b => b.textContent === t).click(), t); await sleep(150); };
+const note = await L("doc");
+await L("past", true); await sleep(200); await page.mouse.click(...(await L("pastAt", ".tl-panel-tab", 2))); await sleep(120);
+await page.mouse.move(5, 5); await sleep(150);
+const list = await L("pastRows");
+eq("以前的: every row shows its bin and ⋯ without pointing at it", [(await bin(".tl-past-row .tl-talk-remove")), await page.evaluate(() => [...document.querySelectorAll(".tl-past-more")].every(b => getComputedStyle(b).opacity === "1"))], [list.map(() => true), true]);
+await page.shot("past-5-bins");
+await page.mouse.click(...(await L("pastAt", ".tl-past-row .tl-talk-remove"))); await sleep(150);
+const a1 = await ask();
+eq("a click on it asks first, says the note stays; 取消 has the keys", [a1?.title, a1?.text.includes("笔记里的文字一个字都不动"), a1?.on], ["删除这个讨论？", true, "取消"]);
+await page.shot("past-6-ask");
+await button("取消"); eq("取消: nothing gone", (await L("pastRows")).length, list.length);
+await page.mouse.click(...(await L("pastAt", ".tl-past-row .tl-talk-remove"))); await sleep(150); await button("删除");
+eq("删除: that row is gone, the note as it was", [(await L("pastRows")).filter(r => r.includes("⋯")).length, await L("doc")], [list.length - 1, note]);
+await L("past", false); await sleep(100);
+// right click on a lantern: our menu, and the box does not open
+const lamps = await L("dots"), rc = async xy => { await page.mouse.click(...xy, { button: "right" }); await sleep(150); };
+await rc(lamps[0].xy);
+const items = await page.evaluate(() => [...document.querySelectorAll(".menu .menu-item")].map(e => e.textContent));
+eq("right click on a lantern: 打开讨论 … 删除讨论…, the box stays closed", [items[0], items.at(-1), await L("open")], ["打开讨论", "删除讨论…", 0]);
+await page.shot("past-7-lantern-menu");
+await page.keyboard.press("Escape"); await sleep(80);
+// the title of its box
+await page.mouse.click(...lamps[0].xy); await sleep(250); await page.mouse.move(5, 5); await sleep(200);
+eq("the title of an open box has the bin, always", await bin(".tl-talk-head .tl-talk-remove"), [true]);
+await page.mouse.click(...(await L("pastAt", ".tl-talk-head .tl-talk-remove"))); await sleep(150);
+const a2 = await ask();
+eq("…a question still at work: it says that it stops", a2?.text.includes("一起停下"), true);
+await button("删除"); await sleep(100);
+eq("…deleted: no box, one lantern fewer, the note as it was", [await L("open"), (await L("dots")).length, await L("doc")], [0, lamps.length - 1, note]);
 await finish();

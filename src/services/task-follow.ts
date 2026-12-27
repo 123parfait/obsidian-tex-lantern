@@ -9,6 +9,7 @@ import type { AskImage } from "../ai/provider";
 import { aboutAll, bodyStart } from "../context/identity";
 import { aiOffFor } from "../context/privacy";
 import { withBlock } from "../context/prompts";
+import { type RefScope, scopeOf as asRange } from "../context/scope";
 import { buildNext } from "../context/request";
 import { sentFiles, sentHere } from "../context/sent";
 import { talkAnchors } from "../editor/talk-anchors";
@@ -19,31 +20,20 @@ import type { Attached } from "../context/attached";
 import { refOf } from "./follow-sent";
 import { FREE_NOTE } from "../discuss/free-note";
 import { clipQuote } from "../context/quotes";
+import { TypedLines } from "./typed-lines";
 import { type FollowDeps, type FollowHow, type Followed, type Held, NO_NOTE, type Said } from "./follow-types";
 
-export class FollowUps {
-  /** The line you are typing in a discussion box: its words, its pictures, the part you quoted (kept when you leave the box). */
-  readonly drafts = new Map<number, string>();
-  readonly pics = new Map<number, AskImage[]>();
-  readonly quotes = new Map<number, string[]>();
-  /** The notes and text files put on the next question (at most ATTACH_MAX). */
-  readonly files = new Map<number, Attached[]>();
-  /** How the next question goes (chosen in a tab; none = as the discussion is). */
-  readonly hows = new Map<number, FollowHow>();
+export class FollowUps extends TypedLines {
   /**
    * Discussions with no place in an open note (a new one with no note, or one whose place is gone that you go on
    * with in a tab): their questions go with the rounds only, never with text of a note.
    */
   readonly floats = new Set<number>();
-  /** The follow-up of a discussion that waits for the round at work (one per discussion; on = the task it waits for). */
-  private ahead = new Map<number, Said & { on: number; got?: boolean }>();
-  /** Follow-ups that were not sent or got no answer, oldest first. */
-  private held = new Map<number, Held[]>();
   /** What the round at work was asked with (task → what you said), to keep it when that round fails or is stopped. */
   private sent = new Map<number, Said>();
   private nextId = 1;
 
-  constructor(readonly d: FollowDeps) {}
+  constructor(readonly d: FollowDeps) { super(); }
 
   queued(talk: number): string | undefined { return this.ahead.get(talk)?.text; }
   /** × on the waiting follow-up: you do not want it asked. */
@@ -51,7 +41,7 @@ export class FollowUps {
   heldIn(talk: number): readonly Held[] { return this.held.get(talk) ?? []; }
   /** Something of this discussion is not finished: typed and not sent, waiting, or not sent. */
   holds(talk: number): boolean { return !!this.drafts.get(talk)?.trim() || this.ahead.has(talk) || !!this.held.get(talk)?.length; }
-  clear() { this.hows.clear(); this.floats.clear(); this.drafts.clear(); this.pics.clear(); this.quotes.clear(); this.files.clear(); this.ahead.clear(); this.held.clear(); this.sent.clear(); }
+  clear() { this.forgetLines(); this.floats.clear(); this.sent.clear(); }
 
   /**
    * Enter in a discussion box. While a round is at work the follow-up waits for its answer (only one may wait: a
@@ -150,6 +140,9 @@ export class FollowUps {
   private scopeOf(talk: number): string | undefined {
     return this.hows.get(talk)?.ref ?? this.d.board().list().find(x => x.talk === talk && x.scope)?.scope ?? this.d.talks.get(talk)?.scope;
   }
+  /** The range of the next question, for its 「会读」: unknown is said as 自动, as both ask before another note goes. */
+  rangeOf(talk: number): RefScope { return asRange(this.scopeOf(talk) ?? "auto"); }
+  setHow(talk: number, how: FollowHow) { this.hows.set(talk, { ...this.hows.get(talk), ...how }); }
   private scoped(talk: number): { scope?: string } { const scope = this.scopeOf(talk); return scope ? { scope } : {}; }
 
   /** A follow-up asked from a box (not the first request of a discussion, not one typed on its request line). */

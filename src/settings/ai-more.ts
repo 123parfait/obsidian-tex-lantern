@@ -16,7 +16,6 @@ import { contextRows } from "./context-rows";
 import { PANEL_HEIGHT_KEY } from "../editor/panel-dom";
 import { VAULT_FOLDER, exportTalks, moveTalks, pickImport, storeOf } from "../services/talk-store";
 import { forgetAllReviews } from "../editor/review-keep";
-import { LAMP_SHOWS, type LampShow, lampShowLabel, redrawLamps } from "../editor/lamps";
 
 /** Days a discussion may be kept, as offered (any other number from older settings is shown as it is). */
 const KEEP_CHOICES = [0, 7, 30, 90, 365, KEEP_DAYS_MAX];
@@ -53,10 +52,6 @@ export function aiMoreRows(tab: RowsHost): Row[] {
       st.addButton(b => b.setButtonText(T("导出讨论记录", "Export discussions")).onClick(() => void exportTalks(p.app, p.tasks.history)));
       st.addButton(b => b.setButtonText(T("从备份导入…", "Import from a backup…")).onClick(() => pickImport(p.app, p.tasks.history)));
     } });
-  rows.push({ name: T("讨论标记（灯痕）", "Discussion marks"),
-    desc: T("提问的地方行尾的一盏小灯笼：紫色亮着在想、绿色有新回答、空心灰色已读、橙色带 ! 没写成、灰色熄灭已停止。点一下打开讨论，再点收起。只画在编辑界面上，不进笔记，复制、打印、导出都没有。",
-      "A small lantern at the end of the line where you asked: lit purple thinking, green new answer, hollow gray read, orange with ! failed, gray and unlit stopped. Click to open the discussion, again to fold it. Only drawn in the editor: never in your note, never copied, printed or exported."),
-    build: st => void addPicker(st, LAMP_SHOWS.map(v => ({ value: v, label: lampShowLabel(v) })), s.lampShow, v => { s.lampShow = v as LampShow; save(); redrawLamps(p.tasks.places.views); }) });
   rows.push({ name: T("AI 痕迹", "AI traces"), heading: true });
   rows.push({ name: T("记录 AI 写入的内容", "Keep a record of what AI writes in"),
     desc: T("AI 写进笔记的字（插入的回答、审阅里接受的修改）记下来自哪条讨论、当时的要求和位置，只存在你自己的设备上。平时看不到；命令「查看 AI 痕迹」才显示。只代表插件记录到的操作，不能用来判断谁写的。「这些地方不用 AI」里的笔记不会新增记录。",

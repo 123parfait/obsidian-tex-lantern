@@ -5,17 +5,14 @@
 //   local a model on this computer (Ollama, LM Studio): nothing leaves it
 //   off   no AI for now (formulas, tables and the typing help work the same)
 import { apiBase, nearby, presetOf, API_PRESETS } from "../ai/providers/openai";
+import { LOCAL_MODELS } from "../ai/providers/openai-services";
 import { getProvider, listProviders } from "../ai/providers";
 import { platform } from "../platform";
 import { type CoachSettings, aiOff, aiShown, chooseAi } from "./settings";
 
 export type AiWay = "cli" | "key" | "local" | "off";
 
-/** Local model programs and the address each listens on (OpenAI-compatible, plain http on this computer). */
-export const LOCAL_MODELS = [
-  { id: "ollama", name: "Ollama", base: "http://localhost:11434/v1", site: "https://ollama.com" },
-  { id: "lmstudio", name: "LM Studio", base: "http://localhost:1234/v1", site: "https://lmstudio.ai" },
-];
+export { LOCAL_MODELS };
 
 /** The ways this device offers: programs and local models only on a computer. */
 export const aiWays = (): AiWay[] => (platform.cli ? ["cli", "key", "local", "off"] : ["key", "off"]);

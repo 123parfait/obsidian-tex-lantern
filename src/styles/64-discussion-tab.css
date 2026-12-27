@@ -8,7 +8,7 @@
 .tl-tab-source { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tl-tab-row .tl-tab-source.is-lost { color: var(--color-orange, #e8a33d); }
 .tl-tab-row .tl-tab-source.is-link { color: var(--text-accent); }
-.tl-tab-place { color: var(--text-faint); }
+.tl-tab-place { color: var(--text-faint); white-space: pre; }
 .tl-tab-push { flex: 1; }
 .tl-tab-rename { flex: 1; min-width: 8em; font-size: var(--font-ui-medium); }
 .tl-tab-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -52,11 +52,14 @@ body:not(.is-mobile) .tl-tab-view:not(.is-touch) .tl-talk-round:not(.is-picked) 
 .tl-tab-empty { flex: 1; width: min(90%, 720px); margin: 0 auto; padding-top: 18vh; }
 .tl-tab-empty h2 { margin: 0 0 6px; font-size: 1.4em; }
 .tl-tab-hint { color: var(--text-muted); margin: 0; }
+.tl-tab-away button { margin-top: 14px; }
 .tl-tab-compose { flex: none; display: flex; align-items: flex-end; gap: 6px; width: min(90%, 720px); margin: 0 auto 14px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 14px; }
 .tl-tab-compose:focus-within { border-color: var(--interactive-accent); }
 .tl-tab-compose textarea { flex: 1; resize: none; border: none; box-shadow: none; background: transparent; font-size: var(--font-text-size, 16px); }
 .tl-tab-compose button { background: var(--interactive-accent); color: var(--text-on-accent); border-radius: 8px; padding: 4px 12px; font-size: var(--font-ui-small); }
 .tl-tab-say { width: 100%; font-size: var(--font-ui-smaller); color: var(--text-error); }
+/* Obsidian's status bar lies over the bottom right corner of the window: the box stays above it */
+body:not(.is-mobile) .tl-tab-view:not(.is-touch) :is(.tl-talk.in-tab .tl-talk-ask, .tl-tab-compose) { margin-bottom: 36px; }
 /* 回到原文: the text there is lit for a moment */
 .cm-line.tl-flash { animation: tl-flash 1.6s ease-out; border-radius: 3px; }
 @keyframes tl-flash { 0%, 30% { background: color-mix(in srgb, var(--color-yellow, #e0ac00) 30%, transparent); } 100% { background: transparent; } }

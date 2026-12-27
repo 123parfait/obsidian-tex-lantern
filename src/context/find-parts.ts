@@ -1,10 +1,11 @@
 // 「会读：…」 (user 12-22, replaces 「参考 · 只有问题/这一段/这一节/整篇」): what a request reads is chosen as a RANGE
 // of where to look, not a part to send whole:
-//   auto    this note; when the question names things this note does not have, the whole vault is searched
+//   auto    this note; when the question names things this note does not have, the whole vault is searched (found
+//           notes are asked about first, unless you said once that this vault need not ask; a note you name goes)
 //   note    this note only
 //   folder  this note, and passages found in this note's folder (and its subfolders)
 //   vault   this note, and passages found anywhere in the vault
-// Found passages go along without asking (inside the range you chose); each is listed under the question with ×.
+// What goes along is listed under the question before it is sent, each with ×.
 // Found here, on this computer, with no AI: the content words of the question (English words, Chinese two-character
 // pieces, numbers) that this note does NOT have are looked for in the headings and text of the other notes. A
 // passage is offered only when it brings at least two of them (or one long word / number), and each next one only
@@ -27,8 +28,10 @@ export interface FoundPart {
   text: string;
   /** A short piece of it for the line under the question. */
   snippet: string;
-  /** The words of the question it brings (to mark in the snippet). */
+  /** The words of the question it brings. */
   terms: string[];
+  /** The question names this note: the whole note goes along, with no click (context/named-notes.ts). */
+  named?: true;
 }
 
 /** At most this many passages go along. */

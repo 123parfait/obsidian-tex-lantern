@@ -1,52 +1,40 @@
-// T4 逐处审阅 in a real editor: the bar, hover 保留原文 / 接受, going to another note and back, after a restart.
+// AI rewrote selected text (user 12-27): the changes show right in the sentence, with the keys behind it; nothing of it
+// is in the note before Tab. A click on a change puts your words back there; an unasked number is orange.
 // variants: zh en dark
 import { start } from "../kit.mjs";
-const { page, L, sleep, eq, reload, EN, DARK, finish } = await start("plugin", { width: 900, height: 520 });
-await page.evaluate(() => localStorage.clear());
-const press = async (k, ms = 100) => { await page.keyboard.press(k); await sleep(ms); };
-const old = "实验中准确率为 94.2%，模型运行很快，数据也很干净。";
-const neu = "实验中准确率为 95.2%，模型运行非常快，数据同样很干净。";
-const doc = "# 结果\n\n" + old + "\n\n下一段。";
-const from = doc.indexOf(old), to = from + old.length;
-await L("set", doc); await sleep(80);
-await L("rewrite", from, to, "改得更通顺"); await sleep(80);
-await L("ok", "改得更通顺", neu); await sleep(200);
-await L("cur", to); await sleep(80);
+const { page, L, sleep, eq, EN, finish } = await start("plugin", { width: 900, height: 520 });
+const press = async (k, ms = 120) => { await page.keyboard.press(k); await sleep(ms); };
+const old = "实验中准确率为 94.2%，模型运行很快，数据也很干净。", neu = "实验中准确率为 95.2%，模型运行非常快，数据同样很干净。";
+const doc = "# 结果\n\n" + old + "\n\n下一段。", from = doc.indexOf(old), to = from + old.length;
+const ask = async (q, answer) => { await L("set", doc); await sleep(80); await page.focus(".cm-content"); await L("rewrite", from, to, q); await sleep(80); await L("cur", to); await L("ok", q, answer); await sleep(250); };
+const news = () => page.evaluate(() => [...document.querySelectorAll(".tl-rv-new.is-on")].map(e => e.textContent)), line = async () => (await L("q", ".tl-ans-line"))[0] ?? null;
+const at = sel => page.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, sel);
+const top = () => page.evaluate(() => [...document.querySelectorAll(".cm-line")].find(e => e.textContent.startsWith("下一段")).getBoundingClientRect().top);
+
+await L("set", doc); await sleep(100); const before = await top();
+await ask("改得更通顺", neu);
+eq("the changes show by themselves, nothing is written, no box over the text", [(await news()).length >= 3, await L("doc"), await L("q", ".tl-hint")], [true, doc, []]);
+eq("the keys and the number nobody asked for, behind the sentence", [/Tab.*Esc/.test(await line()), (await line()).includes("95.2%"), (await L("q", ".tl-rv-new.is-odd")).length], [true, true, 1]);
+eq("one wrapped line at most: the text below hardly moves", await top() - before < 60, true);
+await page.shot("1-changes");
+await page.mouse.click(...(await at(".tl-rv-new.is-odd"))); await sleep(150);
+eq("a click on the number: yours is back there, nothing is said any more", [(await news()).some(x => x.includes("95.2")), (await line()).includes("95.2%"), await L("doc")], [false, false, doc]);
+await page.shot("2-number-back");
 await press("Tab", 250);
-const bar = () => page.evaluate(() => document.querySelector(".tl-rv-bar")?.textContent ?? null);
-eq("Tab: the review bar, 1/3, an important change named", [/1 \/ 3/.test(await bar() ?? ""), /重要变化|important/.test(await bar() ?? "")], [true, true]);
-eq("nothing written yet", await L("doc"), doc);
-await page.shot("1-bar");
-// 看对照: the sentence of this change, before and after, under the bar
-await page.evaluate(() => { const b = document.querySelector(".tl-rv-b.is-compare"); b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); }); await sleep(150);
-eq("看对照: 原文 / 修改后 of this sentence (a number AI made up goes in as 数字待查, 0.5.3)", await page.evaluate(() => [...document.querySelectorAll(".tl-rv-side-t")].map(e => e.textContent)), ["实验中准确率为 94.2%，模型运行很快，数据也很干净。", `实验中准确率为 [${EN ? "number?" : "数字待查"}]，模型运行很快，数据也很干净。`]);
-await page.shot("1b-compare");
-await page.evaluate(() => { const b = document.querySelector(".tl-rv-b.is-compare"); b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); }); await sleep(100);
-// hover on another change → 保留原文 / 接受
-const other = await page.evaluate(() => { const r = document.querySelector(".tl-rv-new.is-other").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
-await page.mouse.move(...other); await sleep(150);
-eq("hover: 保留原文 / 接受 over that change", await page.evaluate(() => [...document.querySelectorAll(".tl-rv-new.is-other .tl-rv-acts")].some(a => getComputedStyle(a).display !== "none")), true);
-await page.shot("2-hover");
-const take = await page.evaluate(() => { const a = [...document.querySelectorAll(".tl-rv-new.is-other .tl-rv-act.is-take")].find(x => x.getBoundingClientRect().width > 0); const r = a.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
-await page.mouse.click(...take); await sleep(150);
-eq("接受 there: that one taken, the review goes on", [await page.evaluate(() => document.querySelectorAll(".tl-rv-new.is-taken").length), await bar() !== null], [1, true]);
-// another note in the same tab, then back: it goes on by itself
-await L("note", "# 别的笔记\n\n随便写写。", "b.md"); await sleep(150);
-eq("another note: no review there", await bar(), null);
-await L("note", doc, "a.md"); await sleep(250);
-eq("back: the review goes on where it was (the one taken still taken)", [await bar() !== null, await page.evaluate(() => document.querySelectorAll(".tl-rv-new.is-taken").length)], [true, 1]);
-// a restart: a new page with the same note → only a line to click
-await reload();
-await L("set", doc); await sleep(250);
-eq("after a restart: no review by itself, one line offered", [await bar(), await page.evaluate(() => document.querySelector(".tl-rv-offer")?.textContent ?? null)], [null, EN ? "🏮 A review was not finished · 1/3Go onDrop" : "🏮 有一轮修改尚未审完 · 1/3继续审阅放弃"]);
-eq("…and nothing written", await L("doc"), doc);
-await page.shot("3-offer");
-await page.evaluate(() => document.querySelector(".tl-rv-offer .tl-pending-b.is-put").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))); await sleep(200);
-eq("继续审阅: back in it, with what was taken", [await bar() !== null, await page.evaluate(() => document.querySelectorAll(".tl-rv-new.is-taken").length)], [true, 1]);
+eq("one Tab: written with your number, nothing left on screen", [(await L("doc")).includes("94.2%"), (await L("doc")).includes("非常快"), await news(), await line()], [true, true, [], null]);
+await page.keyboard.down("Control"); await press("z"); await page.keyboard.up("Control");
+eq("one Ctrl+Z: your text", await L("doc"), doc);
+
+// by keyboard: ← to the last change, Enter turns it
+await ask("更好读", neu);
+await press("ArrowLeft"); eq("←: a change is lit, Enter is named", [(await L("q", ".is-at")).length > 0, (await line()).includes("Enter")], [true, true]);
+await press("Enter"); eq("Enter: your words back there", (await L("q", ".tl-rv-mine")).length, 1);
 await press("Escape", 200);
-eq("Esc: what was taken goes in, once", (await L("doc")).includes("非常快") || (await L("doc")).includes("95.2%") || (await L("doc")).includes("同样"), true);
-// a second restart: nothing offered any more
-await reload();
-await L("set", doc); await sleep(250);
-eq("ended → not offered again", await page.evaluate(() => !!document.querySelector(".tl-rv-offer")), false);
+eq("Esc: closed, nothing written", [await news(), await L("doc")], [[], doc]);
+// its lantern: shows it again; once more: the discussion
+await page.mouse.click(...(await L("dots")).at(-1).xy); await sleep(300);
+eq("the lantern shows it again", [(await news()).length > 0, await L("open")], [true, 0]);
+await page.mouse.click(...(await L("dots")).at(-1).xy); await sleep(400);
+eq("a click on it while it shows: the discussion opens, nothing written", [await L("open"), await news(), await L("doc")], [1, [], doc]);
+await page.shot("3-discussion");
 await finish();

@@ -10,6 +10,7 @@ import { linkTabOutSkip } from "../features/markdown";
 import { matrixAt } from "./matrix-cells";
 import { renderPreviewInto } from "./widget";
 import { Ghost } from "./state";
+import { switched } from "./on-off";
 import { mayTakeKey, normalEditor } from "./guard";
 import type { StateField } from "@codemirror/state";
 
@@ -76,7 +77,7 @@ export function makeMathView(plugin: SettingsCtx, ghost: StateField<Ghost | null
     decorations: DecorationSet = Decoration.none;
     constructor(view: EditorView) { this.decorations = this.build(view); }
     update(u: ViewUpdate) {
-      if (u.docChanged || u.selectionSet || u.focusChanged || u.startState.field(ghost, false) !== u.state.field(ghost, false))
+      if (u.docChanged || u.selectionSet || u.focusChanged || u.startState.field(ghost, false) !== u.state.field(ghost, false) || u.transactions.some(t => t.effects.some(e => e.is(switched))))
         this.decorations = this.build(u.view);
     }
     build(view: EditorView): DecorationSet {

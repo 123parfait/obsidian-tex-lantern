@@ -4,9 +4,11 @@
 import { type App, Menu } from "obsidian";
 import { T } from "../i18n";
 import { platform } from "../platform";
+import { type RangePick, rangeWord, readWords, scopeChoices } from "../context/read-range";
 import type { RefScope } from "../context/scope";
 import { isFree, nameOf } from "../discuss/free-note";
-import { thinkItems, thinkWord } from "../editor/ask-ctl";
+import { refMenu, thinkItems, thinkWord } from "../editor/ask-ctl";
+import { askRemove, canRemove, removeWord } from "../editor/talk-remove";
 import type { ThinkPick } from "../tasks/types";
 import { SentModal } from "./sent-modal";
 import type { TabHost } from "./talk-tab";
@@ -35,7 +37,7 @@ export interface RowActs {
 export interface RowInfo {
   talk: number | undefined;
   key: string | undefined;
-  where: { note: string; kind: "here" | "closed" | "lost" | "free" };
+  where: { note: string; where: string; kind: "here" | "closed" | "lost" | "free" };
   paths: readonly string[];
   temp: boolean;
   fresh: boolean;
@@ -53,7 +55,7 @@ export function tabRow(row: HTMLElement, i: RowInfo, a: RowActs, view: { content
   const talk = i.talk;
   if (talk !== undefined) {
     if (i.where.kind === "free") button(row, "tl-tab-source is-link", T("关联笔记…", "Link to a note…"), () => a.link(talk), linkWords(a));
-    else if (i.where.kind === "lost") button(row, "tl-tab-source is-lost", T("原文位置已失效 · 重新关联", "Its place is gone · link again"), () => a.link(talk), linkWords(a));
+    else if (i.where.kind === "lost") button(row, "tl-tab-source is-lost", i.where.where.replace(/^[a-z]/, c => c.toUpperCase()) + T(" · 重新关联", " · link again"), () => a.link(talk), linkWords(a));
     else {
       const b = button(row, "tl-tab-source", "↗ " + nameOf(i.where.note), () => a.jump(talk), T("回到原文", "Back to its place"));
       const place = a.placeOf(talk);
@@ -90,10 +92,9 @@ function moreMenu(i: RowInfo, a: RowActs): Menu {
   m.addItem(x => x.setTitle(T("最近的讨论", "Recent discussions")).setIcon("history").onClick(() => a.recent()));
   m.addItem(x => x.setTitle(T("新的讨论", "New discussion")).setIcon("plus").onClick(() => a.newTalk(false)));
   m.addItem(x => x.setTitle(T("新的临时讨论", "New temporary discussion")).setIcon("plus-circle").onClick(() => a.newTalk(true)));
+  if (talk !== undefined && canRemove()) { m.addSeparator(); m.addItem(x => x.setTitle(removeWord()).setIcon("trash-2").setWarning(true).onClick(() => askRemove({ talk }))); }
   return m;
 }
-
-const SCOPES: [RefScope, () => string][] = [["auto", () => T("自动", "Auto")], ["note", () => T("这一篇", "This note")], ["folder", () => T("这个文件夹", "This folder")], ["vault", () => T("整个笔记库", "The whole vault")]];
 
 /** Under the follow-up box: 参考范围 ▾ (not for one with no place) · 思考 · 查看发送内容; the send button says so. */
 export function tabFoot(dom: HTMLElement, talk: number, th: TabHost, floating: boolean, app: App) {
@@ -102,13 +103,14 @@ export function tabFoot(dom: HTMLElement, talk: number, th: TabHost, floating: b
   dom.querySelector(".tl-talk-send")?.setText(T("发送 ↑", "Send ↑"));
   const foot = createDiv({ cls: "tl-tab-foot" });
   line.after(foot);
-  const f = th.tabs.t.follow, how = () => f.hows.get(talk) ?? {};
-  const set = (next: { ref?: RefScope; think?: ThinkPick }) => { f.hows.set(talk, { ...how(), ...next }); draw(); };
+  const f = th.tabs.t.follow, set = (next: { ref?: RefScope; think?: ThinkPick }) => { f.setHow(talk, next); draw(); };
+  const first = th.tabs.t.needs.ask, asks = () => first?.on() ?? true;
+  const range: RangePick = { choices: () => scopeChoices(th.tabs.t.needs.facts?.(th.tabs.t.talks.get(talk)?.note ?? ""), asks()), ...(first ? { ask: first } : {}), current: () => f.rangeOf(talk), pick: ref => set({ ref }) };
   const draw = () => {
     foot.empty();
-    if (!floating) button(foot, "tl-tab-chip", T("会读：", "Reads: ") + (SCOPES.find(s => s[0] === (how().ref ?? "auto"))?.[1]() ?? "") + " ▾", e => {
+    if (!floating) button(foot, "tl-tab-chip", readWords(range.current(), 0, asks()) + " ▾", e => {
       const m = new Menu();
-      for (const [s, word] of SCOPES) m.addItem(x => x.setTitle(word()).setChecked((how().ref ?? "auto") === s).onClick(() => set({ ref: s })));
+      refMenu(m, range, draw);
       m.showAtMouseEvent(e);
     }, T("下一次追问读哪里", "Where the next question reads"));
     // T2: 思考 opens a menu to choose from (a click no longer switches it on the spot)
@@ -120,7 +122,7 @@ export function tabFoot(dom: HTMLElement, talk: number, th: TabHost, floating: b
     button(foot, "tl-tab-chip", T("发送预览", "Preview"), () => {
       const q = f.quotes.get(talk), files = f.files.get(talk), draft = f.drafts.get(talk) ?? "";
       const prompt = th.tabs.promptFor(talk, draft, q?.length ? q.join("\n\n") : undefined, files);
-      const ref = floating ? T("只有这条讨论", "Only this discussion") : SCOPES.find(s => s[0] === (how().ref ?? "auto"))?.[1]();
+      const ref = floating ? T("只有这条讨论", "Only this discussion") : rangeWord(range.current(), asks());
       new SentModal(app, { prompt, ai: th.acts.aiName(), question: draft.trim(), ...(ref ? { ref } : {}) }, () => dom.querySelector<HTMLElement>(".tl-talk-input")?.focus()).open();
     });
     if (platform.touch) foot.addClass("is-touch");

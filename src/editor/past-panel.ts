@@ -2,7 +2,7 @@
 // discussions of this note in three tabs: 正在想 (at work or failed), 好了 (an answer you have not looked at: shown as
 // the side-by-side columns, editor/ready-panel.ts), 以前的 (read, stopped, or with no place in the note any more). A
 // line says what was asked, where it is (or "原文位置已失效" with 重新关联) and when. A click (or Enter) goes there and
-// opens it; ⋯ (or →) shows what else can be done with it. It never moves the cursor by itself and never changes the
+// opens it, Delete deletes it (asked first); ⋯ (or →) shows what else can be done with it. It never moves the cursor by itself and never changes the
 // note unless you click one of the actions that say so.
 import { Facet } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
@@ -11,6 +11,7 @@ import { T } from "../i18n";
 import type { PastAct, PastKind, PastRow } from "../services/note-talks";
 import { lampDot } from "./lamps";
 import { talkAnchors } from "./talk-anchors";
+import { askRemove, removeButton, removeWord } from "./talk-remove";
 import { taskMarks, taskRev } from "./task-marks";
 
 /** What the list needs of the task service. */
@@ -53,14 +54,14 @@ export function actLabel(a: PastAct): string {
     case "answer": return T("回答放进正文", "Answer into the note");
     case "note": return T("保存为笔记", "Save as a note");
     case "unlink": return T("取消关联", "Unlink");
-    case "delete": return T("删除讨论", "Delete");
+    case "delete": return removeWord();
   }
 }
 
 const day = (ms: number) => { const d = new Date(ms); return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 /** What the list asks of the panel it is in. */
-export interface PastOwner { close(): void; tab(t: PastTab): void }
+export interface PastOwner { close(): void; tab(t: PastTab): void; /** Other rows than before: the numbers on the tabs. */ changed(): void }
 
 export class PastList {
   rows: PastRow[] = [];
@@ -68,8 +69,8 @@ export class PastList {
   /** The line the keys are on (its index in the tab), and the one whose actions show. */
   at = 0;
   more: string | null = null;
-  /** Delete asks once more on the same line. */
-  sure: string | null = null;
+  /** The one of them the keys are on. */
+  private act = 0;
   private sig = "";
   private timer: number | null = null;
   constructor(readonly view: EditorView, private host: PastHost, private list: HTMLElement, private owner: PastOwner) {
@@ -91,8 +92,8 @@ export class PastList {
   /** Read the rows again; drawn again only when they changed (and when shown). */
   refresh(draw = true) {
     this.rows = this.host.rows(this.view);
-    const sig = JSON.stringify(this.rows) + this.tab + this.at + this.more + this.sure;
-    if (sig !== this.sig && draw) { this.sig = sig; this.draw(); }
+    const sig = JSON.stringify(this.rows) + this.tab + this.at + this.more;
+    if (sig !== this.sig && draw) { this.sig = sig; this.draw(); this.owner.changed(); }
   }
 
   focusSoon() { window.setTimeout(() => this.list.focus({ preventScroll: true }), 0); }
@@ -103,30 +104,32 @@ export class PastList {
     return this.count("fresh") ? "fresh" : this.count("think") ? "think" : "past";
   }
 
-  show(t: PastTab) { this.tab = t; this.at = 0; this.more = this.sure = null; this.sig = ""; this.refresh(); }
-  reset() { this.more = this.sure = null; this.sig = ""; if (this.timer !== null) { window.clearTimeout(this.timer); this.timer = null; } }
+  show(t: PastTab) { this.tab = t; this.at = 0; this.more = null; this.sig = ""; this.refresh(); }
+  reset() { this.more = null; this.sig = ""; if (this.timer !== null) { window.clearTimeout(this.timer); this.timer = null; } }
 
-  /** 「同时删除它留下的 AI 痕迹」 ticked for the discussion about to be deleted. */
-  private dropTraces = false;
   private set(change: () => void) { change(); this.sig = ""; this.refresh(); }
 
   private run(r: PastRow, a: PastAct) {
-    if (a === "delete" && this.sure !== this.idOf(r)) { this.set(() => { this.sure = this.idOf(r); }); return; }
-    const ok = this.host.act(this.view, a === "delete" && this.dropTraces ? { ...r, dropTraces: true } : r, a);
-    this.dropTraces = false;
-    this.set(() => { this.sure = null; if (ok && a !== "note") this.more = null; });
+    // A window asks first; the keys are back in the list after it
+    if (a === "delete") { askRemove(r, gone => { this.set(() => { if (gone) this.more = null; }); this.focusSoon(); }); return; }
+    const ok = this.host.act(this.view, r, a);
+    this.set(() => { if (ok && a !== "note") this.more = null; });
     if (ok && (a === "open" || a === "relink")) this.view.focus();
   }
 
   private key = (e: KeyboardEvent) => {
     if (e.isComposing) return;
     const rows = this.shown(), r = rows[this.at], stop = () => { e.preventDefault(); e.stopPropagation(); };
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") { stop(); this.set(() => { this.at = Math.max(0, Math.min(rows.length - 1, this.at + (e.key === "ArrowDown" ? 1 : -1))); this.sure = null; }); }
+    const acts = r && this.more === this.idOf(r) ? actsFor(r) : null;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { stop(); this.set(() => { this.more = null; this.at = Math.max(0, Math.min(rows.length - 1, this.at + (e.key === "ArrowDown" ? 1 : -1))); }); }
     else if (e.key === "Tab" && !e.altKey && !e.ctrlKey) { stop(); this.owner.tab(PAST_TABS[(PAST_TABS.indexOf(this.tab) + (e.shiftKey ? 2 : 1)) % 3]); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && r) { stop(); if (!e.repeat) this.run(r, "delete"); }
+    else if (acts && e.key === "Enter") { stop(); this.run(r, acts[Math.min(this.act, acts.length - 1)]); }
+    else if (acts && (e.key === "ArrowRight" || e.key === "ArrowLeft" && this.act > 0)) { stop(); this.set(() => { this.act = Math.max(0, Math.min(acts.length - 1, this.act + (e.key === "ArrowRight" ? 1 : -1))); }); }
     else if (e.key === "Enter" && r) { stop(); this.run(r, r.to !== undefined ? "open" : "relink"); }
-    else if ((e.key === "ArrowRight" || e.key === "ContextMenu") && r) { stop(); this.set(() => { this.more = this.more === this.idOf(r) ? null : this.idOf(r); }); }
+    else if ((e.key === "ArrowRight" || e.key === "ContextMenu") && r) { stop(); this.set(() => { this.act = 0; this.more = acts ? null : this.idOf(r); }); }
     else if (e.key === "ArrowLeft" && this.more) { stop(); this.set(() => { this.more = null; }); }
-    else if (e.key === "Escape") { stop(); if (this.more || this.sure) this.set(() => { this.more = this.sure = null; }); else this.owner.close(); }
+    else if (e.key === "Escape") { stop(); if (this.more) this.set(() => { this.more = null; }); else this.owner.close(); }
   };
 
   draw() {
@@ -143,18 +146,12 @@ export class PastList {
       row.createSpan({ cls: "tl-past-where" + (lost ? " is-lost" : ""), text: r.where });
       row.createSpan({ cls: "tl-past-when", text: day(r.when) });
       if (lost) this.button(row, "tl-past-relink", r.unsure ? T("指出是哪一处", "Show where") : T("重新关联", "Link again"), r.unsure ? T("有几处都像它：把光标放在对的那一处（或选中那段文字）再点", "Several places look like it: put the cursor on the right one (or select that text), then click") : T("关联到光标所在的地方（或选中的文字）", "Link it where the cursor is (or to the selected text)"), () => this.run(r, "relink"));
-      this.button(row, "tl-past-more", "⋯", T("更多（→）", "More (→)"), () => this.set(() => { this.at = i; this.more = this.more === id ? null : id; }));
+      this.button(row, "tl-past-more", "⋯", T("更多（→）", "More (→)"), () => this.set(() => { this.at = i; this.act = 0; this.more = this.more === id ? null : id; }));
+      removeButton(row, b => b.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); this.set(() => { this.at = i; }); this.run(r, "delete"); }));
       row.addEventListener("pointerdown", e => { if ((e.target as HTMLElement).closest("button")) return; e.preventDefault(); this.set(() => { this.at = i; }); this.run(r, lost ? "relink" : "open"); });
       if (this.more !== id) return;
       const acts = list.createDiv({ cls: "tl-past-acts" });
-      for (const a of actsFor(r)) this.button(acts, "tl-past-act" + (a === "delete" ? " mod-warning" : ""), a === "delete" && this.sure === id ? T("确定删除？再点一次", "Delete? Click again") : actLabel(a), actLabel(a), () => this.run(r, a));
-      // what it wrote into notes stays (「原讨论已删除」) unless you tick this
-      if (this.sure === id && r.traces) {
-        const l = acts.createEl("label", { cls: "tl-past-traces" }), box = l.createEl("input", { attr: { type: "checkbox", tabindex: "-1" } });
-        box.checked = this.dropTraces;
-        box.addEventListener("change", () => { this.dropTraces = box.checked; });
-        l.appendText(T(`同时删除它留下的 AI 痕迹（${r.traces} 处）`, `Also delete the AI traces it left (${r.traces})`));
-      }
+      actsFor(r).forEach((a, k) => this.button(acts, "tl-past-act" + (k === this.act ? " is-at" : "") + (a === "delete" ? " mod-warning" : ""), actLabel(a), actLabel(a), () => this.run(r, a)));
     });
     list.querySelector(".tl-past-row.is-at")?.scrollIntoView?.({ block: "nearest" });
   }

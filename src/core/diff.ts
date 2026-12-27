@@ -4,6 +4,7 @@
 // six in ten) or the order of sentences changed, it is one change for the whole text (compared above/below).
 // No editor here: offsets are into the old text.
 import { importantOf } from "./important";
+import { numberChanges } from "./number-changes";
 
 export interface Change {
   /** [from, to) of the old text it replaces (from === to: words added there). */
@@ -88,13 +89,43 @@ function myers(a: string[], b: string[]): ("=" | "-" | "+")[] | null {
   return [];
 }
 
+/**
+ * Why one change is important, read with the words right beside it: of "15 克" → "15 毫升" only the unit changed, and
+ * "克" alone says nothing (12-26). The words beside are the same on both sides, so they add no reason of their own.
+ */
+function whyOf(text: string, from: number, to: number, insert: string): string[] {
+  const left = /[^，。；、,;\n$[\]]{0,14}$/.exec(text.slice(Math.max(0, from - 14), from))![0], right = /^[^，。；、,;\n$[\]]{0,14}/.exec(text.slice(to, to + 14))![0];
+  return importantOf(left + text.slice(from, to) + right, left + insert + right);
+}
+
+/** Longer texts than this are not compared as a whole first. */
+const LONG = 4000;
+/** The sentence a change stands in, or the row of a table: what a number there is said of does not reach further, and a long review stays quick. */
+function around(text: string, from: number, to: number): [number, number] {
+  const line = from ? text.lastIndexOf("\n", from - 1) + 1 : 0, ends = /^\s*\|/.test(text.slice(line, line + 20)) ? /\n/ : /[。；;!?！？\n]/;
+  let a = from, b = to;
+  while (a > 0 && !ends.test(text[a - 1])) a--;
+  while (b < text.length && !ends.test(text[b])) b++;
+  return [a, b];
+}
+/**
+ * A change that leaves the digits and says them of something else (每公斤 10 元 → 每斤 10 元, 每天 and 每周 changed round)
+ * must be looked at too: is it only this one that is taken, is a number of its sentence another one?
+ */
+function saidElse(old: string, neu: string): (r: { from: number; to: number; ins: string }) => boolean {
+  if (old.length <= LONG && !numberChanges(old, neu)) return () => false;
+  return r => { const [a, b] = around(old, r.from, r.to); return numberChanges(old.slice(a, b), old.slice(a, r.from) + r.ins + old.slice(r.to, b)) !== null; };
+}
+/** …and all of it as one change. */
+const whyAll = (old: string, neu: string): string[] => { const why = importantOf(old, neu); return why.length || !numberChanges(old, neu) ? why : ["数字"]; };
+
 const isWord = (u: string) => /\S/.test(u) && !/^[\s\p{P}]+$/u.test(u);
 
 /** The changes from `old` to `neu`, one or two words apart joined into one. */
 export function changesOf(old: string, neu: string): Changes {
   if (old === neu) return { changes: [], whole: false };
   const a = units(old), b = units(neu), ops = steps(a, b);
-  if (!ops) return { changes: [{ from: 0, to: old.length, old, insert: neu, why: importantOf(old, neu) }], whole: true };
+  if (!ops) return { changes: [{ from: 0, to: old.length, old, insert: neu, why: whyAll(old, neu) }], whole: true };
   // runs of changes, in old-text offsets
   type Run = { from: number; to: number; ins: string; gapAfter: string[] };
   const runs: Run[] = [];
@@ -118,6 +149,7 @@ export function changesOf(old: string, neu: string): Changes {
   // most of it is new, or sentences moved (several sentences, every one of them touched): one change for the whole
   const sentences = old.split(/[.!?。！？]+\s*/).filter(s => s.trim()).length;
   const moved = sentences >= 3 && runs.length >= sentences && changed > (old.length + neu.length) * 0.45;
-  if (changed > (old.length + neu.length) * 0.6 || moved) return { changes: [{ from: 0, to: old.length, old, insert: neu, why: importantOf(old, neu) }], whole: true };
-  return { changes: runs.map(r => ({ from: r.from, to: r.to, old: old.slice(r.from, r.to), insert: r.ins, why: importantOf(old.slice(r.from, r.to), r.ins) })), whole: false };
+  if (changed > (old.length + neu.length) * 0.6 || moved) return { changes: [{ from: 0, to: old.length, old, insert: neu, why: whyAll(old, neu) }], whole: true };
+  const otherwise = saidElse(old, neu);
+  return { changes: runs.map(r => { const why = whyOf(old, r.from, r.to, r.ins); return { from: r.from, to: r.to, old: old.slice(r.from, r.to), insert: r.ins, why: why.length || !otherwise(r) ? why : ["数字"] }; }), whole: false };
 }

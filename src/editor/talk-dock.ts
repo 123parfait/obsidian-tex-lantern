@@ -13,7 +13,8 @@ import { T } from "../i18n";
 import { lampDot } from "./lamps";
 import { KEYS_OPEN, keysHeight, onKeys, overKeys } from "./over-keys";
 import { press } from "./press";
-import { type TalkBlockHost, boxFor, talkStatus } from "./talk-block";
+import { type TalkBlockHost, boxFor } from "./talk-block";
+import { roundsWord, talkStatus } from "./talk-status";
 import { foldTalk, talkPlaces, talkUi } from "./talk-ui";
 import { inTab, keepCaret, openInTab, tabsOn } from "./talk-tab-reg";
 
@@ -103,7 +104,7 @@ class Dock {
     const head = this.el?.querySelector<HTMLElement>(".tl-dock-head");
     if (!head) return;
     const v = this.host.view(this.talk), busy = v.live?.state === "running" || v.live?.state === "queued";
-    const title = v.rounds[0]?.request ?? v.live?.asking ?? "", status = busy || v.live?.state === "failed" || v.asks ? talkStatus(v) : v.rounds.length > 1 ? T(`${v.rounds.length} 轮`, `${v.rounds.length} rounds`) : "";
+    const title = v.rounds[0]?.request ?? v.live?.asking ?? "", status = busy || v.live?.state === "failed" || v.asks ? talkStatus(v) : roundsWord(v);
     const now = [title, busy, this.place, canTurn(this.win)].join("|"), word = head.querySelector<HTMLElement>(".tl-dock-status");
     if (head.dataset.now === now && word) { if (word.textContent !== status) word.setText(status); return; }
     head.dataset.now = now;

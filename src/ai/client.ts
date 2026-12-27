@@ -3,8 +3,9 @@ import { getProvider, listProviders } from "./providers";
 import { LANG } from "../i18n";
 import { AiKind, AiUsage, DayStat, UsageBook } from "./usage";
 import type { AskImage, Effort } from "./provider";
+import { type AiPick, aiKey, pickOf } from "./which";
 
-export interface AiSettings { aiBackend: string; aiCommand: string; aiModel: string; aiBaseUrl: string }
+export type AiSettings = Omit<AiPick, "aiModelDeep"> & Partial<Pick<AiPick, "aiModelDeep">>;
 
 export interface AiAnswer { replace: number; insert: string; hint: string }
 
@@ -73,6 +74,8 @@ export interface AskHow {
   effort?: Effort;
   /** Another model than the one in the settings for this request (deep requests may have their own). */
   model?: string;
+  /** Another AI than the one chosen now: a request goes on with the AI it began with, also when you switch meanwhile. */
+  ai?: AiPick;
   /** An AI task: may run next to another request. */
   parallel?: boolean;
   /** The longest answer to ask for, in tokens (web APIs). */
@@ -91,12 +94,14 @@ export interface AskHow {
 export class AiClient {
   /** Today's numbers and the trend (saved in the settings). */
   readonly usage: UsageBook;
-  constructor(private settings: () => AiSettings & { aiUsage: AiUsage; aiDays: DayStat[] }, onUse: () => void = () => {}, private key: () => string = () => "") {
+  constructor(private settings: () => AiSettings & { aiUsage: AiUsage; aiDays: DayStat[] }, onUse: () => void = () => {}, private key: (base: string) => string = () => "", private worked: (ai: AiPick) => void = () => {}) {
     this.usage = new UsageBook(settings, onUse);
   }
 
-  private provider() {
-    const id = this.settings().aiBackend;
+  /** The AI chosen now, as it stands. */
+  chosen(): AiPick { const s = this.settings(); return pickOf({ ...s, aiModelDeep: s.aiModelDeep ?? null }); }
+
+  private provider(id: string) {
     if (id === "off") throw new Error("AI 已关闭");
     const p = getProvider(id);
     if (!p) throw new Error("Unknown AI backend: " + id);
@@ -109,9 +114,9 @@ export class AiClient {
    */
   async ask(prompt: string, how: AskHow | number = {}): Promise<string> {
     const h = typeof how === "number" ? { timeoutMs: how } : how;
-    const s = this.settings(), kind = h.kind ?? "manual", book = this.usage;
-    const provider = this.provider();
-    book.sent(kind, !!h.auto);
+    const s = h.ai ?? this.chosen(), who = aiKey(s), kind = h.kind ?? "manual", book = this.usage;
+    const provider = this.provider(s.aiBackend);
+    book.sent(kind, !!h.auto, false, who);
     let reported = false, warm: boolean | null = null;
     const t0 = Date.now();
     // One time limit for the whole request: waiting behind another one, starting the program, a second try. Whatever
@@ -121,23 +126,24 @@ export class AiClient {
     const late = new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error("timeout")), timeoutMs + 300); });
     try {
       const reply = await Promise.race([late, provider.ask({
-        command: provider.http ? s.aiBaseUrl : s.aiCommand, apiKey: provider.http ? this.key() : undefined, model: h.model ?? s.aiModel, prompt, images: h.images, timeoutMs, deadline,
-        onUsage: u => { if (u) { reported = true; book.answered(u, prompt, "", kind); } },
-        onRetry: () => book.sent(kind, !!h.auto, true),
+        command: provider.http ? s.aiBaseUrl : s.aiCommand, apiKey: provider.http ? this.key(s.aiBaseUrl) : undefined, model: h.model ?? s.aiModel, prompt, images: h.images, timeoutMs, deadline,
+        onUsage: u => { if (u) { reported = true; book.answered(u, prompt, "", kind, who); } },
+        onRetry: () => book.sent(kind, !!h.auto, true, who),
         onPartial: h.onPartial,
         queue: !h.auto || !!h.parallel, // what you asked for (and every AI task) waits for a request on its way instead of being refused
         onPath: w => { warm = w; },
         check: h.check, onModel: h.onModel,
         effort: h.effort, parallel: h.parallel, lanes: h.lanes, maxTokens: h.maxTokens, onCut: h.onCut, onStop: h.onStop,
       })]);
-      if (!reported) book.answered(null, prompt, reply, kind);
+      if (!reported) book.answered(null, prompt, reply, kind, who);
+      this.worked(s);
       book.took(Date.now() - t0, warm);
       book.done(kind);
       return reply;
     } catch (e) {
       const msg = (e as Error).message;
       // Three ways to end without an answer, counted apart: never sent, stopped by you, really failed
-      if (msg === "busy") book.notSent(kind, !!h.auto); else if (msg === "cancelled") book.cancelled(kind); else book.failed(kind);
+      if (msg === "busy") book.notSent(kind, !!h.auto, who); else if (msg === "cancelled") book.cancelled(kind); else book.failed(kind);
       throw e;
     } finally {
       window.clearTimeout(timer);

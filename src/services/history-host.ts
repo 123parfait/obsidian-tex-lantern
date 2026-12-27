@@ -16,6 +16,10 @@ export interface HistoryHost {
    * "gone" = its note is open and neither its request nor its taken answer is there any more.
    */
   placeOf?(talk: number): KeptPlace | "gone" | undefined;
+  /** Does this discussion stand in an open editor now? */
+  stands?(talk: number): boolean;
+  /** One that went on in a tab with no place has its place again. */
+  landed?(talk: number): void;
   /** Lost discussions of notes that are open: try to find them again (an undo may have brought their text back). */
   refind?(): void;
   now?(): number;

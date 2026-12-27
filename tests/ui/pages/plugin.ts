@@ -36,6 +36,7 @@ import { exportText } from "../../../src/discuss/history-format";
 import { importTalks } from "../../../src/services/talk-store";
 import { OldRequestsModal } from "../../../src/ui/old-requests-modal";
 import { oldTools } from "../../../src/services/old-lines";
+import { getProvider, registerProvider } from "../../../src/ai/providers";
 const EN = /en=1/.test(location.search);
 (async () => {
   const p: any = new (TexLantern as any)(fakeObsidianApp, { id: "tex-lantern", dir: ".obsidian/plugins/tex-lantern", version: "0.5.3" });
@@ -49,6 +50,7 @@ const EN = /en=1/.test(location.search);
     editorInfoField.init(() => Object.assign(new (MarkdownView as any)(), { app: fakeObsidianApp, file: { name, path: name, basename: name.replace(".md", ""), extension: "md" } })),
     EditorView.lineWrapping, ...(p.extensions[0] as any[])] });
   const view = new EditorView({ parent: document.getElementById("ed")!, state: mk("", "a.md") });
+  const quotaAsked: string[] = [], quotaWaits: (() => void)[] = [];
   let copied = "";
   const opened: string[] = [];
   let saves = 0;
@@ -94,7 +96,8 @@ const EN = /en=1/.test(location.search);
     doc: () => view.state.doc.toString(),
     cur: (n?: number) => { if (n !== undefined) view.dispatch({ selection: { anchor: n } }); view.focus(); return view.state.selection.main.head; },
     ask: (pos: number, q: string, deep: boolean) => { p.tasks.sendAt(view, pos, q, deep); return sent.length; },
-    ok: (q: string, t: string) => sent.find(x => x.prompt.includes(q))!.ok(t), no: (q: string) => sent.find(x => x.prompt.includes(q))!.no(new Error("timeout")),
+    okLast: (t: string) => { sent[sent.length - 1].ok(t); },
+    ok: (q: string, t: string) => sent.find(x => x.prompt.includes(q))!.ok(t), okLast: (t: string) => sent.at(-1)!.ok(t), no: (q: string) => sent.find(x => x.prompt.includes(q))!.no(new Error("timeout")),
     kinds: () => lampsIn(p.tasks, view.state).map(l => l.kind),
     dots: () => [...document.querySelectorAll<HTMLElement>(".cm-content .tl-lamp-at")].map(e => ({ kind: e.firstElementChild!.className, say: e.getAttribute("aria-label"), xy: rect(e) })),
     lines: () => [...document.querySelectorAll<HTMLElement>(".tl-point")].map(e => e.className + " | " + e.textContent),
@@ -145,6 +148,20 @@ const EN = /en=1/.test(location.search);
     tidy: () => new OldRequestsModal(fakeObsidianApp, view, ";;", oldTools(p.tasks)).open(),
     notices: () => (window as any).__notices ?? [],
     edCmd: (id: string) => { const c = p.commands.find((x: any) => x.id === id); return c?.editorCheckCallback?.(false, { cm: view }) ?? false; },
+    // 「额度」: the AIs set up here (first = in use), what each will answer, and today's use; answers wait for quotaIn()
+    quota: (ais: any[], answers: Record<string, any>, by: Record<string, any>, now: number) => {
+      const real = Date.now, shift = now - real(); Date.now = () => real() + shift;
+      const keys: Record<string, string> = Object.fromEntries(ais.filter(a => a.aiBaseUrl).map(a => [a.aiBaseUrl, "sk-test"]));
+      p.apiKey = (b = s.aiBaseUrl) => keys[b] ?? ""; p.checkAiNow = async () => null;
+      const full = (a: any) => ({ aiCommand: "", aiModel: "", aiModelDeep: null, aiBaseUrl: "", ready: true, ...a });
+      s.aiKnown = ais.map(full); Object.assign(s, { aiCommand: "", aiModelDeep: null, aiModels: {} }, full(ais[0])); delete s.ready;
+      s.aiUsage = { ...p.ai.usage.today(), by, requests: Object.values(by).reduce((n: number, x: any) => n + x.requests, 0) };
+      for (const id of ["claude", "codex", "openai", "acp"]) registerProvider({ ...getProvider(id)!, quota: o => { quotaAsked.push(id + (o.command ? " " + o.command : "")); return new Promise((ok, no) => quotaWaits.push(() => { const a = answers[id === "openai" ? "openai|" + o.command : id === "acp" ? "acp|" + o.model : id]; if (typeof a === "string") no(new Error(a)); else ok(a); })); } });
+      return true;
+    },
+    quotaIn: () => { quotaWaits.splice(0).forEach(f => f()); return quotaAsked; },
+    inUse: () => ({ id: s.aiBackend, model: s.aiModel, deep: s.aiModelDeep, base: s.aiBaseUrl }),
+    workspace: () => fakeObsidianApp.workspace, view: () => view,
     cmd: (id: string) => { const c = p.commands.find((x: any) => x.id === id); c?.callback?.(); return !!c; },
   };
 })();

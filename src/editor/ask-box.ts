@@ -6,16 +6,17 @@
 //   one more ";" at once  → it turns into 讨论问题 (in place, nothing written)
 //   Backspace, empty      → 讨论问题 goes back to 插入内容; 插入内容 closes, and the one ";" left is in the note again
 //   Esc                   → the request closes, nothing is written; words typed stay as this note's draft
-//   a click elsewhere     → the same, and the cursor stays where you clicked
+//   a click elsewhere     → with words in it, it stays open there (you can write on somewhere else); empty, it closes
 //   Enter                 → sent (Shift+Enter: a new line in the question); Tab → the row of words under it
 // On an empty line the request takes that line; after text it sits on the next line. Full width "；；；" and any mix
 // (";；") count the same. An input method that commits several signs at once is read after it committed, never while
 // it composes. Pasted text never opens it, and neither do code, formulas, the properties block, addresses and paths.
 // Only signs typed one right after the other count: a ";" typed long ago or pasted is never taken out of the note.
+import type { AskFirst } from "../context/read-range";
 import type { RefScope } from "../context/scope";
 import type { ThinkPick } from "../tasks/types";
 import type { FoundPart } from "../context/find-parts";
-import { type EditorSelection, type EditorState, type Extension, Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
+import { EditorSelection, type EditorState, type Extension, Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { platform } from "../platform";
 import { strayKeys } from "./ask-stray";
@@ -23,9 +24,9 @@ import { reveal } from "./box-place";
 import { tablesDrawn } from "./guard";
 import { noteAround } from "./table-cell";
 import { hasTable, wholeTables } from "./table-range";
-import { BoxWidget, ctls } from "./ask-box-dom";
+import { BoxWidget, ctls, keepDraft } from "./ask-box-dom";
 import { composer } from "./ask-composer";
-import { draftOf, onlySigns, setDraft } from "./ask-drafts";
+import { onlySigns } from "./ask-drafts";
 import { signJustTyped, typedTrigger } from "./ask-trigger";
 import { placeAllows, signsOf, triggerAtEnd } from "./ask-sign";
 export { placeAllows, signsOf, triggerAtEnd };
@@ -50,6 +51,10 @@ export interface AskBoxHost {
   scopes?(state: EditorState): { scope: RefScope; label: string; hint: string }[];
   /** Passages of other notes for this question in this range, found on this computer (none = never looked for). */
   find?(state: EditorState, text: string, scope: RefScope): Promise<FoundPart[]>;
+  /** Whether 自动 asks before a note it found goes along, and changing that. */
+  readAsk?: AskFirst;
+  /** The question names a note of this range (known at once, nothing is read). */
+  names?(state: EditorState, text: string, scope: RefScope): boolean;
   /** Where a found passage is, said next to it (「同一个文件夹」). */
   whereFound?(state: EditorState, part: FoundPart): string;
   /** 📎 on a phone or tablet: Obsidian's own list of notes; the chosen one goes along (a string = why it cannot). */
@@ -80,6 +85,8 @@ export interface Box {
 const openEffect = StateEffect.define<Box>();
 const closeEffect = StateEffect.define<number>();
 export const modeEffect = StateEffect.define<{ id: number; deep: boolean; typed: string }>();
+/** Its cursor is in the box again: where the note's cursor stands now is not "somewhere else". */
+export const backEffect = StateEffect.define<number>();
 let ids = 0;
 
 /** The open box of this editor, if any (one at a time). */
@@ -91,6 +98,8 @@ export const askBoxField = StateField.define<Box | null>({
       else if (e.is(closeEffect) && box?.id === e.value) box = null;
       else if (e.is(modeEffect) && box?.id === e.value.id) box = { ...box, deep: e.value.deep, typed: e.value.typed };
     }
+    if (box && tr.effects.some(e => e.is(backEffect) && e.value === box?.id)) box = { ...box, at: tr.newSelection };
+    else if (box?.at && tr.docChanged) box = { ...box, at: box.at.map(tr.changes) };
     if (box && tr.docChanged) {
       const pos = tr.changes.mapPos(box.pos, 1);
       const sel = box.sel && { from: tr.changes.mapPos(box.sel.from, 1), to: tr.changes.mapPos(box.sel.to, -1) };
@@ -99,6 +108,12 @@ export const askBoxField = StateField.define<Box | null>({
     return box;
   },
 });
+
+/** You are at the open box, not writing somewhere else in the note while it waits with its words. */
+export function askingHere(state: EditorState): boolean {
+  const b = state.field(askBoxField, false);
+  return !!b && (platform.touch || !b.at || b.at.eq(state.selection));
+}
 
 /** When a request was last sent (an Enter right after it is the same press, not a new line in the note). */
 let sentAt = 0;
@@ -115,7 +130,7 @@ export function closeBox(view: EditorView, how: "restore" | "one" | "keep" | "le
   const c = ctls.get(view);
   if (c && c.id === b.id) {
     // only words count: an empty question (or one of signs only) never wipes a draft kept from before
-    if ((how === "keep" || how === "leave") && !onlySigns(c.input.value)) setDraft(c.note, c.input.value);
+    if ((how === "keep" || how === "leave") && !onlySigns(c.input.value)) keepDraft(c, b.deep);
     ctls.delete(view);
   }
   if (how === "sent") sentAt = performance.now();
@@ -136,8 +151,6 @@ export function closeBox(view: EditorView, how: "restore" | "one" | "keep" | "le
   if (hadFocus || how !== "drop") view.focus();
 }
 
-export { draftOf, setDraft };
-
 /** Open a box at `pos` (also used by the lantern key and the empty-line lantern). */
 export function openBox(view: EditorView, host: AskBoxHost, pos: number, deep: boolean, typed = "", extra?: { changes?: { from: number; to: number }; sel?: { from: number; to: number } }) {
   if (noteAround(view)) { // in a table cell: the signs go, the box opens below the table
@@ -149,9 +162,11 @@ export function openBox(view: EditorView, host: AskBoxHost, pos: number, deep: b
   if (old) closeBox(view, "keep");
   const box: Box = { id: ++ids, pos, deep, typed: typed || (deep ? ";;;" : ";;"), ...(extra?.sel ? { sel: extra.sel } : {}), ...(platform.touch && !typed ? { quiet: true as const } : {}) };
   const changes = extra?.changes && view.state.changes({ ...extra.changes, insert: "" });
-  box.at = changes ? view.state.selection.map(changes) : view.state.selection;
+  // Selected text is only marked, no longer selected: letters of an input method that miss the box would replace it (user 12-27)
+  const cursor = extra?.sel && !platform.touch ? EditorSelection.single(extra.sel.to) : undefined;
+  box.at = cursor ?? (changes ? view.state.selection.map(changes) : view.state.selection);
   view.dispatch({
-    effects: openEffect.of(box),
+    effects: openEffect.of(box), ...(cursor ? { selection: cursor } : {}),
     ...(changes ? { changes, annotations: Transaction.addToHistory.of(false) } : {}),
   });
   focusBox(view);
@@ -265,5 +280,5 @@ export function askBox(host: AskBoxHost): Extension {
 /** The note is replaced in this editor (another file): keep the box's words as the old note's draft. */
 export function boxNoteSwitched(view: EditorView) {
   const c = ctls.get(view);
-  if (c) { setDraft(c.note, c.input.value); ctls.delete(view); }
+  if (c) { if (!onlySigns(c.input.value)) keepDraft(c, view.state.field(askBoxField, false)?.deep); ctls.delete(view); }
 }

@@ -5,12 +5,13 @@
 // (what goes along with a request); no Obsidian, no editor here.
 import type { Where } from "./where";
 import { Attached, attachedBlock } from "./attached";
+import { newTag, onlyNewRule } from "./only-text";
 
 /** How much of the note goes with a quick request that leans on it, and with a deep one (characters). */
 export const QUICK_BEFORE = 1500, QUICK_AFTER = 300;
 export const DEEP_BEFORE = 9000, DEEP_AFTER = 3000;
 
-const ONLY = `No greeting, no "Here is…", no closing remarks, no code fence around the whole answer.`;
+const ONLY = `No greeting, no "Here is…", no closing remarks, no code fence and no tags around the whole answer.`;
 const FORMULAS = "Formulas: $...$ in a sentence, $$...$$ on their own line (aligned for several steps).";
 /**
  * Said with every request: the subject comes from the note, not from guesses; a gap is shown, never filled in; and
@@ -90,6 +91,8 @@ The note:
 Request: ${request}`;
 }
 
+/** AI changed "18 g" into "18 mg" when asked for mg (user test 12-27). */
+const AMOUNTS = "Every quantity stays the same amount: when its unit changes, convert the number too (2 km becomes 2000 m, never 2 m), unless the request itself gives the new number or says that only the sign of the unit is wrong.";
 /** What a change to selected text is built from. */
 export interface ChangeAsk {
   request: string;
@@ -136,7 +139,7 @@ export function followPrompt(a: FollowAsk, rules: string[], styleNote = ""): str
   const b = a.before ?? "", f = a.after ?? "", cut = (x: string, n: number, end: boolean) => (a.whole ? x : end ? x.slice(-n) : x.slice(0, n));
   const note = b || f ? `\n\nThe note (the discussion is about the place marked ⟨HERE⟩):\n"""${cut(b, a.deep ? DEEP_BEFORE : QUICK_BEFORE, true)}⟨HERE⟩${cut(f, a.deep ? DEEP_AFTER : QUICK_AFTER, false)}"""` : "";
   const who = a.free ? "The user is talking with you in Obsidian (Markdown + LaTeX); this discussion belongs to no note yet." : "The user is writing a note in Obsidian (Markdown + LaTeX) and goes on with a discussion they have with you about one place in it.";
-  const sel = a.selected !== undefined ? `\n\nThe text the user selected in the note (the discussion is about changing it):\n"""${a.selected}"""` : "";
+  const sel = a.selected !== undefined ? `\n\nThe text the user selected in the note (the discussion is about changing it):\n"""${a.selected}"""\nFor a change to it, put the new version between <${newTag(a.selected)}> and </${newTag(a.selected)}> and write nothing else; it is in the language of the selected text unless they ask for another. ${AMOUNTS} An answer to a question has no such tags.` : "";
   const quote = a.quote ? `\n\nThe part of the discussion the user points at (what they say now is about it):\n"""${a.quote}"""` : "";
   return `${who} The rounds so far are below; the last line is what they say now.${a.deep ? " Think it through and check every step before you answer." : ""}
 Tell from the discussion and from what they say now which of the two they want:
@@ -162,8 +165,7 @@ const WHERE: Record<Where, string> = {
  */
 export function rewritePrompt(a: ChangeAsk, where: Where, rules: string[], styleNote = ""): string {
   return `The user selected a piece of their note in Obsidian (Markdown + LaTeX) and asks you to change it (translate it, polish it, shorten it, turn it into a table or a formula, correct it: whatever the request says).${a.deep ? " Think it through and check every step before you answer." : ""}
-Reply with ONLY the new text that takes the place of the selected text: keep what the request does not ask to change, and add nothing around it.${WHERE[where]} ${FORMULAS}
-${ONLY}${own(rules, styleNote, a.deep)}
+${onlyNewRule(a.text)} Keep what the request does not ask to change. ${AMOUNTS}${WHERE[where]} ${FORMULAS}${own(rules, styleNote, a.deep)}
 
 The selected text:
 """${a.text}"""${around(a, "⟨SELECTED TEXT⟩")}
@@ -178,7 +180,7 @@ export interface Earlier { request: string; answer: string; taken: boolean; aske
 function leftOut(earlier: readonly Earlier[]): string {
   const gap = earlier.some(r => r.gap), cut = earlier.some(r => r.cut);
   if (!gap && !cut) return "";
-  return ` This is not the whole discussion: ${[gap ? "rounds in the middle are left out (it says where and how many)" : "", cut ? "[…] stands where the middle of a long answer is left out" : ""].filter(Boolean).join(", and ")}. You do not know what was said there. When the request needs something from the discussion that you do not find below, never say that it was not discussed or that the user did not tell you, and never fill it in: say in one short sentence that it is not in the part of the discussion you were given, and answer the rest. If nothing can be answered without it, reply with only <ask>one short question that says so and asks for it</ask>.`;
+  return ` This is not the whole discussion: ${[gap ? "rounds in the middle are left out (it says where and how many)" : "", cut ? "[…] stands where the middle of a long answer is left out" : ""].filter(Boolean).join(", and ")}. You do not know what was said there. When the request needs something from the discussion that you do not find below, never say that it was not discussed or that the user did not tell you, and never fill it in: say in one short sentence that some earlier rounds of this discussion were not sent to you this time and that it is not in the ones you have, and answer the rest. If nothing can be answered without it, reply with only <ask>one short question that says so and asks for it</ask>. Never use <need> for it: <need> is only for the user's other notes, and what was said in this discussion is not found there.`;
 }
 
 /** Said only when an earlier answer has numbers with nothing behind them (user, 12-26: what AI said itself is no basis). */

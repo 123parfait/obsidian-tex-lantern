@@ -15,11 +15,11 @@ import { effectiveKeys } from "./settings/keys";
 import type { AiProvider, ModelChoice } from "./ai/provider";
 import { AiSetupModal } from "./ui/ai-setup";
 import { CoachSettings, DEFAULTS, migrateSettings } from "./settings/settings";
-import { forDevice, forFile } from "./settings/device";
+import { forDevice, forFile } from "./settings/device"; import { rememberAi } from "./settings/known-ai";
 import { noteTrouble } from "./platform/trouble";
 import { settingsFromOutside, snapshot } from "./settings/external";
 import { CoachSettingTab } from "./settings/tab";
-import { Ghost } from "./editor/state";
+import { Ghost } from "./editor/state"; import { tellSwitched } from "./editor/on-off";
 import { attachPreview, setBoxSize } from "./editor/widget";
 import { makeKeymap } from "./editor/keys";
 import { installPreviewRenderer } from "./ui/preview";
@@ -68,7 +68,7 @@ export default class TexLantern extends Plugin implements PluginContext {
     ask: (prompt, how) => this.aiService.client.ask(prompt, how),
     mayAsk: auto => (auto ? this.aiService.askOn() : this.aiService.manualAllowed()),
     aiOn: () => this.aiService.askOn(), ready: readyLight(this),
-    failure: code => this.aiService.noteFailure(code),
+    failure: (code, ai) => this.aiService.noteFailure(code, ai), chosenAi: () => this.aiService.client.chosen(),
     styleNote: () => this.styleNote(),
     noteOf: state => this.noteOf(state),
     preview: (state, items) => attachPreview(state, items), took: kind => this.aiService.client.usage.accepted(kind),
@@ -143,24 +143,18 @@ export default class TexLantern extends Plugin implements PluginContext {
     return this.aiProblem;
   }
 
-  /** The API key for the web AI service whose address is in the settings ("" = none yet). */
-  apiKey(): string { return getApiKey(this.app, this.settings, this.settings.aiBaseUrl); }
+  /** The API key for a web AI service, by its address (the one in the settings if none is given; "" = none yet). */
+  apiKey(base = this.settings.aiBaseUrl): string { return getApiKey(this.app, this.settings, base); }
   /** Keep a new API key for that address (empty = forget it). Never into data.json (settings/key-store.ts). */
   setApiKey(key: string): Promise<KeyPlace> { return keepKey(this.app, this.settings, key, () => this.saveNow()); }
 
-  /** A real request found the AI signed out: show the ⚠ until it is fixed. */
-  reportSignedOut() {
+  /** A real request found the AI signed out, or that the program cannot use its model (most likely too old): the ⚠ until it is fixed. */
+  reportSignedOut() { this.report("signed-out"); }
+  reportTooOld() { this.report("too-old"); }
+  private report(kind: "signed-out" | "too-old") {
     const provider = getProvider(this.settings.aiBackend);
-    if (!provider) return;
-    this.aiProblem = { kind: "signed-out", provider, exe: null };
-    this.paintLight();
-  }
-
-  /** A real request found the program cannot use its model (most likely too old): the ⚠ offers the update. */
-  reportTooOld() {
-    const provider = getProvider(this.settings.aiBackend);
-    if (!provider || provider.http) return;
-    this.aiProblem = { kind: "too-old", provider, exe: null };
+    if (!provider || (kind === "too-old" && provider.http)) return;
+    this.aiProblem = { kind, provider, exe: null };
     this.paintLight();
   }
 
@@ -194,6 +188,10 @@ export default class TexLantern extends Plugin implements PluginContext {
     setLang(code.startsWith("zh") ? "zh" : "en");
   }
 
+  /** Paused, or on again: here, in the settings file, and in every open editor at once. */
+  switchOn(on: boolean) { this.settings.enabled = on; this.showSwitch(); return this.saveNow(); }
+  private showSwitch() { this.paintLight(); tellSwitched(this.tasks.places.views, this.settings.enabled); }
+
   private saveTimer: number | null = null;
   /** Save a moment later (many small changes in a row become one write). */
   saveSoon() {
@@ -206,6 +204,7 @@ export default class TexLantern extends Plugin implements PluginContext {
     if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
     if (this.unloaded) return Promise.resolve();
     this.tasks.history.settingsChanged(); // AI switched off somewhere, or kept for fewer days: those discussions go
+    rememberAi(this.settings);
     const now = snapshot(this.settings);
     return this.saveData(forFile(this.settings, !platform.cli)).then(() => { this.fileSeen = now; });
   }
@@ -220,7 +219,7 @@ export default class TexLantern extends Plugin implements PluginContext {
     if (!r) return; // no settings in it (half written, damaged): what is in use stays, nothing is written over it
     this.fileSeen = r.seen;
     Object.assign(this.settings, r.next);
-    this.learning.load(this.settings.habits); this.applyLanguage(); this.applyKeys(); this.tasks.history.settingsChanged();
+    this.learning.load(this.settings.habits); this.applyLanguage(); this.applyKeys(); this.showSwitch(); this.tasks.history.settingsChanged();
     if (r.writeBack) this.saveSoon();
   }
 

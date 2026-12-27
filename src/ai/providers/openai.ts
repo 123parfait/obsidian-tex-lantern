@@ -8,8 +8,10 @@ import { requestUrl } from "obsidian";
 import { NO_IMAGES } from "../provider";
 import type { AiProvider, AskOptions, ModelChoice } from "../provider";
 import { LANG } from "../../i18n";
-import { PLAIN, apiBase, bodyFor, chatModels, presetOf, streams } from "./openai-services";
+import { LOCAL_MODELS, PLAIN, apiBase, bodyFor, chatModels, presetOf, streams } from "./openai-services";
 import { httpError, readModels, readReply, refusedForm, refusedPictures } from "./openai-read";
+import { table, trouble } from "../quota/quota";
+import { webWay } from "../quota/web";
 import { anthropicBody, anthropicHeaders, anthropicReply } from "./anthropic-wire";
 
 export { API_PRESETS, apiBase, presetOf, presetsFor } from "./openai-services";
@@ -135,4 +137,28 @@ export const openai: AiProvider = {
   command: () => "",
   ask,
   stop() { /* nothing kept open */ },
+  about(base) {
+    const p = presetOf(base), local = LOCAL_MODELS.find(m => m.base === base);
+    if (p) return { title: p.short ?? (LANG === "en" ? p.name.en : p.name.zh).replace(/[（(].*$/, "").trim(), page: p.usage ?? p.keys };
+    let host = base;
+    try { host = new URL(base).host; } catch { /* as it was typed */ }
+    return { title: local?.name ?? host, page: null };
+  },
+  async quota({ command, apiKey, timeoutMs }) {
+    const base = apiBase(command) ?? "", way = webWay(base);
+    if (nearby(base)) return { kind: "local" };
+    if (!way) return null;
+    if (!apiKey) throw new Error("BAD_KEY");
+    let timer = 0;
+    const late = new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error("timeout")), timeoutMs); });
+    try {
+      const r = await Promise.race([send(way.url, keyHeaders(false, apiKey), null), late]);
+      if (r.status >= 400) throw httpError(r.status, r.text);
+      let j: unknown;
+      try { j = JSON.parse(r.text); } catch { throw trouble("ODD"); }
+      const t = table(j);
+      if (!t) throw trouble("ODD");
+      return way.read(t);
+    } finally { window.clearTimeout(timer); }
+  },
 };

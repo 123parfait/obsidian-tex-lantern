@@ -4,6 +4,7 @@
 import { type App, Modal } from "obsidian";
 import { shownQuote } from "../context/plain-note";
 import { T } from "../i18n";
+import { buttonKeys } from "./button-keys";
 import type { StaleAsk } from "../services/fresh-gate";
 
 /** At most this many sentences are shown. */
@@ -29,6 +30,7 @@ export class StaleModal extends Modal {
     }
     if (a.changed.length > SHOWN) list.createDiv({ cls: "tl-stale-more", text: T(`还有 ${a.changed.length - SHOWN} 句也改过`, `${a.changed.length - SHOWN} more were changed`) });
     const row = el.createDiv({ cls: "modal-button-container" });
+    buttonKeys(row);
     // A key still held down from before (Tab, Enter) never presses a button here
     const button = (text: string, cls: string, run: () => void) => {
       const b = row.createEl("button", { cls, text, attr: { type: "button" } });

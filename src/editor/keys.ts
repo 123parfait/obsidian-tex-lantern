@@ -17,13 +17,14 @@ import { Ghost, clearEffect, cycleEffect, slotEffect, slotField, suggestOpen } f
 import { makeTaskKeys } from "./task-keys";
 import { lanternPlace, openLantern } from "./lantern";
 import { openSearch } from "./search-key";
+import { backToBox } from "./ask-stray";
 import { openSelBar } from "./sel-bar";
 import { vimMode } from "./vim";
 import { leave } from "./sel-guard";
 import { keyFacts, keyOwner } from "./key-route";
 import { acceptWord, isSel, jump, makeAccept, type KeyCtx } from "./keys-accept";
 import { pendingTab } from "./talk-pending";
-import { downKey, talkKey } from "./keys-talk";
+import { downKey, talkKey, upKey } from "./keys-talk";
 
 
 export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits" | "watchEdit">, field: StateField<Ghost | null>) {
@@ -87,9 +88,10 @@ export function makeKeymap(plugin: GhostCtx & AiCtx & Pick<LearningCtx, "habits"
     { key: k.next, run: gated(cycle(1)) },
     { key: k.prev, run: gated(cycle(-1)) },
     { key: "ArrowDown", run: gated(downIntoTalk) },
+    { key: "ArrowUp", run: gated(upKey) },
     // The lantern key (desktop; changeable in TeX Lantern's settings): by what is there, never asking AI by itself
-    // (spec v0.9 T6): selected text → the selection bar; an empty line where the lantern shows → its menu, as a click on
+    // (spec v0.9 T6): selected text → the selection bar; a question not sent yet → back into it; an empty line where the lantern shows → its menu, as a click on
     // it (real-device test 12-23); else 讨论搜索 (the menu also has it)
-    ...(k.ai ? [{ key: k.ai, run: gated(v => openSelBar(v, true) || intoTalk(v) || (lanternPlace(v.state) !== null && openLantern(v, true)) || openSearch(v) || openLantern(v, true)) }] : []),
+    ...(k.ai ? [{ key: k.ai, run: gated(v => openSelBar(v, true) || backToBox(v) || intoTalk(v) || (lanternPlace(v.state) !== null && openLantern(v, true)) || openSearch(v) || openLantern(v, true)) }] : []),
   ]));
 }

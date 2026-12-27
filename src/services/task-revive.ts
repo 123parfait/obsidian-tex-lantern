@@ -7,9 +7,10 @@ import type { StateEffect } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { setPending } from "../editor/talk-pending";
 import type { KeptTalk } from "../discuss/history";
+import type { KeptPlace } from "../discuss/history-format";
 import type { Talks } from "../discuss/talks";
 import { asPut } from "../discuss/to-note";
-import { answerRange, relocate, type Held } from "../discuss/relocate";
+import { type Held, answerRange, relocate, together } from "../discuss/relocate";
 import { findAnchor, noteSum } from "../core/anchor";
 import { headingsAt } from "../context/identity";
 import { anchorTalk, talkAnchors } from "../editor/talk-anchors";
@@ -28,6 +29,10 @@ export interface ReviveHost {
   placed(id: number, from: number): void;
   /** Is there a note at this path (false: it was moved or deleted outside Obsidian)? */
   noteExists?(path: string): boolean;
+  /** Discussions that go on in a tab with no place (task-follow.ts). */
+  floats?: Set<number>;
+  /** It goes on under another number: what you typed for it goes along (task-follow.ts). */
+  carry?(from: number, to: number): void;
 }
 
 /**
@@ -53,26 +58,32 @@ export function revive(view: EditorView, d: ReviveHost): boolean {
   if (!note || !doc.length) return false;
   const marks = state.field(taskMarks, false), anchors = state.field(talkAnchors, false);
   if (!marks || !anchors) return false;
-  const held: Held[] = [...marks.map(m => ({ from: m.from, to: m.to })), ...anchors.map(a => ({ from: a.from, to: a.to }))];
+  const placeOf = (talk: number | undefined) => { const key = talk === undefined ? undefined : d.history.keyOf(talk); return key ? d.history.store.get(key)?.place : undefined; };
+  const held: HeldPlace[] = [...marks.map(m => ({ from: m.from, to: m.to, place: placeOf(d.board().get(m.id)?.talk) })), ...anchors.map(a => ({ from: a.from, to: a.to }))];
   const headsAt = (pos: number) => headingsAt(state.doc, pos);
   const effects = [];
   let back = false;
   refindMoved(d, note, doc);
-  for (const k of d.history.store.inNote(note)) {
-    if (d.history.live(k.key)) continue;
+  // In the order they were asked: of several at one place the newest stands on top, as before (task-marks.ts markAt)
+  for (const k of d.history.store.inNote(note).sort((a, b) => a.startedAt - b.startedAt || a.usedAt - b.usedAt)) {
+    // One that goes on in a tab is looked for too: it is linked again as soon as its text is back
+    const open = d.history.talkOf(k.key), tab = open !== undefined && !!d.floats?.has(open);
+    if (open !== undefined && !tab) continue;
     if (k.lost && !k.place) continue; // you took it off its place (取消关联): it waits in the list until you link it again
-    if (waits(k)) {
-      const at = requestAt(doc, k, held, headsAt);
-      if (!at) { d.history.lose(k.key, unsure(doc, k, "", held, headsAt)); continue; }
+    // An answer of it stood in the note and went with its text: it comes back with that answer only, never onto the text next to it
+    if (waits(k) && !(k.lost && k.rounds.some(r => r.taken))) {
+      if (tab) continue;
+      const at = requestAt(doc, k, others(k, held), headsAt);
+      if (!at) { d.history.lose(k.key, unsure(doc, k, "", others(k, held), headsAt)); continue; }
       effects.push(bringOpen(d, k, note, at));
-      held.push(at);
+      held.push({ ...at, place: k.place });
       back = true;
       continue;
     }
     // Its answer went in: found by that answer, or by the text before it (you may have changed the answer since)
     const took = [...k.rounds].reverse().find(r => !r.asked && r.taken), last = took ? asPut(took) : "";
     const range = last ? answerAt(doc, k, last, held, headsAt) : null;
-    if (!range) { d.history.lose(k.key, unsure(doc, k, last, held, headsAt)); continue; }
+    if (!range) { if (!tab) d.history.lose(k.key, unsure(doc, k, last, held, headsAt)); continue; }
     effects.push(bringTaken(d, k, note, range));
     held.push(range);
     back = true;
@@ -96,14 +107,15 @@ function unsure(doc: string, k: KeptTalk, answer: string, held: Held[], headsAt:
   return r.found === "many" && r.at.length > 1;
 }
 
-/** Its newest answer did not go into the note yet: it waits at its place as a request with that answer. */
-const waits = (k: KeptTalk) => { const answers = k.rounds.filter(r => !r.asked); return answers.length > 0 && !answers[answers.length - 1].taken; };
+/** Its newest answer did not go into the note yet, or AI only asked something back so far: it waits at its place as a request. */
+const waits = (k: KeptTalk) => { const answers = k.rounds.filter(r => !r.asked); return k.rounds.length > 0 && !answers[answers.length - 1]?.taken; };
 
 /** A discussion whose answer waits comes back as a ready request at `at` (a point for one asked from the box). */
 function bringOpen(d: ReviveHost, k: KeptTalk, note: string, at: Held) {
   const quote = k.boxed ? k.place?.quote : undefined, answers = k.rounds.filter(r => !r.asked);
   const t = d.board().revive({ mode: k.mode, note, source: k.source, request: k.rounds[0].request, prompt: "", math: false, auto: false, ...(k.boxed ? { boxed: true } : {}), ...(quote ? { selected: quote } : {}) }, answers.map(r => r.answer), k.paths);
-  const last = k.rounds[k.rounds.length - 1];
+  const last = k.rounds[k.rounds.length - 1], was = d.history.wasTalk(k.key);
+  if (was !== undefined) { d.talks.remove(was); d.carry?.(was, t.id); } // it goes on as this request's discussion
   if (last.asked) t.asked = last.answer;
   if (!k.unread) t.looked = true;
   d.talks.revive(t.id, note, t.id, { rounds: k.rounds, seen: k.seen, pick: k.pick, deep: k.mode === "deep" });
@@ -117,8 +129,10 @@ function bringOpen(d: ReviveHost, k: KeptTalk, note: string, at: Held) {
 
 /** A discussion whose answer went in comes back on that answer (`range`), reached from there. */
 function bringTaken(d: ReviveHost, k: KeptTalk, note: string, range: Held) {
-  const id = --anchorIds;
+  // The same one as before when it is still known in this session: never a second one next to it
+  const id = d.history.talkOf(k.key) ?? d.history.wasTalk(k.key) ?? --anchorIds;
   d.talks.revive(id, note, id, { rounds: k.rounds, seen: k.seen, pick: k.pick, deep: k.mode === "deep" });
+  d.floats?.delete(id);
   d.history.bind(id, k.key);
   if (k.unread) d.talks.unread(id, true);
   picksBack(id, k);
@@ -151,6 +165,11 @@ export function relinkAt(view: EditorView, d: ReviveHost, key: string, on?: Held
   return "ok";
 }
 
+/** A range held now, with the place kept for the discussion that holds it. */
+type HeldPlace = Held & { place?: KeptPlace };
+/** What others hold, without the requests that stood at the very same place as this one: they come back there together. */
+const others = (k: KeptTalk, held: readonly HeldPlace[]): Held[] => held.filter(h => !(h.from === h.to && h.place && k.place && together(h.place, k.place)));
+
 /** Where a request not taken yet stands: an old request line by its text, else the place kept for it. */
 function requestAt(doc: string, k: KeptTalk, held: Held[], headsAt: (pos: number) => string[]): Held | null {
   if (!k.boxed) {
@@ -158,7 +177,7 @@ function requestAt(doc: string, k: KeptTalk, held: Held[], headsAt: (pos: number
     if (line || !k.place) return line;
   }
   if (!k.place) return null;
-  const at = relocate(doc, k.place, { held, headsAt });
+  const at = relocate(doc, k.place, { held, headsAt, point: k.boxed });
   if (at === null) return null;
   // An old request line is found as a whole line or not at all (half a line is somebody's text)
   if (!k.boxed) return doc.startsWith(k.source, at) ? { from: at, to: at + k.source.length } : null;

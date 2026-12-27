@@ -1,16 +1,12 @@
 // The details in a one-line request (parse.ts): numbers said in words, a size ("三行五列", "3x5"), a heading level,
 // a count. Taken out of the request, so what is left names the structure.
+import { chineseNumber } from "../../core/chinese-number";
 import { type Detail, MAX_COLS, MAX_ITEMS, MAX_ROWS, type Params } from "./defs";
 
 const ZH_NUM = "零一二两三四五六七八九十";
 // ---- numbers ------------------------------------------------------------------------------------------------------
-function zhToInt(s: string): number {
-  const d = (c: string) => (c === "两" ? 2 : "零一二三四五六七八九".indexOf(c));
-  if (s === "十") return 10;
-  if (s.startsWith("十")) return 10 + d(s[1]);
-  if (s.includes("十")) { const [a, b] = s.split("十"); return d(a) * 10 + (b ? d(b) : 0); }
-  return d(s);
-}
+/** 三四行: the first of them. */
+const zhToInt = (s: string): number => chineseNumber(s) ?? chineseNumber(s[0]) ?? 0;
 const EN_NUM = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
 const COUNT_AFTER = "行列个条级阶项件乘x×*✕";
 /** 三行五列 → 3行5列, "three rows" → "3 rows". "一个/一条" stay words (they mean "a", not a count). */

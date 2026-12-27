@@ -29,7 +29,7 @@ import { changeIn, startsRequest } from "./ask";
 import { SENDS } from "../editor/send-line";
 import type { Followed } from "./follow-types";
 import { FollowUps } from "./task-follow";
-import { boxedGhost, taskGhostAt } from "./task-ghost";
+import { type TaskGhostDeps, answerAway, boxedGhost, taskGhostAt } from "./task-ghost";
 import { keptItems } from "./task-kept";
 import { TaskPlaces } from "./task-places";
 import { PicsChoice, PicturePlan, TaskPictures } from "./task-pictures";
@@ -38,8 +38,9 @@ import { runChecked } from "./task-check";
 import { TaskHistory } from "./task-history";
 import type { TaskHost } from "./task-host";
 import { typedRequest } from "./task-typed";
+import { giveWay } from "./task-hosts";
 import { TakeStash } from "./take-stash"; import { SourceFinder, isOld } from "./source-find";
-import { gateOf, mayPut } from "./gate-ways"; import { quotedIn } from "./task-prompt";
+import { gateOf, mayPut } from "./gate-ways"; import { NumberGate } from "./number-gate"; import { quotedIn } from "./task-prompt";
 import { BoxHow, BoxRefusal, boxSpec } from "./task-box";
 import { revive } from "./task-revive";
 import { watchPicking } from "../editor/talk-pick";
@@ -55,6 +56,7 @@ export class TaskService {
   readonly history: TaskHistory; // deep discussions kept on this device (task-history.ts)
   readonly sources: SourceFinder; // the sentences answers rest on, as they stand now (source-find.ts)
   readonly gate = gateOf(this); // the look at those sentences right before an answer goes in (fresh-gate.ts)
+  readonly numbers = new NumberGate(() => { const h = this.host; return h.askNumbers && (a => h.askNumbers?.(a)); }); // numbers a rewrite changes in your own text (number-gate.ts)
   readonly stash: TakeStash; // answers taken a moment ago, for Ctrl+Z (take-stash.ts)
   readonly needs = new TaskNeeds({ board: () => this.board, mayAsk: () => this.host.mayAsk(false), aiOff: p => aiOffFor(p, this.host.settings().aiOffPaths), redraw: talk => this.places.redraw(talk) }); // what AI said it lacks from other notes (task-need.ts)
 
@@ -63,9 +65,10 @@ export class TaskService {
     this.places = new TaskPlaces(() => this.board, state => host.noteOf(state), talk => this.history.lose(talk), t => ({ answer: this.talks.forNote(t.talk, t.id, answerOf(t)), rests: this.talks.roundOf(t.talk, t.id, answerOf(t)) }));
     // A discussion still at work, with a follow-up typed and not sent, or with an answer not looked at, is never let go
     this.talks = new Talks({ busy: talk => this.board.busy(talk) || this.follow.holds(talk) || this.follow.floats.has(talk) || !!this.talks.get(talk)?.unread, changed: talk => this.history.changed(talk), stay: talk => this.follow.floats.has(talk) });
-    this.history = new TaskHistory({ settings: () => host.settings(), talks: this.talks, board: () => this.board, io: host.historyIo, placeOf: talk => this.places.placeOf(talk, this.talks.get(talk)?.note), refind: () => { for (const v of [...this.places.views]) this.restore(v); } });
+    this.history = new TaskHistory({ settings: () => host.settings(), talks: this.talks, board: () => this.board, io: host.historyIo, placeOf: talk => this.places.placeOf(talk, this.talks.get(talk)?.note), refind: () => { for (const v of [...this.places.views]) this.restore(v); },
+      stands: talk => !!this.places.viewOf(talk), landed: talk => { this.follow.floats.delete(talk); } });
     watchPicking(talk => this.history.changed(talk)); this.history.floating = talk => this.follow.floats.has(talk);
-    this.desk = new TalkDesk(() => this.board, this.talks, host, () => this.follow, mayPut(this));
+    this.desk = new TalkDesk(() => this.board, this.talks, host, () => this.follow, mayPut(this), this.numbers);
     this.pictures = new TaskPictures(host);
     this.follow = new FollowUps({ settings: () => host.settings(), noteOf: st => host.noteOf(st), mayAsk: auto => host.mayAsk(auto), styleNote: () => host.styleNote(),
       board: () => this.board, talks: this.talks, liveOf: talk => this.desk.liveOf(talk), views: () => this.places.views,
@@ -102,7 +105,6 @@ export class TaskService {
   get kept() { return this.places.kept; }
 
   // ---- sending ---------------------------------------------------------------------------------------------------
-
   /**
    * The request from `from` to the cursor becomes a task. deep = ";;;": the note around it goes along and AI thinks
    * it through. No request at all (";;" then Tab after text you wrote) = go on writing from there. A request typed
@@ -113,8 +115,7 @@ export class TaskService {
     const marks = state.field(taskMarks, false);
     if (!marks || !state.selection.main.empty) return null;
     const typed = typedRequest(host, state, { from, request, deep, auto }, (at, sel) => {
-      // Asked again at the same place: the older task there is replaced
-      for (const m of marks) if (m.from < to && at < m.to) this.board.remove(m.id);
+      giveWay(this, marks.filter(m => m.from < to && at < m.to));
       return sel ? undefined : this.desk.talkAbove(state, at);
     });
     if (!typed) return null;
@@ -133,12 +134,12 @@ export class TaskService {
    * A request from the request box (0.5.3): written only in the box, never in the note. Its answer goes to `pos`; the
    * note is not changed, only a point is put there. Returns the task, or why it was not sent (an AI_OFF-style code).
    */
-  // Nothing opens as it is sent: its 灯痕 says it is thinking, and a click on it opens the box (user 12-20)
+  // Nothing opens here: its 灯痕 says it is thinking. Only the box you ask in lets a question's box stay open (box-send.ts)
   sendAt(view: EditorView, pos: number, request: string, deep: boolean, pics?: PicsChoice, sel?: { from: number; to: number }, how?: BoxHow): Task | BoxRefusal {
     const marks = view.state.field(taskMarks, false);
     const spec = marks ? boxSpec(this.host, view.state, pos, request, deep, sel, how) : "PLACE";
     if (typeof spec === "string") return spec;
-    for (const m of marks ?? []) if (m.point && m.from === pos) this.board.remove(m.id); // asked again here: the older one goes
+    giveWay(this, (marks ?? []).filter(m => m.point && m.from === pos));
     this.fresh = deep && !sel ? this.pictures.plan(view.state.doc, pos, pos, pics) : null;
     const t = this.add(spec);
     this.places.placed(t.id, pos);
@@ -174,7 +175,6 @@ export class TaskService {
   pick(talk: number, to: number | "prev" | "next"): boolean { return this.desk.pick(talk, to, t => this.places.redraw(t)); }
 
   // ---- what you do with a task -----------------------------------------------------------------------------------
-
   /**
    * Its answer went into the note (Tab) at [from, to): the task is done, its discussion stays with the answer (a
    * request typed right below it goes on with it).
@@ -219,16 +219,17 @@ export class TaskService {
     this.host.preview?.(view.state, items);
     view.dispatch({ effects: setEffect.of({ items, index: 0 }) });
   }
-  // ---- editors (task-places.ts) ----------------------------------------------------------------------------------
+  // editors (task-places.ts)
   attach(view: EditorView) { this.places.attach(view); } detach(view: EditorView) { this.places.detach(view); }
-  seen(marks: readonly TaskMark[], doc?: Text) { this.places.seen(marks, doc); if (doc) this.history.moved(); }
+  seen(marks: readonly TaskMark[], doc?: Text) { this.places.seen(marks, doc); if (doc) { this.history.moved(); queueMicrotask(() => this.history.back()); } }
   lost(ids: number[], view: EditorView) { this.places.lost(ids, view); }
   restore(view: EditorView) {
     this.places.restore(view);
     if (!this.places.views.has(view)) return;
-    // Deep discussions kept on this device for this note come back (task-revive.ts); then answers you took are found
-    revive(view, { history: this.history, board: () => this.board, talks: this.talks, noteOf: v => this.host.noteOf(v.state), placed: (id, from) => this.places.placed(id, from), noteExists: p => this.host.noteExists?.(p) ?? true });
-    this.desk.findAnswers(view);
+    this.history.back();
+    // Those kept on this device for this note come back (task-revive.ts); then answers you took are found
+    revive(view, { history: this.history, board: () => this.board, talks: this.talks, noteOf: v => this.host.noteOf(v.state), placed: (id, from) => this.places.placed(id, from), noteExists: p => this.host.noteExists?.(p) ?? true, floats: this.follow.floats, carry: (a, b) => this.follow.carry(a, b) });
+    this.desk.findAnswers(view, talk => this.history.waitsOff(talk) || this.history.tookOff(talk));
   }
   /** Where a kept discussion stands in this editor: its request line, or the answer you took (null = not here). */
   keptAt(view: EditorView, key: string): { talk: number; to: number } | null { const talk = this.history.talkOf(key); return talk === undefined ? null : this.desk.standsAt(view.state, talk); }
@@ -236,22 +237,22 @@ export class TaskService {
   async loadHistory() { await this.history.load(); for (const v of [...this.places.views]) this.restore(v); }
 
   // ---- what shows at the cursor ----------------------------------------------------------------------------------
-
   /** Gray text that would send a request: one more line says what goes along (or that AI is off here). */
   sendLine(state: EditorState, items: Suggestion[]): Suggestion[] { return this.desk.sendLine(state, items); }
 
   /** The gray text for the task whose request the cursor is on, or for a request about selected text; else null. */
   ghost(state: EditorState): Ghost | null {
-    const g = this.taskGhost(state);
+    const g = taskGhostAt(this.ghostDeps(), state);
     const box = g ? this.desk.boxOf(state, g.items[g.index]) : undefined;
     if (g && box) return boxedGhost(g, box, id => !!this.board.get(id)?.partly);
     if (!g || !SENDS.includes(g.items[g.index]?.id ?? "")) return g;
     return { ...g, items: this.desk.sendLine(state, g.items) };
   }
 
-  private taskGhost(state: EditorState): Ghost | null {
+  answerAt(state: EditorState, id: number) { const s = answerAway(this.ghostDeps(), state, id); return s && this.desk.boxOf(state, s) ? null : s; }
+  private ghostDeps(): TaskGhostDeps {
     const host = this.host;
-    return taskGhostAt({ get: id => this.board.get(id), roundOf: t => this.talks.roundOf(t.talk, t.id, answerOf(t)), from: this.sources, offer: talk => this.needs.offer(talk), trigger: () => host.settings().askTrigger, aiOn: () => host.aiOn(),
-      preview: host.settings().showPreview && host.preview ? (st, items) => host.preview?.(st, items) : null }, state);
+    return { get: id => this.board.get(id), roundOf: t => this.talks.roundOf(t.talk, t.id, answerOf(t)), from: this.sources, offer: talk => this.needs.offer(talk), trigger: () => host.settings().askTrigger, aiOn: () => host.aiOn(),
+      preview: host.settings().showPreview && host.preview ? (st, items) => host.preview?.(st, items) : null };
   }
 }

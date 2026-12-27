@@ -37,7 +37,7 @@ for (const p of [windows, mac, linux]) {
   eq(`${p.id}: a long answer is one answer: no word about pieces, and the word key takes nothing out of it`, [/段|piece/.test(e.ghost?.hint ?? ""), e.keydown(k.word), e.doc], [false, false, ";;三步说明"]);
   e.type(";;短一点"); e.tab();
   sent[1].ok("三步，很短。"); await tick();
-  eq(`${p.id}: the hint names its version keys`, e.ghost?.hint.includes(`${want.prev} 上一版，${want.next} 下一版`), true);
+  eq(`${p.id}: the hint names its version keys`, e.ghost?.hint.includes(`${want.prev} ${want.next} 换一版`), true);
   eq(`${p.id}: another platform's version key does nothing here`, [e.keydown(want.other), e.ghost?.insert], [false, "三步，很短。"]);
   eq(`${p.id}: the version keys step through the versions`, [e.keydown(k.prev), e.ghost?.insert.startsWith("第一步"), e.keydown(k.next), e.ghost?.insert], [true, true, true, "三步，很短。"]);
   eq(`${p.id}: Tab takes the version shown, Esc is not needed`, [e.tab(), e.doc], [true, "三步，很短。"]);

@@ -2,10 +2,12 @@
 // may take, the longest answer), the answer so far is passed on while it is written, and an answer that got too
 // long keeps only its whole pieces. Knows nothing about editors or what the note looks like.
 import type { AskHow } from "../ai/client";
+import { type AiPick, aiKey } from "../ai/which";
 import { AskImage, NO_IMAGES } from "../ai/provider";
 import { type Tag, hideTags, lettersIn, readTags } from "../context/cite";
 import { hideSeen, splitSeen } from "../context/images";
 import { aiOffFor } from "../context/privacy";
+import { type AskedFor, UNCLEAR, asksNew, newTextIn, onlyNewPrompt, partialText, unwrapped } from "../context/only-text";
 import { askedBack, neededBack, needsContext } from "../context/prompts";
 import { T } from "../i18n";
 import { parallelFor } from "../settings/settings";
@@ -23,11 +25,23 @@ export interface RunnerHost {
   /** One AI request (the AI client's ask). */
   ask(prompt: string, how: AskHow): Promise<string>;
   /** A request failed in a way the settings can fix (signed out, wrong key, program too old): show the ⚠. */
-  failure(code: string): void;
+  failure(code: string, ai?: AiPick): void;
+  /** The AI chosen now (which one, its program and models). */
+  chosenAi?(): AiPick;
   /** AI may be asked right now (auto = a request TeX Lantern sends by itself): it is on, set up, and within its limits. */
   mayAsk(auto: boolean): boolean;
   /** How long a deep request may stay quiet: before its first text, and between texts (ms; tests make them short). */
   quiet?: { first: number; idle: number };
+}
+
+/**
+ * The same host with the AI held to what is chosen now: all requests of one answer (asked, asked again for a place that
+ * does not match) go to one AI, also when you switch to another while it is written (「换成它」).
+ */
+export function withOneAi<T extends RunnerHost>(host: T): T {
+  const ai = host.chosenAi?.();
+  if (!ai) return host;
+  return Object.assign(Object.create(host) as T, { chosenAi: () => ai, ask: (prompt: string, how: AskHow) => host.ask(prompt, { ...how, ai }), failure: (code: string) => host.failure(code, ai) });
 }
 
 /** The request was not sent: AI is off for its note (settings › AI context), or AI was turned off meanwhile. */
@@ -69,10 +83,19 @@ const TAGS_ROOM = 1.6;
 
 /** Handed over apart from an answer (never for a question back): what AI said its sentences rest on, and what it read in pictures. */
 export interface Told { tags: Tag[]; seen: string }
-/** The answer without its tags; the tags count from its first letter (a ```markdown wrapper is not part of it). */
-export function untagged(raw: string): { answer: string; tags: Tag[] } {
-  const { text, tags } = readTags(raw), answer = readAskAnswer(text, Infinity) ?? "", skip = lettersIn(text.slice(0, Math.max(0, text.indexOf(answer))));
-  return { answer, tags: tags.map(t => ({ ...t, at: t.at - skip })) };
+/** The answer without its tags; the tags count from its first letter (a ```markdown wrapper is not part of it). sure = false: a change to selected text in which the new text cannot be told from AI's own words. */
+export function untagged(raw: string, a: AskedFor = { request: "" }): { answer: string; tags: Tag[]; sure: boolean } {
+  const only = a.selected !== undefined ? newTextIn(raw, a) : { text: unwrapped(raw, a), sure: true };
+  const { text, tags } = readTags(only.text), answer = readAskAnswer(text, Infinity) ?? "", skip = lettersIn(text.slice(0, Math.max(0, text.indexOf(answer))));
+  return { answer, tags: tags.map(t => ({ ...t, at: t.at - skip })), sure: only.sure };
+}
+
+/** The new text asked for once more, alone: a short request with only the selected text, what was asked and the reply. */
+async function onlyNew(host: RunnerHost, t: Task, h: RunHandle, asked: AskedFor, reply: string): Promise<ReturnType<typeof untagged>> {
+  const none = { answer: "", tags: [], sure: false };
+  if (!maySend(host, t)) return none;
+  try { return untagged(await host.ask(onlyNewPrompt(asked, reply), { kind: t.mode, auto: t.auto, parallel: true, effort: "low", timeoutMs: CHANGE_TIMEOUT, maxTokens: LONG_TOKENS, onStop: fn => h.onCancel(fn) }), asked); }
+  catch { return none; } // what came first is shown
 }
 
 /**
@@ -80,7 +103,7 @@ export function untagged(raw: string): { answer: string; tags: Tag[] } {
  * whose message is a short code. What AI read in the pictures, and a question back, are handed over apart (h.also).
  */
 export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prompt, images?: AskImage[], told?: (x: Told) => void): Promise<string> {
-  const deep = t.mode === "deep", s = host.settings(), think = thinkOf(t, !!images?.length), hard = think?.used === "high";
+  const deep = t.mode === "deep", s = host.settings(), ai = host.chosenAi?.() ?? s, think = thinkOf(t, !!images?.length), hard = think?.used === "high";
   if (!t.paths.length || t.paths.some(x => !x)) return Promise.reject(new Error(NO_NOTE)); // not known: never taken as allowed
   if (!maySend(host, t)) return Promise.reject(new Error(AI_OFF)); // nothing leaves, and no ⚠: nothing is broken
   // Selected text, or a change to an answer, comes back whole: it may be as long as what went in. The same for a
@@ -89,13 +112,15 @@ export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prom
   // like a new short answer
   const about = t.talk !== t.id || needsContext(t.asking);
   const long = deep || t.selected !== undefined || t.round > 0 || about, max = long ? MAX_DEEP_ANSWER : MAX_ANSWER;
+  // Only the text itself goes into the note: a change to selected text comes in a pair of tags (context/only-text.ts)
+  const asked: AskedFor = { ...(t.selected !== undefined ? { selected: t.selected } : {}), request: t.asking }, must = asksNew(prompt, asked);
   let shownAt = 0, stopped = false;
   // Deep: a watch that stops it when nothing comes for too long (see DEEP_IDLE)
   let stop: (() => void) | undefined, quiet = false, sofar = "", watch = 0;
   const arm = () => { window.clearTimeout(watch); watch = window.setTimeout(() => { quiet = true; stop?.(); }, sofar ? host.quiet?.idle ?? DEEP_IDLE : host.quiet?.first ?? DEEP_TIMEOUT); };
   if (deep) arm();
   return host.ask(prompt, {
-    kind: t.mode, auto: t.auto, parallel: true, effort: hard ? "high" : "low", model: hard || images?.length ? s.aiModelDeep ?? undefined : undefined, // (pictures: the model that was asked whether it can see them)
+    kind: t.mode, auto: t.auto, parallel: true, effort: hard ? "high" : "low", model: hard || images?.length ? ai.aiModelDeep ?? undefined : undefined, // (pictures: the model that was asked whether it can see them)
     timeoutMs: deep ? DEEP_MAX : long ? CHANGE_TIMEOUT : ASK_TIMEOUT, maxTokens: Math.round((long ? LONG_TOKENS : QUICK_TOKENS) * (t.sent?.length ? TAGS_ROOM : 1)),
     onStop: fn => { stop = fn; h.onCancel(fn); }, ...(images?.length ? { images } : {}), lanes: parallelFor(s),
     onCut: () => { stopped = true; },
@@ -104,12 +129,12 @@ export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prom
       const now = Date.now();
       if (now - shownAt < PARTIAL_EVERY) return;
       shownAt = now;
-      const part = readAskAnswer(hideTags(hideSeen(text)), max);
+      const part = readAskAnswer(hideTags(partialText(hideSeen(text), asked, must)), max);
       if (part && !/^\s*<(need|ask)>/i.test(part)) h.partial(part);
     },
-  }).then(raw => {
+  }).then(async raw => {
     if (h.cancelled()) return ""; // cancelled, or the plugin was turned off meanwhile: touch nothing
-    if (s.aiReady !== true) { s.aiReady = true; host.saveSoon(); } // it works (whether it may run by itself stays your choice)
+    if (s.aiReady !== true && aiKey(ai) === aiKey(s)) { s.aiReady = true; host.saveSoon(); } // it works (whether it may run by itself stays your choice)
     const { seen, answer: rest } = splitSeen(raw);
     if (seen) h.also({ seen });
     if (think) h.also({ think });
@@ -119,7 +144,13 @@ export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prom
     if (need) { h.also({ asked: true, need }); return T(`还缺：${need}`, `Missing: ${need}`); }
     const question = askedBack(rest);
     if (question) { h.also({ asked: true }); return question; }
-    const { answer, tags } = untagged(rest);
+    let { answer, tags, sure } = untagged(rest, asked);
+    if (!sure && must) {
+      // Asked once more for the new text alone; still not clear = AI's words are shown, never put into the note
+      ({ answer, tags, sure } = stopped ? { answer, tags, sure } : await onlyNew(host, t, h, asked, rest));
+      if (h.cancelled()) return "";
+      if (!sure) { h.also({ asked: true }); return UNCLEAR() + "\n" + readTags(rest).text.trim(); }
+    }
     told?.({ tags, seen });
     if (!stopped && answer.length <= max) return answer;
     // Too long: what is whole is kept. Text that takes the place of your own (selected text, a formula) is
@@ -131,8 +162,8 @@ export function runTask(host: RunnerHost, t: Task, h: RunHandle, prompt = t.prom
   }).catch((e: unknown) => {
     // Stopped by the watch: what is whole so far is the answer, said to be cut short; nothing yet = timed out
     if (quiet && !h.cancelled()) {
-      const part = t.selected !== undefined || t.math ? "" : wholePieces(untagged(splitSeen(sofar).answer).answer, max, true);
-      if (part && !askedBack(part) && !neededBack(part)) { told?.({ ...untagged(splitSeen(sofar).answer), seen: "" }); h.short(); return part; }
+      const part = t.selected !== undefined || t.math ? "" : wholePieces(untagged(splitSeen(sofar).answer, asked).answer, max, true);
+      if (part && !askedBack(part) && !neededBack(part)) { told?.({ tags: untagged(splitSeen(sofar).answer, asked).tags, seen: "" }); h.short(); return part; }
       e = new Error("timeout");
     }
     const code = e instanceof Error ? e.message : String(e);

@@ -5,8 +5,9 @@
 // Hovering a button teaches the typed way. Nothing here goes into the note except what a button does (one undo).
 import { type EditorState, type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, type Tooltip, ViewPlugin, keymap, showTooltip } from "@codemirror/view";
-import { askBoxField, openBoxFor, fillBox } from "./ask-box";
+import { askingHere, openBoxFor, fillBox } from "./ask-box";
 import { imeKey } from "./ime";
+import { switched } from "./on-off";
 import { T } from "../i18n";
 import { platform } from "../platform";
 import { type BarButton, askWords, barButtons, barChange, barKind } from "./sel-bar-acts";
@@ -28,7 +29,7 @@ const barField = StateField.define<Bar | null>({
   update(v, tr) {
     for (const e of tr.effects) if (e.is(barEffect)) return e.value;
     if (!v) return v;
-    if (tr.docChanged || asking(tr.state)) return null;
+    if (tr.docChanged || asking(tr.state) || tr.effects.some(e => e.is(switched) && !e.value)) return null;
     const m = tr.state.selection.main;
     if (m.from === v.from && m.to === v.to) return v;
     // Moved by the editor itself, not by you (Obsidian shows the hidden ** of the line and the selection's ends are put
@@ -40,7 +41,7 @@ const barField = StateField.define<Bar | null>({
 });
 
 /** A request is being written in the box: what to do with these words is settled, the bar stays away (user 12-26). */
-const asking = (state: EditorState) => !!state.field(askBoxField, false);
+const asking = (state: EditorState) => askingHere(state);
 
 /** The bar is showing (the gray selection hints wait meanwhile). */
 export const barOpen = (state: EditorState) => !!state.field(barField, false);

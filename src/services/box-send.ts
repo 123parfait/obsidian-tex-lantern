@@ -11,9 +11,11 @@ import type { EditorView } from "@codemirror/view";
 import type { Suggestion } from "../core";
 import { aboutNote } from "../context/identity";
 import { aiOffFor } from "../context/privacy";
+import { readWords } from "../context/read-range";
 import { type RefScope, type RefText, refSize, refText } from "../context/scope";
 import type { AskRequest } from "../editor/ask-box";
 import { setEffect } from "../editor/state";
+import { waitTalk } from "../editor/talk-ui";
 import { T, withKeys } from "../i18n";
 import type { AiMemory } from "../learning/ai-memory";
 import { addShortcut } from "../learning/own-words";
@@ -71,6 +73,9 @@ export function boxSend(h: BoxSendHost, view: EditorView, req: AskRequest): true
   if (t === "AI_OFF") return T("这篇笔记所在的地方关了 AI，没有发出去（设置 › AI 上下文）", "AI is off where this note is, so nothing was sent (Settings › AI context)");
   if (t === "NO_AI") return T("现在不能用 AI（没同意、额度用完或设置里关了）", "AI cannot be used right now (not agreed, quota used up, or turned off)");
   if (t === "PLACE") return T("这里发不了", "Cannot be sent from here");
+  // You may want to wait right there: a question's box is open from the start, and folds once you write on (editor/talk-ui.ts).
+  // Not on phones and tablets: there it would cover the note, and the mark says 「正在想…」 in words
+  if (req.deep && !platform.touch) view.dispatch({ effects: waitTalk.of(t.talk) });
   return true;
 }
 
@@ -89,13 +94,7 @@ export function boxRefLabel(h: Pick<BoxSendHost, "settings" | "noteOf" | "aiAskO
   if (aiOffFor(note, s.aiOffPaths)) return platform.touch ? T("这里关了 AI", "AI is off here") : T("这里关了 AI：只有本地能懂的会有结果", "AI is off here: only what is known locally works");
   if (!h.aiAskOn()) return platform.touch ? T("还没设置 AI", "No AI yet") : T("还没设置 AI：只有本地能懂的会有结果", "No AI yet: only what is known locally works");
   const r = refText(doc, pos, scope, sel);
-  return [readWords(scope, found), sizeWords(r, sel), sendsLine(aboutNote(note, doc, pos, s.aiContext), -1)].filter(Boolean).join("\n");
-}
-
-/** 「会读：这个文件夹 · 这一篇 + 1 段」: the first line. */
-export function readWords(scope: RefScope, found: number): string {
-  const range = scope === "folder" ? T("这个文件夹 · ", "this folder · ") : scope === "vault" ? T("整个笔记库 · ", "the vault · ") : "";
-  return T("会读：", "Reads: ") + range + T("这一篇", "this note") + (found ? T(` + ${found} 段`, ` + ${found} passage${found > 1 ? "s" : ""}`) : "");
+  return [readWords(scope, found, s.readAsk), sizeWords(r, sel), sendsLine(aboutNote(note, doc, pos, s.aiContext), -1)].filter(Boolean).join("\n");
 }
 
 /** 「这一篇 3200 字（太长，只取这里前后）」: said on hover. */
@@ -103,18 +102,4 @@ function sizeWords(r: RefText, sel?: { from: number; to: number }): string {
   const n = refSize(r), cut = r.cut ? T("（太长，只取这里前后）", " (too long: only around here)") : "";
   const picked = sel && sel.to > sel.from ? T(`，另有选中的 ${sel.to - sel.from} 字`, `, and the ${sel.to - sel.from} selected characters`) : "";
   return T(`这一篇 ${n} 字`, `this note: ${n} characters`) + cut + picked;
-}
-
-/** What is known of the ranges, for the menu (left out = not said). */
-export interface RangeFacts { folder: string; inFolder: number; inVault: number }
-
-/** The choices under the box, each with a word on what it does. */
-export function scopeChoices(facts?: RangeFacts): { scope: RefScope; label: string; hint: string }[] {
-  const notes = (n: number) => T(`${n} 篇`, `${n} notes`);
-  return [
-    { scope: "auto", label: T("自动", "Auto"), hint: T("这一篇不够，就去整个库里找", "this note; the vault when it is not enough") },
-    { scope: "note", label: T("这一篇", "This note"), hint: T("只读这里", "only here") },
-    { scope: "folder", label: T("这个文件夹", "This folder"), hint: facts ? (facts.folder ? facts.folder + " · " : "") + notes(facts.inFolder) : "" },
-    { scope: "vault", label: T("整个笔记库", "The whole vault"), hint: facts ? notes(facts.inVault) : "" },
-  ];
 }

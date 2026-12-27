@@ -8,6 +8,9 @@ export function imeKey(e: KeyboardEvent): boolean {
   return e.isComposing || e.key === "Process";
 }
 
+/** The key that shows and hides the table of keys (F1 is Obsidian's help). */
+export const isHelp = (typed: string) => typed === "?" || typed === "？";
+
 /** Outside a text field: what was typed, in lower case; a key told as "Process" is read from the key hit. */
 export function typedKey(e: KeyboardEvent): string {
   if (e.key === "Process") {

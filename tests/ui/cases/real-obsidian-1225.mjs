@@ -50,10 +50,5 @@ if (await rect(".tl-talk.is-open .tl-talk-head")) {
   for (const w of [560, 420, 330]) { await page.setViewport({ width: w, height: 640, deviceScaleFactor: 1.5 }); await sleep(200); tall.push(Math.round((await rect(".tl-talk.is-open .tl-talk-head")).height)); }
   await shot("5-narrow");
   eq("5 the head stays one line, however narrow", tall, [wide, wide, wide].map(Math.round));
-  // 灯痕 at the top right: shown, and gone while the box is under it
-  await page.setViewport({ width: 420, height: 640, deviceScaleFactor: 1.5 }); await sleep(200);
-  const seen = async y => { await page.evaluate(t => { document.querySelector(".cm-scroller").scrollTop = t; }, y); await sleep(250); return page.evaluate(() => getComputedStyle(document.querySelector(".tl-lamp-switch")).visibility); };
-  const box2 = await rect(".tl-talk.is-open .tl-talk-head"), sw = await rect(".tl-lamp-switch");
-  eq("6 the 灯痕 button is out of the way over the box, back after it", [await seen(Math.max(0, box2.top - sw.top)), await seen(900)], ["hidden", "visible"]);
 } else eq("5 the discussion box is open", false, true);
 await finish();

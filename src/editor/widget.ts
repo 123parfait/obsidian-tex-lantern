@@ -1,11 +1,11 @@
-// The gray text after the cursor and the small box under it (hint + rendered preview).
+// The gray text of the suggestions made without AI, after the cursor, and the small box under it (hint + rendered
+// preview). An answer of AI never uses it (editor/answer-view.ts).
 import { EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { platform } from "../platform";
 import { MathCtx, Preview, Suggestion, contextAt } from "../core";
 import { T, withKeys } from "../i18n";
-import { keepInside } from "./box-place";
-import { press } from "./press";
+import { keepInside, placeAgain } from "./box-place";
 
 /** Fills in what the line/formula will look like once a suggestion is accepted. */
 export function attachPreview(state: EditorState, items: Suggestion[], ctx?: MathCtx) {
@@ -22,11 +22,11 @@ export function attachPreview(state: EditorState, items: Suggestion[], ctx?: Mat
       else { const i = doc.sliceString(pos, Math.min(doc.length, pos + 2000)).indexOf("$$"); end = i < 0 ? Math.min(doc.length, pos + 300) : pos + i; }
       // A suggestion that closes the formula ($ or $$) ends the preview there: the $ is not part of it
       const close = text.indexOf(ctx.mode === "inline" ? "$" : "$$");
-      const body = close < 0 ? text + doc.sliceString(s.pos, end) : text.slice(0, close);
+      const body = close < 0 ? text + doc.sliceString(s.to ?? s.pos, end) : text.slice(0, close);
       const tex = (doc.sliceString(ctx.start, s.from) + body).replace(/\{\s*\}/g, "{\\square}");
       if (tex.trim()) s.preview = { tex, display: ctx.mode === "display" };
     } else if (text) {
-      const md = sampleNodes(doc.sliceString(line.from, s.from) + text + doc.sliceString(s.pos, line.to));
+      const md = sampleNodes(doc.sliceString(line.from, s.from) + text + doc.sliceString(s.to ?? s.pos, line.to));
       s.preview = { md: platform.touch ? boxedCells(md) : md };
     }
   }
@@ -93,42 +93,32 @@ export function ghostLabel(text: string, replace: boolean, hasPreview: boolean):
   return hasPreview && chars.length > 36 ? chars.slice(0, 28).join("").trimEnd() + " …" : full;
 }
 
-/**
- * For the gray text of an AI task: which state it shows, and what the keys do there, as buttons on phones (touch-acts.ts; Esc;
- * the version before and after when there are several).
- */
-export interface TaskBox {
-  dismiss: (view: EditorView) => void;
-  run?: (view: EditorView, what: "prev" | "next" | "talk") => void;
-  state: string;
-  /** [the one shown, how many]. */
-  versions?: [number, number];
-  /** A request about to be sent has other choices (what to do with pictures nearby): a button steps through them. */
-  choices?: boolean;
-  /** What the answer rests on (editor/source-rows.ts): its one line, and the numbers found nowhere in the preview. key = changes when they do. */
-  rests?: { key: string; line(): HTMLElement | null; paint(preview: HTMLElement): void };
-}
-/** On an answer AI wrote for you: go on talking about it. */
-export const talkWord = () => T("展开聊", "Discuss");
-const boxKey = (t?: TaskBox) => (t ? `${t.state}|${t.versions?.join("/") ?? ""}|${t.choices ? 1 : 0}|${t.rests?.key ?? ""}` : "");
+/** What each of them on screen shows. */
+const drawn = new WeakMap<HTMLElement, GhostWidget>();
 
 export class GhostWidget extends WidgetType {
   constructor(readonly text: string, readonly replace: boolean, readonly hint: string, readonly more: string, readonly preview?: Preview,
-    readonly onAccept?: (view: EditorView) => void, readonly busy = false, readonly task?: TaskBox,
-    /** Where it stands. A box with words only is placed again when the cursor moved on (a long hint near the right edge must not run out of the note while you type). */
+    readonly busy = false,
+    /** Where it stands. The box is placed again when the cursor moved on (near the right edge it must not run out of the note while you type). */
     readonly at = 0,
     /** What a request would send along, one line under the hint. */
-    readonly sends = "",
-    /** Tab opens a review first (AI rewrote selected text): nothing is written by that Tab. */
-    readonly reviews = false,
-    /** Esc on a suggestion that is not a task: the ✕ button on phones. */
-    readonly onDismiss?: (view: EditorView) => void) { super(); }
-  eq(o: GhostWidget) {
-    return (o.at === this.at || !!this.preview) && o.text === this.text && o.hint === this.hint && o.replace === this.replace && o.more === this.more
-      && o.preview?.tex === this.preview?.tex && o.preview?.md === this.preview?.md && o.busy === this.busy && boxKey(o.task) === boxKey(this.task) && o.sends === this.sends && o.reviews === this.reviews;
+    readonly sends = "") { super(); }
+  eq(o: GhostWidget) { return o.at === this.at && this.looksLike(o); }
+  /** Moved on, and nothing else: the same box, not drawn anew (a preview would flicker), in its new place. */
+  updateDOM(dom: HTMLElement, view: EditorView) {
+    const was = drawn.get(dom);
+    if (!was || !this.looksLike(was) || (platform.touch && !this.preview)) return false;
+    drawn.set(dom, this);
+    placeAgain(view, dom);
+    return true;
+  }
+  private looksLike(o: GhostWidget) {
+    return o.text === this.text && o.hint === this.hint && o.replace === this.replace && o.more === this.more
+      && o.preview?.tex === this.preview?.tex && o.preview?.md === this.preview?.md && o.busy === this.busy && o.sends === this.sends;
   }
   toDOM(view: EditorView) {
     const wrap = createSpan({ cls: "tl-ghost-wrap" });
+    drawn.set(wrap, this);
     // (on a phone lines of source are left out when the preview shows what they become)
     if (this.text && !(platform.touch && this.preview && /\n/.test(this.text))) {
       const g = wrap.createSpan({ cls: "tl-ghost" });
@@ -137,28 +127,22 @@ export class GhostWidget extends WidgetType {
     // Phones and tablets: the buttons are in the bar above the keyboard (touch-bar.ts); here only what the words
     // would become, and what has to be read (AI at work, a reason, a question)
     const words = !platform.touch || !this.text || this.busy;
-    const rests = this.task?.rests?.line();
-    if (((this.hint || this.more || this.sends) && words) || this.preview || rests) {
+    if (((this.hint || this.more || this.sends) && words) || this.preview) {
       const h = wrap.createDiv({ cls: "tl-hint" });
       if ((this.hint || this.more) && words) {
         const line = h.createDiv();
         // AI is still working: a small turning circle says so (the ✨ makes room for it)
         if (this.busy) line.createSpan({ cls: "tl-spin" });
-        line.appendText((this.busy ? this.hint.replace(/^✨\s*/, "") : this.hint) + (this.text && !this.busy && !platform.touch ? withKeys(this.reviews ? T("　按 Tab 查看修改", "   Tab to review the changes") : T("　按 Tab 用它", "   Tab to use it")) : ""));
-        const run = this.task?.state === "task" && !platform.touch ? this.task.run : undefined;
-        if (run) press(line.createSpan({ cls: "tl-hint-talk", text: talkWord(), attr: { role: "button", "aria-label": T("打开这个讨论接着问（现在不发送）", "Open this discussion and ask more (nothing is sent now)") } }), () => run(view, "talk"));
+        line.appendText((this.busy ? this.hint.replace(/^✨\s*/, "") : this.hint) + (this.text && !this.busy && !platform.touch ? withKeys(T("　按 Tab 用它", "   Tab to use it")) : ""));
         if (this.more) line.appendText("　" + this.more);
       }
       if (this.sends && words) h.createDiv({ cls: "tl-sends", text: this.sends });
       if (this.preview && renderPreview) {
         const pv = h.createDiv({ cls: "tl-preview" });
-        const paint = () => this.task?.rests?.paint(pv);
-        void renderPreview(pv, this.preview)?.then(paint);
-        paint();
+        void renderPreview(pv, this.preview);
         if (pv.parentElement === h) { h.addClass("tl-has-preview"); sizable(h, this.preview); } // the renderer removes it when there is nothing to show
       }
-      if (rests) h.append(rests);
-      keepInside(view, h, this.task ? `${this.at}|${boxKey(this.task)}` : this.preview ? `${this.at}|${this.text}` : "");
+      keepInside(view, h, this.preview ? `${this.at}|${this.text}` : "");
     }
     return wrap;
   }

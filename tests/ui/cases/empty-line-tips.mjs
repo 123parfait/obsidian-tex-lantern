@@ -49,4 +49,13 @@ await page.evaluate(() => document.getElementById("ed").classList.remove("table-
 const card = async t => { await L("set", text); await page.keyboard.type(t); await sleep(700); return page.evaluate(() => { const h = document.querySelector(".tl-hint.tl-has-preview"); return h && { corner: getComputedStyle(h).resize !== "none", scrolls: h.scrollHeight > h.clientHeight }; }); };
 eq("the card of a small formula", await card(EN ? "x squared" : "x平方"), { corner: false, scrolls: false });
 eq("the card of a table", (await card(EN ? "table 3x5" : "表格三行五列")).corner, true);
+// The note gets narrower while the card is open (a smaller window, a side bar): the card moves back inside
+const width = async w => { await page.evaluate(w => { document.getElementById("ed").style.width = w; }, w); await sleep(300); };
+await width("420px");
+eq("a narrower note: the card is inside, the note does not scroll sideways", await page.evaluate(() => { const h = document.querySelector(".tl-hint.tl-has-preview").getBoundingClientRect(), s = document.querySelector(".cm-scroller"), a = s.getBoundingClientRect(); return [h.right <= a.right && h.left >= a.left, s.scrollWidth - s.clientWidth <= 1]; }), [true, true]);
+await shot("4-narrower");
+// Typed there: the card of 三行五列表 is still the one for 三行五列表格, one character further on (retest 12-27: 8 px too wide)
+await card(EN ? "3x5 table" : "三行五列表格");
+eq("typed in the narrow note: inside, nothing scrolls sideways", await page.evaluate(() => { const h = document.querySelector(".tl-hint.tl-has-preview").getBoundingClientRect(), s = document.querySelector(".cm-scroller"), a = s.getBoundingClientRect(); return [h.right <= a.left + s.clientWidth && h.left >= a.left, s.scrollWidth - s.clientWidth]; }), [true, 0]);
+await width("");
 await finish();

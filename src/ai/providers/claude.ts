@@ -4,6 +4,7 @@ import { WarmClaude } from "../cli/warm-claude";
 import { OFFICIAL, commandFor, findVersion, inspect, signedInQuick } from "../cli/setup";
 import { WarmPool } from "../cli/warm-pool";
 import { AiProvider, NO_IMAGES } from "../provider";
+import { claudeQuota } from "../quota/programs";
 
 const pool = new WarmPool((command, model, level, variant) => new WarmClaude(command, model, level, variant));
 
@@ -42,4 +43,6 @@ export const claude: AiProvider = {
   warmUp(configured, model) { pool.warmUp(resolveCommand("claude", configured), model); },
   sweep() { return pool.sweep(); },
   stop() { pool.stop(); },
+  quota: claudeQuota,
+  about: () => ({ title: "Claude Code", page: "https://claude.ai/settings/usage" }),
 };

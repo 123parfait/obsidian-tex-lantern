@@ -6,12 +6,13 @@
 // swapped when the file is read (forDevice) and swapped back when it is written (forFile). No Obsidian here.
 import type { CoachSettings } from "./settings";
 import { MODEL_NAME } from "../ai/provider";
+import { readKnown } from "./known-ai";
 
 /** The AI choices each kind of device keeps for itself (the yes to AI is one of them). */
-export const DEVICE_KEYS = ["aiBackend", "aiModel", "aiModelDeep", "aiBaseUrl", "aiConsent", "aiReady"] as const;
+export const DEVICE_KEYS = ["aiBackend", "aiModel", "aiModelDeep", "aiBaseUrl", "aiConsent", "aiReady", "aiKnown"] as const;
 export type DeviceAi = Pick<CoachSettings, typeof DEVICE_KEYS[number]>;
 
-const pick = (s: DeviceAi): DeviceAi => ({ aiBackend: s.aiBackend, aiModel: s.aiModel, aiModelDeep: s.aiModelDeep, aiBaseUrl: s.aiBaseUrl, aiConsent: s.aiConsent, aiReady: s.aiReady });
+const pick = (s: DeviceAi): DeviceAi => ({ aiBackend: s.aiBackend, aiModel: s.aiModel, aiModelDeep: s.aiModelDeep, aiBaseUrl: s.aiBaseUrl, aiConsent: s.aiConsent, aiReady: s.aiReady, aiKnown: s.aiKnown });
 
 /** Saved choices read back safely (anything odd = never chosen). */
 export function readDeviceAi(raw: unknown): DeviceAi | null {
@@ -19,7 +20,7 @@ export function readDeviceAi(raw: unknown): DeviceAi | null {
   const r = raw as Record<string, unknown>;
   if (typeof r.aiBackend !== "string") return null;
   return { aiBackend: r.aiBackend, aiModel: typeof r.aiModel === "string" ? r.aiModel : "", aiModelDeep: typeof r.aiModelDeep === "string" ? r.aiModelDeep : null,
-    aiBaseUrl: typeof r.aiBaseUrl === "string" ? r.aiBaseUrl : "", aiConsent: r.aiConsent === true, aiReady: typeof r.aiReady === "boolean" ? r.aiReady : null };
+    aiBaseUrl: typeof r.aiBaseUrl === "string" ? r.aiBaseUrl : "", aiConsent: r.aiConsent === true, aiReady: typeof r.aiReady === "boolean" ? r.aiReady : null, aiKnown: readKnown(r.aiKnown) };
 }
 
 /**
@@ -30,7 +31,7 @@ export function readDeviceAi(raw: unknown): DeviceAi | null {
 export function forDevice(s: CoachSettings, phone: boolean, usable: (backend: string) => boolean): CoachSettings {
   if (phone) {
     const computer = pick(s);
-    Object.assign(s, s.aiPhone ?? { aiBackend: "off", aiModel: "", aiModelDeep: null, aiBaseUrl: s.aiBaseUrl, aiConsent: false, aiReady: null });
+    Object.assign(s, s.aiPhone ?? { aiBackend: "off", aiModel: "", aiModelDeep: null, aiBaseUrl: s.aiBaseUrl, aiConsent: false, aiReady: null, aiKnown: [] });
     s.aiPhone = computer; // held while this phone runs, written back to its own place by forFile
   }
   if (s.aiBackend !== "off" && !usable(s.aiBackend)) { s.aiBackend = "off"; s.aiReady = null; }
