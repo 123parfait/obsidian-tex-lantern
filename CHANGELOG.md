@@ -4,6 +4,10 @@ What changed for someone who uses TeX Lantern. The newest is on top; a change go
 
 ## Unreleased
 
+## 0.5.4
+
+Nothing works or looks different from 0.5.3. A few places in the code are written the way the automatic scan of the Obsidian community directory asks for (0.5.3 did not pass it), and `npm run lint` now checks the same.
+
 ## 0.5.3
 
 **License**

@@ -143,7 +143,7 @@
 .tl-talk-wait { color: var(--text-faint); }
 .tl-talk-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 0.6em; margin-top: 2px; }
 /* A short answer keeps its buttons on its own line, at the right; a longer one has them on a line below (user 12-20) */
-.tl-talk-round.is-picked { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 1em; }
+.tl-talk-round.is-picked { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 1em; }
 .tl-talk-round.is-picked > * { flex: 1 0 100%; min-width: 0; }
 .tl-talk-round.is-picked > .tl-talk-a { flex: 0 1 auto; max-width: 100%; }
 .tl-talk-round.is-picked > .tl-talk-actions { flex: 0 0 auto; margin-left: auto; }

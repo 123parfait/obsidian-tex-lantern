@@ -74,7 +74,7 @@ function helpTyped(input: HTMLTextAreaElement, show: () => void) {
   const look = () => { if (was || !isHelp(input.value)) return; input.value = ""; show(); };
   input.addEventListener("beforeinput", e => { if (!e.isComposing) was = input.value; });
   input.addEventListener("compositionstart", () => { was = input.value; });
-  input.addEventListener("input", e => { if (!(e as InputEvent).isComposing) look(); });
+  input.addEventListener("input", e => { if (!("isComposing" in e && e.isComposing)) look(); });
   input.addEventListener("compositionend", () => window.setTimeout(look, 0));
 }
 

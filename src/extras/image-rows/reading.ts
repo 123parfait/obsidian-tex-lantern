@@ -45,17 +45,11 @@ export function readingRows(root: HTMLElement) {
     for (const run of runsOf(p)) {
       const widths = run.map(widthOf);
       if (!isRow(widths)) continue;
-      const row = p.ownerDocument.createElement("span");
-      row.className = "tl-ir-row";
-      const box = p.ownerDocument.createElement("span"); // its width decides between side by side and one under the other
-      box.className = "tl-ir-read";
-      box.appendChild(row);
+      const box = p.createSpan({ cls: "tl-ir-read" }), row = box.createSpan({ cls: "tl-ir-row" }); // the width of the box decides between side by side and one under the other
       p.insertBefore(box, run[0]);
       const items = run.map(pic => {
-        const item = p.ownerDocument.createElement("span");
-        item.className = "tl-ir-item";
+        const item = row.createSpan({ cls: "tl-ir-item" });
         item.appendChild(pic);
-        row.appendChild(item);
         return item;
       });
       const draw = () => share(row, items, widths);

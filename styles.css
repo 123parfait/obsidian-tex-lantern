@@ -463,7 +463,7 @@ body.tl-popup-open .tl-task { display: none; }
 .tl-talk-wait { color: var(--text-faint); }
 .tl-talk-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 0.6em; margin-top: 2px; }
 /* A short answer keeps its buttons on its own line, at the right; a longer one has them on a line below (user 12-20) */
-.tl-talk-round.is-picked { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 1em; }
+.tl-talk-round.is-picked { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 1em; }
 .tl-talk-round.is-picked > * { flex: 1 0 100%; min-width: 0; }
 .tl-talk-round.is-picked > .tl-talk-a { flex: 0 1 auto; max-width: 100%; }
 .tl-talk-round.is-picked > .tl-talk-actions { flex: 0 0 auto; margin-left: auto; }
@@ -924,7 +924,7 @@ body.is-mobile button.tl-talk-remove.tl-talk-remove { padding: 8px; }
 .tl-import-clash::before { background: var(--color-orange); }
 .tl-import-safe { color: var(--text-muted); font-size: var(--font-ui-smaller); margin-bottom: 4px; }
 .tl-import-list { max-height: 50vh; overflow: auto; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
-.tl-import-row { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 6px; }
+.tl-import-row { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 6px; }
 .tl-import-ask { grid-column: 1; font-weight: 500; overflow-wrap: anywhere; }
 .tl-import-side { grid-column: 1; color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .tl-import-pick { grid-column: 2; grid-row: 1 / span 4; align-self: center; }
@@ -1305,7 +1305,7 @@ body:not(.is-mobile) .tl-panel-col:not(:hover):not(:focus-within) .tl-panel-tota
 .tl-src-row.is-quiet .tl-talk-link:hover { color: var(--text-accent); }
 
 /* Only one line about the whole answer: on the row of the buttons, above them where there is no room for both */
-.tl-talk-round.says-one { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1em; }
+.tl-talk-round.says-one { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1em; }
 .tl-talk-round.says-one > * { flex: 1 0 100%; min-width: 0; }
 .tl-talk-round.says-one > .tl-talk-a { flex: 1 0 100%; box-sizing: border-box; padding-bottom: 6px; border-bottom: 1px solid var(--background-modifier-border); }
 .tl-talk-round.says-one > .tl-srcs { flex: 0 1 auto; margin: 4px 0 0; padding: 0; border: none; }

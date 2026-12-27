@@ -48,7 +48,7 @@
 .tl-src-row.is-quiet .tl-talk-link:hover { color: var(--text-accent); }
 
 /* Only one line about the whole answer: on the row of the buttons, above them where there is no room for both */
-.tl-talk-round.says-one { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1em; }
+.tl-talk-round.says-one { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1em; }
 .tl-talk-round.says-one > * { flex: 1 0 100%; min-width: 0; }
 .tl-talk-round.says-one > .tl-talk-a { flex: 1 0 100%; box-sizing: border-box; padding-bottom: 6px; border-bottom: 1px solid var(--background-modifier-border); }
 .tl-talk-round.says-one > .tl-srcs { flex: 0 1 auto; margin: 4px 0 0; padding: 0; border: none; }

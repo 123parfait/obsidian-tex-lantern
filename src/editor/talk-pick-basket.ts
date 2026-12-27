@@ -56,7 +56,7 @@ function dragRow(list: HTMLElement, row: HTMLElement, down: PointerEvent, to: (i
   row.addClass("is-dragging");
   const place = (y: number) => Array.from(list.querySelectorAll<HTMLElement>(".tl-talk-basket-item")).filter(r => r !== row).filter(r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2 < y; }).length;
   const moveAt = (e: PointerEvent) => { row.style.transform = `translateY(${e.clientY - down.clientY}px)`; };
-  const up = (e: PointerEvent) => { doc.removeEventListener("pointermove", moveAt); doc.removeEventListener("pointerup", up); row.removeClass("is-dragging"); row.style.transform = ""; to(place(e.clientY)); };
+  const up = (e: PointerEvent) => { doc.removeEventListener("pointermove", moveAt); doc.removeEventListener("pointerup", up); row.removeClass("is-dragging"); row.style.removeProperty("transform"); to(place(e.clientY)); };
   doc.addEventListener("pointermove", moveAt); doc.addEventListener("pointerup", up);
 }
 

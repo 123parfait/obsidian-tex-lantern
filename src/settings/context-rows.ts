@@ -36,7 +36,7 @@ export function contextRows(tab: ContextRowsHost): Row[] {
       if (seen !== undefined) st.setDesc(st.descEl.textContent + (seen ? T("　上次结果：能看图", "   Last result: it can") : T("　上次结果：看不了图", "   Last result: it cannot")));
       st.addButton(b => b.setButtonText(T("检测", "Check")).onClick(async () => {
         b.setDisabled(true).setButtonText(T("检测中…", "Checking…"));
-        await visionCheck({ settings: s, ask: (prompt, how) => p.aiService.client.ask(prompt, how), key: () => visionKey(s), save }, line => st.setDesc(line));
+        await visionCheck({ settings: s, ask: (prompt, how) => p.aiService.client.ask(prompt, how), key: () => visionKey(s), save }, line => { st.setDesc(line); });
         b.setDisabled(false).setButtonText(T("检测", "Check"));
       }));
     } });

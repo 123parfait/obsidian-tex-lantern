@@ -3,7 +3,7 @@
 `.github/workflows/release.yml` runs when a version tag is pushed. It checks and builds the plugin, attaches build provenance (GitHub artifact attestations) to `main.js`, `styles.css` and `manifest.json`, and creates a draft release with those three files.
 
 1. Set `version` in `manifest.json` and `package.json` to the new version (e.g. `0.3.3`), and add a line to `versions.json`, e.g. `"0.3.3": "1.8.7"` (the right side is the lowest supported Obsidian version, the same as `minAppVersion` in `manifest.json`).
-2. Commit and push.
+2. Commit and push. On the plugin's page in the community directory choose **Review branch** and enter the branch: the same scan as after a release, before there is one. An error there means the release would fail; fix it first. (A release that failed needs a new version number.)
 3. Tag and push the tag. The tag is the bare version number, **no leading v**:
    ```
    git tag 0.3.3
