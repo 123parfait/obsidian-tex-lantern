@@ -1,6 +1,7 @@
 // One shape for every AI backend. To add one (Gemini CLI, Ollama, an API…): write a file in providers/
 // that implements AiProvider and add it to providers/index.ts. Nothing else needs to change.
 import type { TokenUsage } from "./usage";
+import type { Quota, QuotaAsk } from "./quota/quota";
 
 export interface ToolState {
   path: string | null;       // where the program was found (null = not installed)
@@ -95,6 +96,14 @@ export interface AiProvider {
    * when the account cannot use the model, Error("timeout") when time ran out, Error("busy") if busy.
    */
   ask(o: AskOptions): Promise<string>;
+  /**
+   * How much of the plan or the balance is left, asked without spending any of it (the 「额度」 card). null = this AI has
+   * no way to ask that is open to everyone. Throws when it did not work this time. Asked anew every time: a program
+   * or a service that could not say yesterday may be able to after an update.
+   */
+  quota?(o: QuotaAsk): Promise<Quota | null>;
+  /** Its short name, and its own page about usage (null = none we could check). which = the second part of ai/which.ts aiKey. */
+  about?(which: string): { title: string; page: string | null };
   /** Close anything kept open (warm processes). */
   stop(): void;
   /** Start a process ahead of the first request, if this backend keeps one open (sends nothing, no quota). */

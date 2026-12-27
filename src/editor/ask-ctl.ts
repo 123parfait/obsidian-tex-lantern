@@ -1,23 +1,24 @@
 // The light row of words under a request (spec v0.9, T1.4 + T2): 插入内容 · 讨论问题 | 会读：这一篇 ⌄ · 思考 · 快 ⌄ ·
 // 发送预览 · ··· …… 发送 ↵ ×. No frame, no buttons drawn as boxes: words you can click.
 // Keys (the cursor is in the row after Tab from the question):
-//   ← →     the word before / after
+//   ← →     the word before / after (← from the first one: the notes that go along, ask-found.ts)
 //   ↑ ↓     change its value right here: 插入内容 ↔ 讨论问题, the next 会读 range, 思考 自动 / 快 / 深入
 //   Enter   open its menu (an Obsidian menu: ↑ ↓ Enter in it, Esc closes it), or do it (发送, ×, 发送预览)
 //   Esc     back into the question (a menu open: the menu closes first)
 //   Tab     back into the question
-// While the cursor is in the question, the arrows only move the text cursor; Alt+↓ opens the 会读 menu.
+// On the notes over the row (↓ from the end of the question): ← → another one, Enter = with it or not, Delete = not
+// with it, ↑ or Esc back into the question.
+// In a narrow note 发送 and × keep their place at the end of this one line: the words before them are shortened or go
+// under ··· (ask-fit.ts). While the cursor is in the question, the arrows only move the text cursor; Alt+↓ opens the 会读 menu.
 import { Menu, setTooltip } from "obsidian";
 import { T } from "../i18n";
-import type { RefScope } from "../context/scope";
+import type { RangePick } from "../context/read-range";
 import type { ThinkPick } from "../tasks/types";
+import { FIT, fitRow } from "./ask-fit";
 
-export interface CtlOpts {
+export interface CtlOpts extends RangePick {
   deep(): boolean;
   setDeep(deep: boolean): void;
-  choices(): { scope: RefScope; label: string; hint: string }[];
-  current(): RefScope;
-  pick(scope: RefScope): void;
   /** "会读：这一篇 + 2 段\n这一篇 1200 字\n会带上：…" (the first line is shown, the rest on hover). */
   refText(): string;
   /** 思考 ▾, for a question only (";;" is always quick: nothing to choose, nothing shown). */
@@ -32,6 +33,8 @@ export interface CtlOpts {
   close(): void;
   /** The keyboard goes back into the question. */
   toInput(): void;
+  /** The notes shown over the row as chips: ← from its first word goes to them, Enter turns one on or off. */
+  chips?(): HTMLElement[];
   /** Phones and tablets: a note of the vault goes along (none = not offered); nothing is written yet. */
   clip?(): void;
   empty?(): boolean;
@@ -42,6 +45,12 @@ export interface CtlRow {
   /** The keyboard into the row: on its first word, or its last. */
   enter(last?: boolean): void;
   redraw(): void;
+  /** The arrow keys, also heard on the chips. */
+  keys?(e: KeyboardEvent): void;
+  /** The keyboard onto the first of the notes over the row (false = there is none). */
+  toNotes?(): boolean;
+  /** Something came into the row or left it: does all of it still fit in its line? */
+  fit?(): void;
   /** Open the 参考 menu (Alt+↓ in the question). */
   openRef(): void;
   /** A menu of the row is open, or was closed by this very key: the key is the menu's. */
@@ -99,14 +108,20 @@ export function menuTool(): RowMenus {
 }
 
 /** 会读 ▾: the ranges to choose from. */
-export function refMenu(m: Menu, o: CtlOpts, draw: () => void) {
-  for (const c of o.choices()) m.addItem(i => i.setTitle(menuTitle(c.label, c.hint)).setChecked(c.scope === o.current()).onClick(() => { o.pick(c.scope); draw(); }));
+export function refMenu(m: Menu, o: RangePick, draw: () => void, lead = "") {
+  for (const c of o.choices()) m.addItem(i => i.setTitle(menuTitle(lead + c.label, c.hint)).setChecked(c.scope === o.current()).onClick(() => { o.pick(c.scope); draw(); }));
+  const a = o.ask;
+  if (a) {
+    m.addSeparator();
+    m.addItem(i => i.setTitle(menuTitle(T("先问我", "Ask me first"), T("自动找到的笔记，点了才带上", "a note Auto finds goes along only when you click it"))).setChecked(a.on()).onClick(() => { a.set(true); draw(); }));
+    m.addItem(i => i.setTitle(menuTitle(T("不用问", "No need to ask"), T("找到就直接带上，这个笔记库都这样", "what it finds goes along, everywhere in this vault"))).setChecked(!a.on()).onClick(() => { a.set(false); draw(); }));
+  }
   m.addSeparator();
   m.addItem(i => i.setTitle(T("不给 AI 看的文件夹，哪一档都不会找", "Folders where AI is off are never looked in")).setDisabled(true));
 }
 
 /** The menus of the row; `draw` after a choice. */
-function rowMenus({ ref, think, more }: Words, o: CtlOpts, draw: () => void) {
+function rowMenus({ row, ref, think, more }: Words, o: CtlOpts, draw: () => void) {
   const { at: menuAt, has } = menuTool();
   const thinkMenu = () => menuAt(think, m => {
     thinkItems(m, o.think(), t => { o.setThink(t); draw(); });
@@ -114,23 +129,49 @@ function rowMenus({ ref, think, more }: Words, o: CtlOpts, draw: () => void) {
   const moreMenu = () => menuAt(more, m => {
     const d = o.draft();
     if (d) m.addItem(i => i.setTitle(T("找回上次没发的：", "Bring back: ") + (d.length > 24 ? d.slice(0, 24) + "…" : d)).onClick(() => o.useDraft()));
+    if (row.hasClass(FIT.bare)) { if (d) m.addSeparator(); refMenu(m, o, draw, T("会读 · ", "Reads · ")); m.addSeparator(); }
+    if (o.deep() && row.hasClass(FIT.think)) { if (d && !row.hasClass(FIT.bare)) m.addSeparator(); thinkItems(m, o.think(), t => { o.setThink(t); draw(); }, T("思考 · ", "Thinking · ")); }
+    if (o.sent && row.hasClass(FIT.sent)) { m.addSeparator(); m.addItem(i => i.setTitle(T("发送预览", "Preview")).onClick(() => o.sent?.())); }
   });
-  return { ref: () => menuAt(ref, m => refMenu(m, o, draw)), think: thinkMenu, more: moreMenu, has };
+  return { ref: () => menuAt(row.hasClass(FIT.bare) ? more : ref, m => refMenu(m, o, draw)), think: thinkMenu, more: moreMenu, has };
+}
+
+/** What only the notes over the row do with a key (true = that was it). */
+function onNote(el: HTMLElement, key: string, o: CtlOpts): boolean {
+  const all = o.chips?.() ?? [], at = all.indexOf(el);
+  if (key === "ArrowUp") o.toInput();
+  else if (key === "ArrowLeft" || key === "ArrowRight") all[Math.max(0, Math.min(all.length - 1, at + (key === "ArrowLeft" ? -1 : 1)))]?.focus();
+  else if (key === "Delete" || key === "Backspace") { if (el.hasClass("is-on")) el.click(); }
+  else return key === "ArrowDown";
+  return true;
+}
+
+/** Keeps the row in one line (ask-fit.ts): what does not fit is said shorter or stands under ··· (`under`). */
+function fitWords({ row, ref, sent, more, go }: Words, o: CtlOpts) {
+  const under = (word: string) => row.hasClass(word);
+  const fit = () => fitRow(row, () => {
+    const all = (o.refText().split("\n")[0] ?? "").trim();
+    ref.setText((under(FIT.ref) ? all.replace(/\s*[（(][^（()）]*[)）]$/, "") : all) + " ⌄");
+    go.setText(under(FIT.bare) ? "↵" : T("发送 ↵", "Send ↵"));
+    more.toggleClass("is-none", !o.draft() && !under(FIT.bare) && !(under(FIT.sent) && !!sent) && !(under(FIT.think) && o.deep()));
+  });
+  new ResizeObserver(fit).observe(row);
+  return { under, fit };
 }
 
 export function ctlRow(parent: HTMLElement, o: CtlOpts): CtlRow {
   const w = rowWords(parent, !!o.sent), { row, kind, quick, deepW, ref, think, sent, more, go, x } = w;
-  const items = () => [kind, ref, o.deep() ? think : null, sent, o.draft() ? more : null, go, x].filter((e): e is HTMLElement => !!e);
+  const { under, fit } = fitWords(w, o);
+  const items = () => [...(o.chips?.() ?? []), kind, under(FIT.bare) ? null : ref, o.deep() && !under(FIT.think) ? think : null, under(FIT.sent) ? null : sent, more.hasClass("is-none") ? null : more, go, x].filter((e): e is HTMLElement => !!e);
   const draw = () => {
     const deep = o.deep();
     quick.toggleClass("is-on", !deep); deepW.toggleClass("is-on", deep);
     const [first, ...rest] = o.refText().split("\n");
-    ref.setText((first ?? "") + " ⌄");
     setTooltip(ref, [first, ...rest].filter(Boolean).join("\n"), { placement: "top" });
     think.setText(T("思考 · ", "Thinking · ") + thinkWord(o.think()) + " ⌄");
     think.toggleClass("is-high", o.think() === "high");
     think.toggleClass("is-none", !deep);
-    more.toggleClass("is-none", !o.draft());
+    fit();
   };
   const menus = rowMenus(w, o, draw);
   draw();
@@ -164,30 +205,33 @@ export function ctlRow(parent: HTMLElement, o: CtlOpts): CtlRow {
     el.addEventListener("mousedown", e => e.preventDefault());
     el.addEventListener("click", e => {
       e.preventDefault(); e.stopPropagation();
-      if (el === kind) { const t = e.target as HTMLElement; if (t === quick || t === deepW) { o.setDeep(t === deepW); draw(); return; } }
+      if (el === kind && !under(FIT.kind)) { const t = e.target as HTMLElement; if (t === quick || t === deepW) { o.setDeep(t === deepW); draw(); return; } }
       act(el);
     });
   }
 
-  row.addEventListener("keydown", e => {
+  const keys = (e: KeyboardEvent) => {
     if (menus.has(e) || e.isComposing) return;
     const a = activeDocument.activeElement, all = items(), at = all.findIndex(el => el === a);
     if (at < 0) return;
     const cur = all[at];
     const key = e.key;
-    if (key === "ArrowLeft" || key === "ArrowRight") all[Math.max(0, Math.min(all.length - 1, at + (key === "ArrowLeft" ? -1 : 1)))]?.focus();
+    if (!row.contains(cur) && onNote(cur, key, o)) { /* done */ }
+    else if (key === "ArrowLeft" || key === "ArrowRight") all[Math.max(0, Math.min(all.length - 1, at + (key === "ArrowLeft" ? -1 : 1)))]?.focus();
     else if (key === "ArrowUp" || key === "ArrowDown") turn(cur, key === "ArrowUp" ? -1 : 1);
-    else if (key === "Enter" || key === " ") act(cur);
+    else if (key === "Enter" || key === " ") { if (row.contains(cur)) act(cur); else cur.click(); }
     else if (key === "Escape" || key === "Tab") o.toInput();
     else if (key === "Home" || key === "End") all[key === "Home" ? 0 : all.length - 1]?.focus();
     else return;
     e.preventDefault(); e.stopPropagation();
-  });
+  };
+  row.addEventListener("keydown", keys);
 
   return {
-    el: row,
-    enter(last) { const all = items(); (last ? all[all.length - 1] : all[0])?.focus(); },
-    redraw: draw,
+    el: row, keys,
+    enter(last) { const all = items(); (last ? all[all.length - 1] : kind)?.focus(); },
+    toNotes() { const c = o.chips?.()[0]; c?.focus(); return !!c; },
+    redraw: draw, fit,
     openRef: menus.ref,
     menuHas: menus.has,
   };

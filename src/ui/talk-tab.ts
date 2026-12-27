@@ -12,12 +12,15 @@ import { EditorView } from "@codemirror/view";
 import { T } from "../i18n";
 import { platform } from "../platform";
 import { boxFor, type TalkBlockHost } from "../editor/talk-block";
-import { caretBack } from "../editor/talk-tab-reg";
+import { caretBack, keepCaret } from "../editor/talk-tab-reg";
+import { nameOf } from "../discuss/free-note";
 import type { TalkTabs } from "../services/talk-tabs";
 import { tabFoot, tabRow, type RowActs } from "./talk-tab-parts";
 
 export const TALK_VIEW = "tex-lantern-discussion";
-export const TALK_ICON = "tl-lantern";
+/** Obsidian puts this name on the drawing as a class: no style of ours may be called the same (12-26: `tl-lantern` was,
+ *  and the icon lay on the first letter of the tab's title). */
+export const TALK_ICON = "tex-lantern-talk-icon";
 
 /** What is kept of a tab (also across a restart): which discussion, or that it is a new one with nothing yet. */
 export interface TalkTabState { key?: string; talk?: number; fresh?: "new" | "temp" }
@@ -42,6 +45,9 @@ export class TalkTabView extends ItemView {
   private shell: EditorView | null = null;
   private title = "";
   private rowKey = "";
+  /** The number the page was drawn with last (what is typed goes along when it changes), and whether it had no place then. */
+  private last: number | undefined;
+  private floating = false;
 
   constructor(leaf: WorkspaceLeaf, private th: TabHost) { super(leaf); }
   getViewType() { return TALK_VIEW; }
@@ -51,6 +57,7 @@ export class TalkTabView extends ItemView {
   getState(): Record<string, unknown> { return { ...(this.key ? { key: this.key } : {}), ...(this.talk !== undefined ? { talk: this.talk } : {}), ...(this.fresh && !this.key ? { fresh: this.fresh } : {}) }; }
   async setState(state: unknown, result: ViewStateResult) {
     const s = (state ?? {}) as TalkTabState, tabs = this.th.tabs, was = this.talk;
+    this.last = undefined;
     this.key = typeof s.key === "string" ? s.key : undefined;
     this.fresh = s.fresh === "temp" || s.fresh === "new" ? s.fresh : undefined;
     // A talk number is only good in the session it was made in: the kept name decides when there is one
@@ -83,8 +90,18 @@ export class TalkTabView extends ItemView {
   private tick() {
     const tabs = this.th.tabs;
     if (this.key) {
-      const now = tabs.t.history.talkOf(this.key);
-      if (now !== undefined && now !== this.talk) { const was = this.talk; this.talk = now; this.draw(); if (was !== undefined) this.th.changed(was); this.th.changed(now); return; }
+      // Its text went from the note: it goes on here with its rounds only, until that text is back or you link it
+      const h = tabs.t.history, off = this.talk === undefined || h.waitsOff(this.talk), now = h.talkOf(this.key) ?? (off ? tabs.live(this.key) : undefined);
+      if (now !== undefined && (now !== this.talk || tabs.floating(now) !== this.floating)) {
+        const was = this.talk, here = this.contentEl.contains(this.contentEl.ownerDocument.activeElement);
+        if (this.last !== undefined) tabs.carry(this.last, now);
+        if (here && was === now) keepCaret(this.contentEl, now);
+        this.talk = now; this.draw(here);
+        if (was !== undefined) this.th.changed(was);
+        this.th.changed(now); return;
+      }
+      // Its record was read only now (Obsidian just started)
+      if (this.talk === undefined && tabs.record(this.key) && !this.contentEl.querySelector(".tl-tab-away")) { this.draw(); return; }
     } else if (this.talk !== undefined) {
       const key = tabs.t.history.keyOf(this.talk);
       if (key) { this.key = key; this.fresh = undefined; }
@@ -99,24 +116,32 @@ export class TalkTabView extends ItemView {
   }
 
   /** The whole page again (another discussion, or none yet). */
-  draw() {
+  draw(focus = true) {
     const el = this.contentEl;
     if (!el.isConnected && !el.parentElement) return;
     el.empty();
     this.box = null; this.rowKey = "";
     el.createDiv({ cls: "tl-tab-row" });
     const page = el.createDiv({ cls: "tl-tab-page" });
-    if (this.talk === undefined) { this.empty(page); this.drawRow(); return; }
-    const talk = this.talk;
+    if (this.talk === undefined) { const rec = this.th.tabs.record(this.key); if (rec) this.away(page, rec.note); else this.empty(page); this.drawRow(); return; }
+    const talk = this.last = this.talk;
     this.box = boxFor(this.shellView(), talk, this.th.host, this.th.pet(), "tab");
     page.appendChild(this.box.dom);
-    const floating = this.th.tabs.floating(talk);
+    const floating = this.floating = this.th.tabs.floating(talk);
     this.box.dom.dataset.putWord = this.th.tabs.putWord(talk);
     tabFoot(this.box.dom, talk, this.th, floating, this.app);
     if (this.th.tabs.isTemp(talk)) this.box.dom.querySelector(".tl-talk-ask")?.prepend(createDiv({ cls: "tl-tab-info", text: T("临时讨论 · 关闭后不保存", "Temporary · not kept when closed") }));
     this.drawRow();
     // The line you were typing in the box or the panel is here, with the caret where it was
-    window.setTimeout(() => { if (this.box && !caretBack(this.box.dom, talk) && !platform.touch) this.box.dom.querySelector<HTMLElement>(".tl-talk-input")?.focus({ preventScroll: true }); }, 0);
+    // (never taken from the note you are writing in)
+    if (focus) window.setTimeout(() => { if (this.box && !caretBack(this.box.dom, talk) && !platform.touch) this.box.dom.querySelector<HTMLElement>(".tl-talk-input")?.focus({ preventScroll: true }); }, 0);
+  }
+
+  /** A kept discussion whose note is not open (Obsidian was started again): it goes on here once that is open. Never an empty page to ask in: that would be another discussion. */
+  private away(page: HTMLElement, note: string) {
+    const box = page.createDiv({ cls: "tl-tab-empty tl-tab-away" });
+    box.createEl("p", { cls: "tl-tab-hint", text: T(`这个讨论在「${nameOf(note)}」里。打开那篇笔记，就能在这里接着看、接着问。`, `This discussion is in “${nameOf(note)}”. Open that note to read it and go on here.`) });
+    box.createEl("button", { cls: "mod-cta", text: T("打开笔记", "Open the note") }).addEventListener("click", () => this.th.acts.openNote(note));
   }
 
   /** 新的讨论 / 临时讨论 with nothing asked yet. */
@@ -135,6 +160,7 @@ export class TalkTabView extends ItemView {
       const went = this.th.host.followUp(this.shellView(), talk, text);
       if (went !== "sent" && went !== "queued") { tabs.closed(talk); ask.querySelector(".tl-tab-say")?.remove(); ask.createDiv({ cls: "tl-tab-say", text: went === "off" ? T("现在不能用 AI：没有发出", "AI cannot be used right now: not sent") : T("没有发出", "Not sent") }); return; }
       this.talk = talk;
+      this.key = undefined; // (one that is not kept any more)
       this.title = text;
       this.updateTitle();
       this.draw();
@@ -152,7 +178,7 @@ export class TalkTabView extends ItemView {
     const tabs = this.th.tabs, talk = this.talk, rec = tabs.record(this.key), title = rec?.title || rec?.rounds[0]?.request || (talk !== undefined ? tabs.t.talks.get(talk)?.rounds[0]?.request ?? tabs.t.desk.liveOf(talk)?.asking : "") || this.title;
     if (title && title !== this.title) { this.title = title; this.updateTitle(); }
     const w = tabs.whereOf(talk, this.key), paths = rec?.paths ?? (w.note ? [w.note] : []);
-    const key = [talk, w.kind, w.note, paths.join("|"), tabs.isTemp(talk ?? NaN), this.fresh].join("/");
+    const key = [talk, w.kind, w.where, w.note, paths.join("|"), tabs.isTemp(talk ?? NaN), this.fresh].join("/");
     if (key === this.rowKey) return;
     this.rowKey = key;
     tabRow(row, { talk, key: this.key, where: w, paths, temp: talk !== undefined && tabs.isTemp(talk), fresh: talk === undefined, title: this.title }, { ...this.th.acts, rename: () => this.rename() }, this);

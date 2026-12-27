@@ -70,7 +70,7 @@ await (async () => {
 })();
 await (async () => {
   // AI does not say where an answer comes from, but its numbers are known from this discussion
-  const x = await talk("我量过，这次就是 92 ℃", "好，这次水温是 92 ℃。"), is = (i: number) => x.rounds()[i].marks?.map(m => m.is), words = (i: number) => { const r = x.rounds()[i], k = wholeKind(r, pickItems(r.answer)); return k && wholeWords(k, r.answer); };
+  const x = await talk("我量过，这次就是 92 ℃", "好，这次水温是 92 ℃。"), is = (i: number) => x.rounds()[i].marks?.map(m => m.is), words = (i: number) => { const r = x.rounds()[i], k = wholeKind(r, pickItems(r.answer)); return k && wholeWords(k, r); };
   eq("your own number: said to be yours, nothing about the rest", [is(0), words(0)], [["yours"], "92 ℃ 是你在这次讨论里说过的；别的内容 AI 没说从哪来"]);
   await x.go("豆子两倍", "30 g。<calc>15 g * 2 = 30 g</calc>");
   await x.go("再说说", "水温 92 ℃，豆子 30 g，共 3 条。");

@@ -4,6 +4,7 @@
 // take pictures gets the request once more without them, told only how many there are (and it is remembered).
 // The pictures go with the first answer of a request only: later rounds use what AI read in them ("<seen>").
 import type { AskImage } from "../ai/provider";
+import type { AiPick } from "../ai/which";
 import { NO_IMAGES } from "../ai/provider";
 import { Embed, picturesNear, picturesText } from "../context/images";
 import { withBlock } from "../context/prompts";
@@ -21,8 +22,9 @@ export interface PictureHost {
   loadPictures?(note: string, embeds: readonly Embed[]): Promise<AskImage[]>;
   /** The AI in use can see pictures: true, false, or undefined = not known yet (then they are tried). */
   seesPictures?(): boolean | undefined;
-  /** The AI in use said it cannot take pictures: remembered, so they are not sent to it again. */
-  cannotSee?(): void;
+  /** This AI said it cannot take pictures: remembered, so they are not sent to it again (ai = the one asked, if another is in use by now). */
+  cannotSee?(ai?: AiPick): void;
+  chosenAi?(): AiPick;
 }
 
 /** The pictures near a request: which go, which are only named, and that the AI in use cannot see them (blind). */
@@ -71,11 +73,11 @@ export class TaskPictures {
 
   /** A round with pictures you pasted: an AI known not to see them only hears of them; a refusal resends without. */
   private async withPasted(prompt: string, pics: AskImage[], go: (prompt: string, images?: AskImage[]) => Promise<string>): Promise<string> {
-    const names = pics.map(p => p.name), blind = () => go(withBlock(prompt, picturesText([], [], names, PASTED)));
+    const ai = this.host.chosenAi?.(), names = pics.map(p => p.name), blind = () => go(withBlock(prompt, picturesText([], [], names, PASTED)));
     if (this.host.seesPictures?.() === false) return blind();
     try { return await go(withBlock(prompt, picturesText(names, [], [], PASTED)), pics); } catch (e) {
       if (!(e instanceof Error) || e.message !== NO_IMAGES) throw e;
-      this.host.cannotSee?.();
+      this.host.cannotSee?.(ai);
       return blind();
     }
   }
@@ -85,7 +87,7 @@ export class TaskPictures {
    * failed first answer gets them again.
    */
   async run(id: number, round: number, prompt: string, go: (prompt: string, images?: AskImage[]) => Promise<string>): Promise<string> {
-    const pasted = this.pasted.get(id);
+    const pasted = this.pasted.get(id), ai = this.host.chosenAi?.();
     // They are let go once the answer is back: a round that failed is tried again with them
     if (pasted) { this.waiting.delete(id); const answer = await this.withPasted(prompt, pasted, go); this.pasted.delete(id); return answer; }
     const w = this.waiting.get(id);
@@ -100,7 +102,7 @@ export class TaskPictures {
     } catch (e) {
       if (!(e instanceof Error) || e.message !== NO_IMAGES || !images.length) throw e;
       // It said it cannot take pictures: once more without them, only named; and not sent to it again
-      this.host.cannotSee?.();
+      this.host.cannotSee?.(ai);
       this.waiting.set(id, { plan: { send: w.plan.send, skip: w.plan.skip, blind: true }, load: Promise.resolve([]) });
       const answer = await go(withBlock(prompt, picturesText([], skipped, [...got])));
       this.waiting.delete(id);

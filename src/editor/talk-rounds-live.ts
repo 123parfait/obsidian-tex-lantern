@@ -2,6 +2,8 @@
 // at work and its answer so far, the follow-up that waits, a first request that failed, and what AI read in pictures.
 import type { EditorView } from "@codemirror/view";
 import { T } from "../i18n";
+import { platform } from "../platform";
+import { keyHint } from "./ask-found";
 import { aiHintText, aiShortText } from "../i18n/ai-errors";
 import type { TalkView } from "../services/task-talks";
 import { TalkBlockHost, tap } from "./talk-block";
@@ -29,6 +31,7 @@ export function drawLive(c: Ctx) {
     const row = body.createDiv({ cls: "tl-talk-held" });
     row.createSpan({ cls: "tl-talk-why", text: aiShortText(l.error), attr: { "aria-label": aiHintText(l.error).replace(/^⚠\s*/, "") } });
     tap(row.createSpan({ cls: "tl-talk-link", text: T("重试", "Try again") }), () => host.again(talk));
+    if (!platform.touch) keyHint(row, "", T("Enter 重试 · Esc 回正文", "Enter: try again · Esc: back to the note"));
   }
   if (v.queued !== undefined) {
     const row = body.createDiv({ cls: "tl-talk-queued" });

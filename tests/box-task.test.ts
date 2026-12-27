@@ -24,7 +24,9 @@ await (async () => {
   eq("box: the point follows edits before it", e.marks.map(m => m.from), [11]);
   e.moveTo(11); e.type("x");
   eq("box: typing at the point does not lose the task", [e.marks.length, e.doc], [1, "New Intro\n\nxend"]);
-  eq("box: asked again at the same place replaces the older one", [typeof k.tasks.sendAt(e.view, e.marks[0].from, "second", false), k.tasks.board.size], ["object", 1]);
+  // user 12-27: a new question never takes an old discussion away, nor stops one AI is still at
+  await tick();
+  eq("box: asked again at the same place, the older one stays and AI goes on with it", [typeof k.tasks.sendAt(e.view, e.marks[0].from, "second", false), k.tasks.board.size, k.sent[0].stopped, e.marks.length], ["object", 2, 0, 2]);
 })();
 
 await (async () => {
@@ -35,7 +37,7 @@ await (async () => {
   await tick();
   k.sent[0].ok("hello world"); await tick();
   e.moveTo(14);
-  eq("box on selection: Tab, Tab (review, take all) changes only the selected text", [e.tab() && e.tab(), e.doc], [true, "Say hello world here"]);
+  eq("box on selection: one Tab changes only the selected text", [e.tab(), e.doc], [true, "Say hello world here"]);
   eq("box on selection: one undo gives the old text", [e.undo(), e.doc], [true, "Say hello wrld here"]);
 })();
 
@@ -77,7 +79,7 @@ await (async () => {
   const e = k.editor("Intro\n\nend", 5);
   k.tasks.sendAt(e.view, 5, "go on", false);
   const g = () => k.tasks.ghost(e.v.state)?.items[0];
-  eq("box quick: before its first words nothing shows at the place (no \"AI is writing…\" line)", g(), undefined);
+  eq("box quick: while it is written nothing shows at the place, only its lantern", [g()?.insert, g()?.hint], ["", ""]);
   await tick(); k.sent[0].ok("and on."); await tick();
   eq("box quick: ready → its gray text at the place, to take with Tab", [g()?.insert.includes("and on."), e.open.length], [true, 0]);
 })();

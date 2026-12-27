@@ -6,6 +6,7 @@ import { RELATIONS, SYMBOLS } from "./data/words";
 import { bigForm } from "./forms";
 import { tidy } from "./text";
 import { JOINERS, JOINER_KEYS, REL_KEYS, readExpr } from "./expr";
+import { capitalsInSentence, namesWithSlash } from "../names";
 import { ePower, special } from "./special";
 
 export { readExpr };
@@ -53,6 +54,7 @@ export function spokenMath(request: string, maxOps = 3, labels = true): string |
   if (!t || t.length > 80) return null;
   // A long chain of word operators ("π加上20除以百分之16乘以13"): which part goes with which is a guess. AI reads it.
   if ((t.match(/加上|减去|乘以|除以|百分之|分之|[加减乘]/g) ?? []).length > maxOps) return null;
+  if (namesWithSlash(t) || capitalsInSentence(t)) return null;
   if (t in SYMBOLS) return SYMBOLS[t];
   const lower = t.toLowerCase();
   if (lower in SYMBOLS && /^[a-z ]+$/.test(lower)) return SYMBOLS[lower];

@@ -4,22 +4,23 @@
 
 /**
  * One unit a row: its spellings (the first is the form it is compared in), and after "=" how many of its base unit it
- * is ("min … =60 s"). No "=" = it turns into nothing else.
+ * is ("min … =60 s"; "rpm … 转/s": of so many each second; "V … J/s·A": what stands after "/" all divides, so volts
+ * times amps are watts). No "=" = it turns into nothing else.
  */
 const ROWS = [
   "%=1 %|％", "百分点=1 百分点|个百分点", "‰=0.1 %",
-  "°C=1 °C|℃|摄氏度", "°F=1 °F|℉|华氏度", "K=1 K|开尔文", "°=1 °", "rad=1 rad|弧度", "度",
+  "°C=1 K|℃|摄氏度", "°F=0.5555555555555556 K|℉|华氏度", "K=1 K|开尔文", "°=1 °", "rad=1 rad|弧度", "度",
   "kg=1000 g|千克|公斤|kilogram|kilograms", "g=1 g|克|gram|grams", "mg=0.001 g|毫克", "μg=1e-6 g|µg|ug|微克", "t=1e6 g|吨", "斤=500 g",
   "km=1000 m|千米|公里", "m=1 m|米|meter|meters|metre|metres", "cm=0.01 m|厘米", "mm=0.001 m|毫米", "μm=1e-6 m|µm|um|微米", "nm=1e-9 m|纳米",
-  "L=1000 mL|l|升|liter|liters", "mL=1 mL|ml|毫升",
+  "L=0.001 m·m·m|l|升|liter|liters", "mL=1e-6 m·m·m|ml|毫升",
   "s=1 s|sec|秒|秒钟|second|seconds", "ms=0.001 s|毫秒", "μs=1e-6 s|µs|us|微秒", "ns=1e-9 s|纳秒", "min=60 s|mins|分钟|minute|minutes", "h=3600 s|hr|小时|个小时|hour|hours", "d=86400 s|天|day|days",
-  "周|星期|week|weeks", "个月|month|months", "年|year|years|yr", "月", "日", "岁",
-  "Hz=1 Hz|赫兹", "kHz=1000 Hz", "MHz=1e6 Hz", "GHz=1e9 Hz", "V=1 V|伏|伏特|volt|volts", "mV=0.001 V|毫伏", "kV=1000 V|千伏", "A=1 A|安|安培|amp|amps", "mA=0.001 A|毫安", "μA=1e-6 A|µA|uA",
-  "W=1 W|瓦|watt|watts", "mW=0.001 W", "kW=1000 W|千瓦", "MW=1e6 W", "kWh=3.6e6 J|度电", "Wh=3600 J", "J=1 J|焦|焦耳", "kJ=1000 J|千焦", "MJ=1e6 J", "cal|卡", "kcal|千卡|大卡", "mAh=0.001 Ah", "Ah=1 Ah",
-  "N=1 N|牛|牛顿", "kN=1000 N", "mN=0.001 N", "Pa=1 Pa|帕", "kPa=1000 Pa|千帕", "MPa=1e6 Pa|兆帕", "GPa=1e9 Pa", "bar=1e5 Pa",
-  "rpm=1 rpm|r/min|rev/min|转/分|转/分钟|转每分", "转", "r", "T=1 T|特斯拉", "mT=0.001 T", "Wb", "H=1 H", "mH=0.001 H", "μH=1e-6 H|µH|uH", "F=1 F", "μF=1e-6 F|µF|uF", "nF=1e-9 F", "pF=1e-12 F",
-  "Ω=1 Ω|Ω|欧|欧姆|ohm|ohms", "mΩ=0.001 Ω|毫欧", "kΩ=1000 Ω", "dB", "mol=1 mol", "mmol=0.001 mol", "px|像素", "fps|帧", "KB|kB", "MB", "GB", "TB", "bit",
-  "倍|times", "次", "人", "篇", "元=1 元|块|块钱|yuan", "万元=1e4 元", "亿元=1e8 元", "美元|USD", "万", "亿",
+  "周=604800 s|星期|week|weeks", "个月=1 个月|month|months", "年=12 个月|year|years|yr", "月", "日", "岁",
+  "Hz=1 Hz|赫兹", "kHz=1000 Hz", "MHz=1e6 Hz", "GHz=1e9 Hz", "V=1 J/s·A|伏|伏特|volt|volts", "mV=0.001 J/s·A|毫伏", "kV=1000 J/s·A|千伏", "A=1 A|安|安培|amp|amps", "mA=0.001 A|毫安", "μA=1e-6 A|µA|uA",
+  "W=1 J/s|瓦|watt|watts", "mW=0.001 J/s", "kW=1000 J/s|千瓦", "MW=1e6 J/s", "kWh=3.6e6 J|度电", "Wh=3600 J", "J=1 J|焦|焦耳", "kJ=1000 J|千焦", "MJ=1e6 J", "cal|卡", "kcal|千卡|大卡", "mAh=3.6 A·s", "Ah=3600 A·s",
+  "N=1 J/m|牛|牛顿", "kN=1000 J/m", "mN=0.001 J/m", "Pa=1 J/m·m·m|帕", "kPa=1000 J/m·m·m|千帕", "MPa=1e6 J/m·m·m|兆帕", "GPa=1e9 J/m·m·m", "bar=1e5 J/m·m·m",
+  "转=1 转|r|rev", "rpm=0.016666666666666666 转/s|r/min|rev/min|转/分|转/分钟|转每分", "T=1 J/A·m·m|特斯拉", "mT=0.001 J/A·m·m", "Wb=1 J/A", "H=1 J/A·A", "mH=0.001 J/A·A", "μH=1e-6 J/A·A|µH|uH", "F=1 A·A·s·s/J", "μF=1e-6 A·A·s·s/J|µF|uF", "nF=1e-9 A·A·s·s/J", "pF=1e-12 A·A·s·s/J",
+  "Ω=1 J/s·A·A|Ω|欧|欧姆|ohm|ohms", "mΩ=0.001 J/s·A·A|毫欧", "kΩ=1000 J/s·A·A", "dB", "mol=1 mol", "mmol=0.001 mol", "px|像素", "fps|帧", "KB|kB", "MB", "GB", "TB", "bit",
+  "倍|times", "次", "人", "篇", "元=1 元|块|块钱|yuan", "万元=1e4 元", "亿元=1e8 元", "美元|USD", "万=1e4 个", "亿=1e8 个",
 ];
 interface Row { form: string; factor?: number; base?: string }
 const KNOWN = new Map<string, Row>();
@@ -30,6 +31,11 @@ for (const row of ROWS) {
 }
 /** Counted, not measured ("再试 3 次"): these say little by themselves. */
 const COUNTS = new Set(["次", "人", "篇", "倍", "周", "个月", "年", "月", "日", "岁", "d", "万", "亿"]);
+/** How many of something there are, or how often: what is left when an amount is divided by another of its kind ("27 次"). */
+export const HOW_MANY = "次|人|篇";
+/** …also in a word this table does not have ("袋", "杯"): any word of one character that is no unit says how many. */
+export const isCounter = (unit: string) => isHowMany(unit) || (/^\p{Script=Han}$/u.test(unit) && !KNOWN.has(unit));
+export const isHowMany = (unit: string | undefined) => !!unit && HOW_MANY.split("|").includes(unit);
 export const isCount = (unit: string | undefined) => !!unit && COUNTS.has(unit);
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -54,30 +60,127 @@ export function unitOf(raw: string): string {
   return partsOf(flat).map(p => { if (p === "/" || p === "·") return p; const { row, pow } = split(p); return row.form + (pow > 1 ? "^" + pow : ""); }).join("");
 }
 
-/** What a unit is made of, and how many of that ("km/h" → m/s, 0.2778); null = it turns into nothing else. */
-function based(unit: string): { factor: number; base: string } | null {
-  let factor = 1, up = true;
-  const dims = new Map<string, number>();
+/** "元/月", "每日": of how long that is said, not of which one ("3 月"). */
+const EACH_FORM: Record<string, string> = { 月: "个月", 日: "d" };
+
+/** The units one is written with, and their powers ("g/m²·s" → g 1, m −2, s −1: what stands after "/" all divides). */
+export function powers(unit: string): Map<string, number> {
+  const out = new Map<string, number>();
+  let up = true;
   for (const p of KNOWN.has(unit) ? [unit] : partsOf(unit)) {
     if (p === "/") { up = false; continue; }
-    if (p === "·") continue;
-    const { row, pow } = split(p);
-    if (!row.factor || !row.base) return null;
-    const k = up ? pow : -pow;
-    factor *= row.factor ** k;
-    dims.set(row.base, (dims.get(row.base) ?? 0) + k);
+    if (p === "·" || p === "1" || !p) continue;
+    const { row, pow } = split(p), form = up ? row.form : EACH_FORM[row.form] ?? row.form;
+    out.set(form, (out.get(form) ?? 0) + (up ? pow : -pow));
   }
-  return { factor, base: [...dims].filter(([, n]) => n).sort(([a], [b]) => (a < b ? -1 : 1)).map(([u, n]) => u + n).join("·") };
+  return out;
+}
+/** Written again in that form, nothing twice and nothing that cancels ("" = no unit is left). */
+export function writtenOf(ps: ReadonlyMap<string, number>): string {
+  const side = (up: boolean) => [...ps].filter(([, n]) => (up ? n > 0 : n < 0)).map(([u, n]) => (Math.abs(n) > 1 ? `${u}^${Math.abs(n)}` : u)).join("·");
+  const below = side(false);
+  return below ? `${side(true) || "1"}/${below}` : side(true);
 }
 
+/** A unit, said of each of these too ("次" and d → 次/d). */
+export function withEach(unit: string, each: readonly string[]): string {
+  const ps = powers(unit);
+  for (const e of each) if (!ps.has(e)) ps.set(e, -1);
+  return writtenOf(ps);
+}
+
+/** (Worked out once: a long table asks for the same few a million times.) */
+const MADE_OF = new Map<string, { factor: number; base: string }>();
+/** What a unit is made of, and how many of that ("km/h" → m/s, 0.2778). One that turns into nothing else is made of itself. */
+function based(unit: string): { factor: number; base: string } {
+  const known = MADE_OF.get(unit);
+  if (known) return known;
+  let factor = 1;
+  const dims = new Map<string, number>();
+  for (const [form, pow] of powers(unit)) {
+    const row = KNOWN.get(form);
+    factor *= (row?.factor ?? 1) ** pow;
+    (row?.base ?? form).split("/").forEach((side, i) => side.split("·").forEach(u => dims.set(u, (dims.get(u) ?? 0) + (i ? -pow : pow))));
+  }
+  if (MADE_OF.size > 500) MADE_OF.clear();
+  const made = { factor, base: [...dims].filter(([, n]) => n).sort(([a], [b]) => (a < b ? -1 : 1)).map(([u, n]) => u + n).join("·") };
+  MADE_OF.set(unit, made);
+  return made;
+}
+
+/**
+ * The unit of one amount times (`dir` 1) or divided by (−1) another, and what the result is multiplied by for it:
+ * worked out by powers, so the order never matters (g/s · s = g = s · g/s), and units of one kind go together
+ * (L/min · s = L, 1/60). "" = none is left.
+ */
+export function combined(a: string, b: string, dir: 1 | -1): { unit: string; factor: number } {
+  const out = powers(a);
+  let factor = 1;
+  for (const [form, pow] of powers(b)) {
+    // (of how much each is: 10 ℃ warmer is 10 K warmer, whatever 10 ℃ is in K)
+    const mine = based(form), kin = out.has(form) ? form : [...out.keys()].find(u => based(u).base === mine.base) ?? form;
+    if (kin !== form) factor *= (mine.factor / based(kin).factor) ** (dir * pow);
+    out.set(kin, (out.get(kin) ?? 0) + dir * pow);
+    if (!out.get(kin)) out.delete(kin);
+  }
+  const unit = writtenOf(out), left = based(unit);
+  return left.base ? { unit, factor } : { unit: "", factor: factor * left.factor };
+}
+
+/** One meaning of a sign: `times` of a unit this table knows. */
+export interface Reading { unit: string; times: number }
+/** Signs that mean something only next to a unit of their kind (core/compound.ts): alone, 分 may be a score and ′ a quotation mark. */
+const NEXT_TO: Record<string, Reading[]> = (() => {
+  const s: Reading = { unit: "s", times: 1 }, min: Reading = { unit: "min", times: 1 }, h: Reading = { unit: "h", times: 1 }, of = (unit: string, times: number): Reading => ({ unit, times });
+  const one = [min, of("°", 1 / 60)], two = [s, of("°", 1 / 3600)];
+  return { 个钟头: [h], 钟头: [h], 时: [h], 点: [h], 分: [min, of("元", 0.01), of("°", 1 / 60)], 秒: [of("°", 1 / 3600)], 角: [of("元", 0.1)], 毛: [of("元", 0.1)], 两: [of("g", 50)], 度: [of("°", 1)], 岁: [of("年", 1)], 万: [of("万元", 1)], 亿: [of("亿元", 1)], m: [min], "'": one, "′": one, "’": one, '"': two, "″": two, "”": two, "''": two, "′′": two, "’’": two };
+})();
+export const NEARBY = Object.keys(NEXT_TO).filter(k => !KNOWN.has(k)).sort((a, b) => b.length - a.length).join("|");
+/** What a unit or such a sign can mean, the usual meaning first. */
+export const readingsOf = (raw: string): Reading[] => [...(KNOWN.has(raw) || /[/·⋅^²³]/.test(raw) ? [{ unit: unitOf(raw), times: 1 }] : []), ...(NEXT_TO[raw] ?? [])];
+
 /** `value` of one unit in another ("180 s" in min → 3); null = they are not of one kind. */
-export function convert(value: number, from: string, to: string): number | null {
+export function convert(value: number, from: string, to: string, /** A difference: 6 ℃ warmer is 6 K warmer, not 279 K. */ more?: boolean): number | null {
   if (from === to) return value;
   const heat: Record<string, [(v: number) => number, (c: number) => number]> = { "°C": [v => v, c => c], "°F": [v => (v - 32) / 1.8, c => c * 1.8 + 32], K: [v => v - 273.15, c => c + 273.15] };
-  if (heat[from] && heat[to]) return heat[to][1](heat[from][0](value));
+  if (!more && heat[from] && heat[to]) return heat[to][1](heat[from][0](value));
   const a = based(from), b = based(to);
-  return a && b && a.base === b.base ? value * a.factor / b.factor : null;
+  return a.base === b.base ? value * a.factor / b.factor : null;
 }
+
+const TIMES = [...KNOWN].filter(([, r]) => r.base === "s" || r.base === "个月").map(([w]) => w).concat("月", "日", Object.keys(NEXT_TO).filter(k => NEXT_TO[k].some(r => r.unit === "h" || r.unit === "min"))).sort((a, b) => b.length - a.length).map(esc).join("|");
+const EACH = new RegExp(`(?:每\\s*一?|per\\s+|each\\s+|every\\s+)(${TIMES})(?![A-Za-z])`, "iu"), EACH_BEFORE = new RegExp(EACH.source + "[^\\d\\n，。；、,.;:：|]{0,8}$", "iu"), EACH_AFTER = new RegExp("^\\s*" + EACH.source, "iu");
+const formEach = (w: string) => EACH_FORM[w] ?? KNOWN.get(w)?.form ?? readingsOf(w)[0]?.unit;
+/** "每秒 50 转", "50 转每秒", "50 g per second": of so many in what time ("s"), from the words around a number. */
+export function eachTime(before: string, after: string): string | undefined {
+  const w = (EACH_AFTER.exec(after) ?? EACH_BEFORE.exec(before))?.[1];
+  return w && formEach(w);
+}
+// "一天跑 5 km" is so much a day as well (not "第一天", "十一天", and not a word that may be something else: 一点, 一分)
+const ONE_OF = [...KNOWN].filter(([w, r]) => (r.base === "s" || r.base === "个月") && !/[A-Za-z]/.test(w)).map(([w]) => esc(w)).join("|");
+// (每隔 2 小时 and 每当 say when, not of what; 每两天 is of two days, not of each)
+const EVERY = new RegExp(`(?:(?:每\\s*[一个]?|per\\s+|each\\s+|every\\s+)(${TIMES}|${UNIT}|(?![隔当逢次一二两三四五六七八九十百几半])\\p{Script=Han})|(?:(?:^|\\s)an?\\s+)(${TIMES})|(${TIMES}|人)均|(?:^|[^第零〇一二两三四五六七八九十百千万几\\d])一\\s*(?:(${ONE_OF}|${HOW_MANY})|(\\p{Script=Han})))(?![A-Za-z])`, "giu");
+/**
+ * All it is said of, also how many times, people or bags ("每人每天喝 2 L" → 人, d): what a sum has to come out in.
+ * `ones` = "一袋", which is one of so many bags only if the sum speaks of bags ("一共" looks the same).
+ */
+export function eachOf(before: string, after: string): { each: string[]; ones: string[] } {
+  after = after.replace(/^\s*[/／]\s*(?=\p{Script=Han})/u, "每"); // 15 g/杯
+  const near = /[^\d\n，。；、,.;:：|]*$/.exec(before)![0], all = [...near.matchAll(EVERY)], last = all[all.length - 1], next = /^\s*(?:每|per\s|each\s|every\s|an?\s)[^\d\n，。；、,.;:：|]*/iu.exec(after)?.[0] ?? "";
+  const found = [...(last && near.length - last.index - last[0].length <= 8 ? all : []), ...next.matchAll(EVERY)], uniq = (w: (string | undefined)[]) => [...new Set(w.filter((x): x is string => !!x))];
+  return { each: uniq(found.map(eachIn)), ones: uniq(found.map(m => m[5])) };
+}
+const wordIn = (m: RegExpMatchArray) => m[1] ?? m[2] ?? m[3] ?? m[4];
+const eachIn = (m: RegExpMatchArray) => { const w = wordIn(m); return w && (formEach(w) ?? (isCounter(w) ? w : undefined)); };
+/** Every "每…" of a text, wherever it stands. */
+export const everyIn = (text: string): string[] => [...text.matchAll(EVERY)].flatMap(m => eachIn(m) || []);
+/** …of a time or a unit, with "km/天" and as it is written, whether a number stands beside it or not ("| 每天 | 5 km |"): form → word. */
+export const everyWord = (text: string): Map<string, string> => new Map([...text.replace(/[/／]\s*(?=\p{Script=Han})/gu, "每").matchAll(EVERY)].flatMap(m => {
+  const e = eachIn(m), w = wordIn(m);
+  return e && KNOWN.has(e) ? [[e, /^[A-Za-z]/.test(w) ? "/" + w : "每" + w] as const] : [];
+}));
+/** A unit that says how much in a time ("g/s", "rpm"). */
+export const isRate = (unit: string) => /\/(?!.*\/)/.test(unit) ? KNOWN.get(unit.slice(unit.lastIndexOf("/") + 1))?.base === "s" : !!KNOWN.get(unit)?.base?.endsWith("/s");
 
 /** 度 is said of heat and of angles: it fits either. */
 export const sameUnit = (a: string, b: string) => a === b || (a === "度" && (b === "°C" || b === "°")) || (b === "度" && (a === "°C" || a === "°")) || (a === "转" && b === "rpm") || (b === "转" && a === "rpm");

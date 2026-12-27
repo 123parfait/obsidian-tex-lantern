@@ -4,7 +4,7 @@
 import { eq } from "./harness";
 import { taskDecorations, markLabel } from "../src/editor/task-view";
 import { Decoration } from "@codemirror/view";
-import { talkStatus } from "../src/editor/talk-block";
+import { talkStatus } from "../src/editor/talk-status";
 import { setup, tick } from "./task-kit";
 
 await (async () => {
@@ -39,8 +39,7 @@ await (async () => {
     eq("flow: one redraw for the state change", e.v.dispatches - n, 1);
     // come back
     e.moveTo(e.marks[0].to);
-    eq("flow: cursor back on the request → the answer as gray text, with a preview", [e.ghost?.id, e.ghost?.insert.includes("均方误差"), !!e.ghost?.preview, e.decos()], ["task", true, true, []]);
-    eq("flow: the preview shows the answer in place of the whole request", e.ghost?.preview?.md?.includes(";;"), false);
+    eq("flow: cursor back on the request → the answer as gray text", [e.ghost?.id, e.ghost?.insert.includes("均方误差"), e.ghost?.hint, e.decos()], ["task", true, "", []]);
     eq("flow: Tab takes it", e.tab(), true);
     eq("flow: the request is replaced by the answer", [e.doc.includes(";;"), e.doc.includes("| 均方误差 |"), e.doc.startsWith("x# 机器学习"), e.doc.endsWith("不用等它。")], [false, true, true, true]);
     eq("flow: the task is done", [tasks.board.size, e.marks.length, taken[0]?.aiKind, taken[0]?.learnAs?.intent], [0, 0, "quick", "常见损失函数对照表"]);
@@ -215,7 +214,7 @@ await (async () => {
     eq("idle: the answer so far growing redraws nothing while the cursor is elsewhere", e.v.dispatches, n);
     e.moveTo(e.doc.length);
     sent[0].how.onPartial?.("$$\\begin{pmatrix} a");
-    eq("idle: under the cursor it shows as it is written", [e.ghost?.id, e.ghost?.insert], ["task-run", "$$\\begin{pmatrix} a"]);
+    eq("idle: under the cursor what is written so far does not show, it comes whole", [e.ghost?.id, e.ghost?.insert], ["task-run", ""]);
     tasks.stop();
     eq("plugin off: every request stopped, nothing left", [sent[0].stopped, tasks.board.size], [1, 0]);
   }

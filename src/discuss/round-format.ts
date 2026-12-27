@@ -39,7 +39,7 @@ export interface KeptRound {
 
 const ROUND: Known<KeptRound> = { id: true, request: true, answer: true, taken: true, asked: true, quote: true, read: true, sources: true, marks: true, loose: true, think: true, partly: true, steps: true };
 const SOURCE: Known<Source> = { id: true, kind: true, root: true, path: true, name: true, heading: true, page: true, pageEnd: true, fp: true, at: true, quote: true, anchor: true, byAi: true, check: true };
-const MARK: Known<Mark> = { from: true, to: true, is: true, ids: true, sums: true };
+const MARK: Known<Mark> = { from: true, to: true, is: true, ids: true, sums: true, said: true };
 
 type Raw = Record<string, unknown>;
 const str = (v: unknown): v is string => typeof v === "string";
@@ -66,8 +66,8 @@ function readSource(v: unknown): Source | undefined {
 
 function readMark(v: unknown): Mark | undefined {
   if (!obj(v) || !int(v.from) || !int(v.to) || v.to < v.from || !str(v.is) || !v.is) return undefined;
-  const ids = list(v.ids, x => (int(x, 1) ? x : undefined)), sums = list(v.sums, x => (str(x) ? x : undefined));
-  return { from: v.from, to: v.to, is: v.is, ...(ids.length ? { ids } : {}), ...(sums.length ? { sums } : {}), ...extraOf<Mark>(v, MARK) };
+  const ids = list(v.ids, x => (int(x, 1) ? x : undefined)), [sums, said] = [v.sums, v.said].map(l => list(l, x => (str(x) ? x : undefined)));
+  return { from: v.from, to: v.to, is: v.is, ...(ids.length ? { ids } : {}), ...(sums.length ? { sums } : {}), ...(said.length ? { said } : {}), ...extraOf<Mark>(v, MARK) };
 }
 
 const readSpan = (v: unknown): [number, number] | undefined => (Array.isArray(v) && int(v[0]) && int(v[1]) && v[0] < v[1] ? [v[0], v[1]] : undefined);

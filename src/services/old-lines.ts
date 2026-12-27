@@ -7,6 +7,7 @@
 //   strip  only the signs go: ";;;why is this so" becomes "why is this so" (the question stays as your text)
 //   cut    the whole line goes
 // A line that may not be a request at all is left as it is unless you tick it.
+import { roundCount } from "../discuss/round-count";
 import type { EditorView } from "@codemirror/view";
 import type { ChangeSet, Text } from "@codemirror/state";
 import { markTask, taskMarks } from "../editor/task-marks";
@@ -53,9 +54,9 @@ export function oldLinesIn(view: EditorView, trigger: string, d?: OldDeps): OldL
     const line = s.doc.line(r.line);
     const m = d ? marks.find(x => !x.point && x.from >= line.from && x.to <= line.to && d.board.get(x.id)) : undefined;
     const t = m && d ? d.board.get(m.id) : undefined;
-    if (t && d) return { ...r, task: t.id, rounds: d.talks.get(t.talk)?.rounds.length ?? t.versions.length };
+    if (t && d) return { ...r, task: t.id, rounds: roundCount(d.talks.get(t.talk)?.rounds ?? t.versions.map(() => ({ request: "" }))) };
     const k = kept.find(x => !used.has(x.key) && x.source.replace(/^[;；]+/, "").trim() === r.request && /^[;；]{3}/.test(x.source) === r.deep);
-    if (k) { used.add(k.key); return { ...r, key: k.key, rounds: k.rounds.length }; }
+    if (k) { used.add(k.key); return { ...r, key: k.key, rounds: roundCount(k.rounds) }; }
     return { ...r, rounds: 0 };
   });
 }

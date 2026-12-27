@@ -10,7 +10,7 @@ import { talkAnchors } from "../editor/talk-anchors";
 import { talkUi } from "../editor/talk-ui";
 import { TaskMark, markAt, markTask, taskChanged, taskMarks, unmarkTask } from "../editor/task-marks";
 import type { TaskBoard } from "../tasks/board";
-import { AROUND, Around, locate, locatePoint } from "../tasks/locate";
+import { AROUND, Around, Place, locate, locatePoint } from "../tasks/locate";
 import { Task, TaskState, answerOf } from "../tasks/types";
 import type { KeptPlace } from "../discuss/history";
 import { PLACE_TEXT } from "../discuss/history-format";
@@ -85,22 +85,24 @@ export class TaskPlaces {
     if (strays.length) view.dispatch({ effects: strays });
     const mine = board.inNote(note).filter(t => !t.loose && !marks.some(m => m.id === t.id));
     if (!mine.length) return;
-    const doc = state.doc.toString(), taken = marks.map(m => ({ from: m.from, to: m.to }));
+    const doc = state.doc.toString(), taken: (Place & { id: number })[] = marks.map(m => ({ from: m.from, to: m.to, id: m.id }));
+    // Two asked at one place stand there together again; any other place that is held is not this one's
+    const others = (id: number) => taken.filter(p => !this.together(p.id, id));
     const effects = [];
     let lost: "ready" | "running" | null = null;
     for (const t of mine) {
       // A request from the request box: found by the text around its place only
       if (t.boxed) {
-        const at = locatePoint(doc, this.around.get(t.id), this.where.get(t.id) ?? 0, taken, t.selected ?? "");
+        const at = locatePoint(doc, this.around.get(t.id), this.where.get(t.id) ?? 0, others(t.id), t.selected ?? "");
         const sel = at !== null && t.selected !== undefined ? at - t.selected.length : undefined;
-        if (at !== null) { taken.push({ from: at, to: at }); effects.push(markTask.of({ id: t.id, from: at, to: at, point: true, ...(sel === undefined ? {} : { sel }) })); }
+        if (at !== null) { taken.push({ from: at, to: at, id: t.id }); effects.push(markTask.of({ id: t.id, from: at, to: at, point: true, ...(sel === undefined ? {} : { sel }) })); }
         else if (doc.length && !this.heldElsewhere(t.id, view)) lost = this.placeLost(t) ?? lost;
         continue;
       }
       // A request about selected text: locate() also checks that text still stands right before it, unchanged
       const p = locate(doc, t.source, this.where.get(t.id) ?? 0, taken, t.selected, this.around.get(t.id));
       const sel = p && t.selected !== undefined ? p.from - t.selected.length : undefined;
-      if (p) { taken.push(p); effects.push(markTask.of({ id: t.id, from: p.from, to: p.to, ...(sel === undefined ? {} : { sel }) })); }
+      if (p) { taken.push({ ...p, id: t.id }); effects.push(markTask.of({ id: t.id, from: p.from, to: p.to, ...(sel === undefined ? {} : { sel }) })); }
       else if (doc.length && !this.heldElsewhere(t.id, view)) lost = this.placeLost(t) ?? lost;
     }
     // Said once at the cursor: the answer is not lost, the command brings it back
@@ -139,11 +141,22 @@ export class TaskPlaces {
 
   /** Something a discussion shows changed without its task changing: the editors that show it draw it again. */
   redraw(talk: number) {
-    const board = this.board();
     for (const v of [...this.views]) {
-      if (!v.state.field(taskMarks, false)?.some(m => board.get(m.id)?.talk === talk) && !v.state.field(talkAnchors, false)?.some(a => a.talk === talk)) continue;
+      if (!this.standsIn(v, talk)) continue;
       try { v.dispatch({ effects: taskChanged.of(0) }); } catch { /* that editor is closing */ }
     }
+  }
+
+  /** These two requests stood at the very same place when they were last seen. */
+  private together(a: number, b: number): boolean {
+    const x = this.around.get(a), y = this.around.get(b);
+    return !!x && !!y && this.where.get(a) === this.where.get(b) && x.right === y.right;
+  }
+
+  /** The editor a discussion stands in now, at its request or at the answer you took (null = in none that is open). */
+  viewOf(talk: number): EditorView | null { for (const v of this.views) if (this.standsIn(v, talk)) return v; return null; }
+  private standsIn(v: EditorView, talk: number): boolean {
+    return !!v.state.field(taskMarks, false)?.some(m => this.board().get(m.id)?.talk === talk) || !!v.state.field(talkAnchors, false)?.some(a => a.talk === talk);
   }
 
   /**

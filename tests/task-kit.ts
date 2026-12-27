@@ -1,8 +1,8 @@
 // A stand-in editor for the AI task tests: the real task service, gray-text field, key handlers, selection guard and
 // editor watch, on a real CodeMirror state with undo history. The AI is answered by hand (sent[i].ok / .no).
 import { anchors } from "../src/editor/anchor-field";
-import { review, reviewTab } from "../src/editor/review";
-import { pendingHost, reviewHost } from "../src/editor/review-host";
+import { review } from "../src/editor/review";
+import { pendingHost } from "../src/editor/review-host";
 import { pending, pendingTab } from "../src/editor/talk-pending";
 import { TRACE, aiWrote, traceMarks } from "../src/editor/trace-mark";
 import { anchorsIn } from "../src/editor/anchor-field";
@@ -12,13 +12,14 @@ import { EditorState, Transaction, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { history, undo } from "@codemirror/commands";
 import { fakeApp } from "./fake-app";
+import { makeStays } from "../src/editor/stays";
 import { makeGhostField } from "../src/editor/ghost-field";
 import { foldTalk, openTalk, talkBlocks, talkUi, talkUiExt } from "../src/editor/talk-ui";
 import { takeUndo } from "../src/editor/task-undo";
 import { makeKeymap } from "../src/editor/keys";
 import { attachPreview } from "../src/editor/widget";
 import { closedTask, taskMarks, taskRev } from "../src/editor/task-marks";
-import { talkAnchors } from "../src/editor/talk-anchors";
+import { talkAnchors, talkLives } from "../src/editor/talk-anchors";
 import { TaskWatch, shownTask, taskDecorations } from "../src/editor/task-view";
 import { makeSelGuard, selHold, selTarget } from "../src/editor/sel-guard";
 import { EditorView as RealView, keymap } from "@codemirror/view";
@@ -100,16 +101,16 @@ export function setup() {
       const head = st.selection.main.head, line = st.doc.lineAt(head);
       return tasks.sendLine(st, app.service.candidates({ textBefore: st.doc.sliceString(0, head), lineBefore: line.text.slice(0, head - line.from), lineAfter: line.text.slice(head - line.from), nextLine: null, pos: head, scene: "" }));
     },
-    taskGhost: (st: EditorState) => tasks.ghost(st),
+    taskGhost: (st: EditorState) => tasks.ghost(st), answerAt: (st: EditorState, id: number) => tasks.answerAt(st, id),
     aiAsk: (v: EditorView, from: number, request: string, auto = false, deep = false, pics?: "once" | "always" | "none") => { tasks.send(v, from, request, deep, auto, pics); },
     acceptNow: (_v: EditorView) => false, dismissNow: (_v: EditorView) => false, taskDo: (_v: EditorView, _what: "prev" | "next") => false,
     habits: { pick() {}, skip: () => false, d: { short: {} } }, sceneOf: () => "", noteAccepted: (x: Suggestion) => { taken.push(x); }, watchEdit() {}, saveNow: async () => {},
     cancelAi() {}, aiSuggest: async () => {}, aiAcceptedAt: 0,
   };
-  const field = makeGhostField(plugin as never);
+  const field = makeGhostField(plugin as never), stays = makeStays({ on: () => s.enabled, answerAt: plugin.answerAt }, field);
   const keys = makeKeymap(plugin as never, field); // sets acceptNow (Tab) and dismissNow (Esc)
   const host = { get: (id: number) => tasks.board.get(id), attach: (v: EditorView) => tasks.attach(v), detach: (v: EditorView) => tasks.detach(v), seen: (m: Parameters<TaskService["seen"]>[0], d: Parameters<TaskService["seen"]>[1]) => tasks.seen(m, d),
-    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), untake: (id: number) => tasks.stash.untake(id), retake: (id: number) => tasks.stash.retake(id), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "", look: (id: number) => look(tasks, id) };
+    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), untake: (id: number) => tasks.stash.untake(id), retake: (id: number) => tasks.stash.retake(id), stands: (s: { talk: number; on: readonly string[]; off: readonly string[] }) => tasks.talks.stands(s.talk, s.on, s.off), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "", look: (id: number) => look(tasks, id) };
   const guard = makeSelGuard({ on: () => guardOn.value, trigger: () => s.askTrigger });
   const guardOn = { value: true };
 
@@ -118,7 +119,7 @@ export function setup() {
     const key = {};
     paths.set(key, note);
     const v = {
-      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, takeUndo, talkUiExt(id => tasks.board.get(id)?.talk), guard, keys, anchors(), review(reviewHost(() => tasks)), pending(pendingHost(() => tasks)), traceMarks(traces)] }),
+      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, talkLives.of(id => !!tasks.talks.get(id)), takeUndo, talkUiExt(id => tasks.board.get(id)?.talk), guard, keys, anchors(), stays, review(plugin, field, stays), pending(pendingHost(() => tasks)), traceMarks(traces)] }),
       composing: false, dom: { isConnected: true, closest: () => null, querySelector: () => null }, dispatches: 0, key,
       dispatch(...specs: (TransactionSpec | Transaction)[]) {
         v.dispatches++;
@@ -150,7 +151,7 @@ export function setup() {
       /** Opens the box of every discussion on the board, as a click on its 灯痕 does (nothing opens by itself, 12-20). */
       openBox() { v.dispatch({ effects: tasks.board.list().map(t => openTalk.of(t.talk)) }); },
       type(text: string) { const h = v.state.selection.main.head; v.dispatch({ changes: { from: h, insert: text }, selection: { anchor: h + text.length }, userEvent: "input.type" }); },
-      tab: () => reviewTab(view) || pendingTab(view) || plugin.acceptNow(view), esc: () => plugin.dismissNow(view),
+      tab: () => pendingTab(view) || plugin.acceptNow(view), esc: () => plugin.dismissNow(view),
       undo: () => undo({ state: v.state, dispatch: tr => v.dispatch(tr) }),
       redo: () => redo({ state: v.state, dispatch: tr => v.dispatch(tr) }),
       /** Alt+[ and Alt+] on an answer (the same handlers the keys and the phone buttons run). */

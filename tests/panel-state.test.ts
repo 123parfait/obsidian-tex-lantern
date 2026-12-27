@@ -68,10 +68,10 @@ eq("Esc on the panel closes it, the discussions stay", closePanel(openPanel(sync
   const r = heightRange(800, 24);
   eq("height: at least about 4 lines, at most all but 3 lines of the note; a quarter to start (user 12-18)", [r.min, r.max, r.start, clampHeight(10, r), clampHeight(5000, r)], [186, 728, 200, 186, 728]);
   // Final design (user 12-18): the title says rounds only from 2, and what it does only while it does something
-  const { colStatus, colsCss, clampSplit, panelKeys } = await import("../src/editor/panel-dom");
+  const { colStatus, colsCss, clampSplit } = await import("../src/editor/panel-dom"), { panelKeys } = await import("../src/editor/key-table");
   eq("title: nothing for a plain ready one; 2 rounds; writing", [colStatus(1, ""), colStatus(2, ""), colStatus(1, "正在写 · 12s"), colStatus(3, "正在写 · 3s")], ["", "2 轮", "正在写 · 12s", "3 轮 · 正在写 · 3s"]);
   eq("the line between two columns: a quarter at least each; one column fills the panel", [clampSplit(0.1), clampSplit(0.9), clampSplit(NaN), colsCss(1, 0.6), colsCss(2, 0.6)], [0.25, 0.75, 0.5, "minmax(0, 1fr)", "minmax(0, 0.600fr) minmax(0, 0.400fr)"]);
-  eq("? lists every key of the panel", panelKeys().map(k => k[0]).filter(k => ["1–9", "Enter", "F", "X", "Esc", "?"].includes(k)).length, 6);
+  eq("? lists every key of the panel", [...new Set(panelKeys(true).flatMap(g => g.keys.map(k => k[0])))].filter(k => ["1–9", "Enter", "F", "X", "Esc", "Delete"].includes(k)).length, 6);
 }
 await (async () => {
   const { setup, tick } = await import("./task-kit");

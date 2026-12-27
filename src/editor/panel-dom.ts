@@ -6,8 +6,11 @@
 import type { EditorState } from "@codemirror/state";
 import { T } from "../i18n";
 import { platform } from "../platform";
+import { askRemove, canRemove, removeButton } from "./talk-remove";
+import { keyTable, panelKeys } from "./key-table";
 import { keepCaret, openInTab, tabsOn } from "./talk-tab-reg";
 import { type Lamp, lampDot } from "./lamps";
+import { lineIcon } from "./line-icon";
 import { PanelState, numOf } from "./panel-state";
 import { PAST_TABS, type PastTab, tabName } from "./past-panel";
 
@@ -79,14 +82,16 @@ export function drawBar(bar: HTMLElement, p: PanelState, items: readonly ReadyIt
     if (shown) continue;
     const chip = bar.createSpan({ cls: "tl-panel-chip" + (here ? " is-inline" : "") + (p.min.includes(it.talk) ? " is-min" : "") + (it.asks ? " is-asks" : "") });
     chip.createSpan({ cls: "tl-panel-label", text: numOf(p, it.talk) });
-    chip.createSpan({ cls: "tl-panel-chip-text", text: here ? T("在原处打开", "open in place") : short(it.request) + (it.asks ? " 💬" : it.live ? " …" : it.followed ? T(" · 追问已答", " · follow-up answered") : " ✓") });
+    chip.createSpan({ cls: "tl-panel-chip-text", text: here ? T("在原处打开", "open in place") : short(it.request) + (it.asks ? " " : it.live ? " …" : it.followed ? T(" · 追问已答", " · follow-up answered") : " ✓") });
+    if (!here && it.asks) chip.appendChild(lineIcon("message-circle"));
     chip.setAttr("aria-label", it.request);
     chip.addEventListener("pointerdown", e => { e.preventDefault(); dragChip(chip, e, here ? null : it.talk, () => act({ do: here ? "jump" : "bring", talk: it.talk }), col => { act({ do: "focus", talk: col }); act({ do: "bring", talk: it.talk }); }); });
   }
   const right = bar.createSpan({ cls: "tl-panel-right" });
   if (h.exp && !h.cols) button(right, "tl-panel-export", T("导出讨论记录", "Export discussions"), T("备份所有讨论，能原样恢复（要能读能改的文字，用一段讨论的「保存为笔记」）", "A backup of every discussion that restores them as they were (for text to read and edit: “Save as a note” on one)"), () => act({ do: "export" }));
-  const pin = right.createSpan({ cls: "tl-panel-pin" + (h.pinned ? " is-on" : ""), text: h.pinned ? T("📌 已固定", "📌 Fixed") : T("📌 固定", "📌 Keep open"),
+  const pin = right.createSpan({ cls: "tl-panel-pin" + (h.pinned ? " is-on" : ""), text: h.pinned ? T("已固定", "Fixed") : T("固定", "Keep open"),
     attr: { role: "button", "aria-label": h.pinned ? T("不再固定：最后一个讨论离开时面板收起", "Not fixed: the panel folds away when its last discussion leaves") : T("固定：面板不自己收起（新回答作为上面的小标签进来，不挤走正在看的）", "Keep open: the panel stays (new answers come in as chips at the top, never pushing out what you read)") } });
+  pin.prepend(lineIcon("pin"));
   pin.addEventListener("pointerdown", e => { e.preventDefault(); act({ do: "pin" }); });
   const hide = right.createSpan({ cls: "tl-panel-hide", text: T("Esc 收起", "Esc hide") });
   hide.addEventListener("pointerdown", e => { e.preventDefault(); act({ do: "hide" }); });
@@ -130,7 +135,8 @@ export function drawOneLine(bar: HTMLElement, items: readonly ReadyItem[], fails
     const req = "it" in x ? x.it.request : x.fail.request;
     const one = bar.createSpan({ cls: "tl-panel-one" + ("fail" in x ? " is-fail" : ""), attr: { role: "button", "aria-label": req } });
     one.appendChild(lampDot("it" in x ? (x.it.live ? "think" : "fresh") : "fail"));
-    one.createSpan({ text: short(req, 10) + ("fail" in x ? " !" : x.it.asks ? " 💬" : x.it.live ? " …" : " ✓") });
+    one.createSpan({ text: short(req, 10) + ("fail" in x ? " !" : x.it.asks ? " " : x.it.live ? " …" : " ✓") });
+    if ("it" in x && x.it.asks) one.appendChild(lineIcon("message-circle"));
     one.addEventListener("pointerdown", e => { e.preventDefault(); if ("it" in x) peek(x.it.talk); else open(x.fail); });
   }
   if (all.length > 3) bar.createSpan({ cls: "tl-panel-one-more", text: `+${all.length - 3}` });
@@ -171,6 +177,7 @@ export function drawColHead(head: HTMLElement, p: PanelState, it: ReadyItem, sta
   if (status) head.createSpan({ cls: "tl-panel-status", text: status });
   if (stop) button(head, "tl-panel-stop", T("停止", "Stop"), T("停止", "Stop"), stop);
   if (tabsOn()) button(head, "tl-panel-totab", "⧉", T("在标签页打开", "Open in a tab"), () => { const col = head.closest(".tl-panel-col") ?? head.parentElement; if (col) keepCaret(col, it.talk); openInTab(it.talk); });
+  removeButton(head, b => b.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); askRemove({ talk: it.talk }); }));
   const go = head.createSpan({ cls: "tl-panel-go", text: T("↗ 跳到原处", "↗ Go there") });
   go.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); act({ do: "jump", talk: it.talk }); });
   if (!mac) {
@@ -181,21 +188,11 @@ export function drawColHead(head: HTMLElement, p: PanelState, it: ReadyItem, sta
   }
 }
 
-/** Every key of the panel, shown when you press ? (and gone with ? or Esc). */
-export function panelKeys(): [string, string][] {
-  const alt = platform.id === "mac" ? "⌥" : "Alt+";
-  return [["←→", T("上一句 / 下一句", "previous / next sentence")], ["↑↓", T("上一段 / 下一段", "previous / next paragraph")],
-    [alt + "←→", T("换栏", "other column")], ["1–9", T("调出第几个", "bring one in")], ["Enter", T("收下这句，跳到下一句", "keep it, on to the next")],
-    ["Shift+Enter", T("不要这句", "skip it")], ["Tab", T("把收下的插回原处（光标不动）", "put what is kept in at its place (cursor stays)")], ["Q", T("引用来追问", "quote to ask about it")],
-    ["/", T("查找", "find")], ["Ctrl+A", T("这一轮全收下 / 全不要", "keep all of this round / none")], ["F", T("放大 / 还原并排", "only this one / side by side")],
-    ["-", T("收起成小框", "fold to a chip")], ["L", T("看全部讨论（正在想 / 以前的）", "all discussions (working / earlier)")], ["X", T("关掉（回答不删）", "close (the answer stays)")], ["Esc", T("一层层退出", "step back out")], ["?", T("收起这张表", "hide this list")]];
-}
-
 /** The keys line under the columns: three keys, or all of them after ? (the panel's own keys work only while you pick in it, never while you type). */
 export function keysLine(el: HTMLElement, zoomed: boolean, all = false) {
   el.empty();
   el.toggleClass("is-all", all);
-  if (all) { for (const [k, v] of panelKeys()) { el.createSpan({ cls: "tl-panel-k", text: k }); el.createSpan({ cls: "tl-panel-v", text: v }); } return; }
+  if (all) { keyTable(el, panelKeys(canRemove())); return; }
   el.setText(zoomed ? T("F 回到并排 · Tab 写入 · ? 按键", "F side by side · Tab put in · ? keys") : T("Enter 收下 · Tab 写入 · ? 按键", "Enter keep · Tab put in · ? keys"));
 }
 

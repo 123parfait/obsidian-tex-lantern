@@ -1,8 +1,10 @@
 // Discussions in the editors: which discussion a request goes on with (the line right above it), the answers you took
 // found again in a reopened note, the line said before a request is sent, and what a discussion box shows.
 // The editors and the discussion memory only: nothing is sent from here.
+import { roundCount } from "../discuss/round-count";
 import { EditorState, Transaction } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
+import type { NumberGate } from "./number-gate";
 import type { EditorView } from "@codemirror/view";
 import type { Suggestion } from "../core";
 import { aboutNote } from "../context/identity";
@@ -11,13 +13,13 @@ import { aiOffFor } from "../context/privacy";
 import type { Mark, Source } from "../core/source";
 import type { Step, ThinkUsed } from "../discuss/round-format";
 import type { ReadPart, Round, Talks } from "../discuss/talks";
-import { type Compared, asPut, forNote } from "../discuss/to-note";
+import { asPut, forNote } from "../discuss/to-note";
 import { selTarget } from "../editor/sel-guard";
 import { gapAt, keepBreak } from "../editor/table-range";
 import { clearEffect } from "../editor/state";
 import { anchorTalk, talkAnchors, untouchedAnswer } from "../editor/talk-anchors";
 import { draftOf } from "../editor/talk-draft";
-import { tookAt } from "../editor/task-undo";
+import { swapOf, swapRounds, tookAt } from "../editor/task-undo";
 import { foldTalk, talkBlocks } from "../editor/talk-ui";
 import { taskMarks } from "../editor/task-marks";
 import type { TaskBoard } from "../tasks/board";
@@ -74,7 +76,7 @@ export interface DeskHost {
 export type MayPut = (view: EditorView, talk: number, round: number, text: string | undefined, again: () => boolean) => boolean;
 
 export class TalkDesk {
-  constructor(private board: () => TaskBoard, private talks: Talks, private host: DeskHost, private input?: () => TalkInput, private may?: MayPut) {}
+  constructor(private board: () => TaskBoard, private talks: Talks, private host: DeskHost, private input?: () => TalkInput, private may?: MayPut, private numbers?: NumberGate) {}
 
   /**
    * The discussion a request at `at` goes on with: the line right above it (no empty line between) holds a request
@@ -94,14 +96,14 @@ export class TalkDesk {
   }
 
   /** A note opened again: the answers you took there are found by their text (only where it stands once). */
-  findAnswers(view: EditorView) {
+  findAnswers(view: EditorView, not: (talk: number) => boolean = () => false) {
     if (!this.talks.size) return;
     const state = view.state, note = this.host.noteOf(state), have = state.field(talkAnchors, false);
     if (!note || !have) return;
     const doc = state.doc.toString(), effects = [];
     for (const talk of this.talks.inNote(note)) {
       const text = this.talks.lastTaken(talk.id);
-      if (!text || have.some(a => a.talk === talk.id)) continue;
+      if (!text || have.some(a => a.talk === talk.id) || not(talk.id)) continue;
       const at = doc.indexOf(text);
       if (at >= 0 && doc.indexOf(text, at + 1) < 0) effects.push(anchorTalk.of({ talk: talk.id, from: at, to: at + text.length }));
     }
@@ -120,7 +122,7 @@ export class TalkDesk {
     const target = state.field(selTarget, false), head = state.selection.main.head;
     const onSel = !!target && head > target.to && head <= target.end; // a request about selected text opens its own discussion
     const talk = first.task === undefined && !onSel ? this.talkAbove(state, first.from) : undefined;
-    const rounds = talk === undefined ? -1 : this.talks.get(talk)?.rounds.length ?? 0;
+    const rounds = talk === undefined ? -1 : roundCount(this.talks.get(talk)?.rounds ?? []);
     const line = sendsLine(aboutNote(note, state.doc, first.from, s.aiContext), rounds);
     const withLine = (x: Suggestion, more = "") => { const all = [line, more].filter(Boolean).join("\n"); return all ? { ...x, sends: all } : x; };
     const near = first.id === "ask-deep" && first.task === undefined && !onSel ? picturesNear(state.doc, first.from, first.pos).send : [];
@@ -179,6 +181,8 @@ export class TalkDesk {
     if (!live || !m || live.loose || live.state !== "ready") return this.putOver(view, talk, tk.rounds, r, words) || this.putBelow(view, talk, r, words);
     const from = m.sel ?? m.from, gap = m.sel !== undefined || live.math ? null : gapAt(view.state.doc, from, m.to, words),
       insert = m.sel === undefined ? (gap?.lead ?? "") + words + (gap?.tail ?? "") : keepBreak(view.state.sliceDoc(from, m.from), words);
+    // Your own text goes: numbers it had and the answer has not, or the other way round, are named first (number-gate.ts)
+    if (m.sel !== undefined && this.numbers?.pass({ old: view.state.sliceDoc(from, m.from), neu: insert, asked: tk.rounds.map(x => x.request).join("\n"), r, text }, () => this.put(view, talk, i, text), () => view.focus()) === false) return false;
     // Put in from somewhere else (the side-by-side panel): the cursor and what you see stay where you are writing
     const here = view.state.selection.main.head, stay = here < view.state.doc.lineAt(from).from || here > view.state.doc.lineAt(m.to).to;
     // Selected text: the request typed after it goes first, outside undo (one undo then gives back the text alone)
@@ -197,29 +201,29 @@ export class TalkDesk {
    * The answer taken from this discussion still stands in the note as it was (you did not change it): the round put in
    * now takes its place. One undo gives the old one back. (User, 12-18: changing one AI answer anywhere in a note.)
    */
-  private putOver(view: EditorView, talk: number, rounds: (Compared & { taken: boolean })[], r: { taken: boolean }, insert: string): boolean {
+  private putOver(view: EditorView, talk: number, rounds: Round[], r: Round, insert: string): boolean {
     const a = untouchedAnswer(view.state, talk, rounds);
     if (!a) return false;
     const old = view.state.doc.sliceString(a.from, a.to), here = view.state.selection.main.head;
     const stay = here < view.state.doc.lineAt(a.from).from || here > view.state.doc.lineAt(a.to).to;
+    const swap = swapOf(talk, r, rounds.filter(x => x !== r && x.taken && asPut(x) === old));
     view.dispatch({ changes: { from: a.from, to: a.to, insert }, ...(stay ? {} : { selection: { anchor: a.from + insert.length }, scrollIntoView: true }), userEvent: "input.complete",
-      annotations: [isolateHistory.of("full"), aiWrote.of({ talk, round: rounds.indexOf(r as (typeof rounds)[number]), kind: "insert" })], effects: [anchorTalk.of({ talk, from: a.from, to: a.from + insert.length }), foldTalk.of(talk)] });
-    for (const x of rounds) if (x.taken && asPut(x) === old) x.taken = false;
-    r.taken = true;
+      annotations: [isolateHistory.of("full"), aiWrote.of({ talk, round: rounds.indexOf(r), kind: "insert" })], effects: [anchorTalk.of({ talk, from: a.from, to: a.from + insert.length }), foldTalk.of(talk), swapRounds.of(swap)] });
+    this.talks.stands(talk, swap.on, swap.off);
     this.host.took?.("deep");
     view.focus();
     return true;
   }
 
-  private putBelow(view: EditorView, talk: number, r: { taken: boolean; task: number }, insert: string): boolean {
+  private putBelow(view: EditorView, talk: number, r: Round, insert: string): boolean {
     const doc = view.state.doc, a = view.state.field(talkAnchors, false)?.find(x => x.talk === talk);
     if (!a) return false;
     const line = doc.lineAt(a.to), next = line.number < doc.lines ? doc.line(line.number + 1).text.trim() : "";
     const from = line.to + 2, to = from + insert.length;
-    const here = view.state.selection.main.head, stay = here < doc.lineAt(a.from).from || here > line.to;
+    const here = view.state.selection.main.head, stay = here < doc.lineAt(a.from).from || here > line.to, swap = swapOf(talk, r);
     view.dispatch({ changes: { from: line.to, insert: "\n\n" + insert + (next ? "\n" : "") }, ...(stay ? {} : { selection: { anchor: to }, scrollIntoView: true }), userEvent: "input.complete",
-      annotations: [isolateHistory.of("full"), aiWrote.of({ talk, kind: "insert", parts: [[from, to]] })], effects: [anchorTalk.of({ talk, from: a.from, to }), foldTalk.of(talk)] });
-    r.taken = true;
+      annotations: [isolateHistory.of("full"), aiWrote.of({ talk, kind: "insert", parts: [[from, to]] })], effects: [anchorTalk.of({ talk, from: a.from, to }), foldTalk.of(talk), swapRounds.of(swap)] });
+    this.talks.stands(talk, swap.on, swap.off);
     this.host.took?.("deep");
     view.focus();
     return true;

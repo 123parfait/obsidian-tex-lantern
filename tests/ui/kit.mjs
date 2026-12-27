@@ -21,6 +21,15 @@ function chrome() {
   return found;
 }
 
+/** 「＋ 带上」 on every note found (会读 is 自动: nothing of another note goes along before that); the cursor stays in the question. */
+export const giveFound = async page => {
+  for (let i = 0; i < 9; i++) {
+    const more = await page.evaluate(() => { const b = document.querySelector(".tl-found-chip.is-off"); for (const t of ["pointerdown", "mousedown", "mouseup", "click"]) b?.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true })); return !!b; });
+    if (!more) return;
+    await new Promise(r => setTimeout(r, 60));
+  }
+};
+
 export async function start(name, view) {
   const browser = await puppeteer.launch({ executablePath: chrome(), headless: true, args: ["--no-sandbox", "--disable-gpu", "--allow-file-access-from-files"] });
   let pass = 0, fail = 0;

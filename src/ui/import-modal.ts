@@ -2,6 +2,7 @@
 // is shown first: new ones come in, the ones that say exactly the same are skipped, and each one that says something
 // else than yours is listed with a choice: keep yours (the default), take the backup's, or keep both. Cancel = nothing
 // is imported at all.
+import { roundCount } from "../discuss/round-count";
 import { App, Modal, Notice, Setting } from "obsidian";
 import { T } from "../i18n";
 import type { ClashChoice, ImportPlan } from "../discuss/history-merge";
@@ -28,7 +29,7 @@ export function talkLine(t: KeptTalk): { ask: string; about: string } {
   const ask = (t.rounds[0]?.request || t.source).replace(/^[;；]+/, "").trim() || T("（没有问题文字）", "(no question text)");
   const note = t.note.split("/").pop()?.replace(/\.md$/, "") ?? t.note;
   const when = shortWhen(t.usedAt);
-  return { ask, about: T(`「${note}」· ${t.rounds.length} 轮 · 最后 ${when}`, `“${note}” · ${many(t.rounds.length, "round", "rounds")} · last ${when}`) };
+  return { ask, about: T(`「${note}」· ${roundCount(t.rounds)} 轮 · 最后 ${when}`, `“${note}” · ${many(roundCount(t.rounds), "round", "rounds")} · last ${when}`) };
 }
 
 const CHOICES: { value: ClashChoice; zh: string; en: string }[] = [
@@ -40,7 +41,7 @@ const CHOICES: { value: ClashChoice; zh: string; en: string }[] = [
 /** One side of a clash, round by round; a round the other side does not have the same is marked. */
 function drawSide(el: HTMLElement, name: string, t: KeptTalk, other: KeptTalk) {
   const col = el.createDiv({ cls: "tl-import-side-col" });
-  col.createDiv({ cls: "tl-import-side-name", text: `${name} · ${many(t.rounds.length, T("轮", "round"), T("轮", "rounds"))}${t.unread ? T(" · 有没读的回答", " · an answer not read yet") : ""}` });
+  col.createDiv({ cls: "tl-import-side-name", text: `${name} · ${many(roundCount(t.rounds), T("轮", "round"), T("轮", "rounds"))}${t.unread ? T(" · 有没读的回答", " · an answer not read yet") : ""}` });
   t.rounds.forEach((r, i) => {
     const o = other.rounds[i];
     const same = !!o && o.request === r.request && o.answer === r.answer && o.taken === r.taken;

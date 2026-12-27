@@ -6,6 +6,7 @@
 import type { EditorView } from "@codemirror/view";
 import type { Suggestion } from "../core";
 import type { Mark, Source } from "../core/source";
+import { type NumberAt, otherNumbers } from "../discuss/to-note";
 import { type SourceFinder, isOld } from "./source-find";
 
 /** What an answer rests on, as far as its round says. */
@@ -25,6 +26,9 @@ export interface StaleAsk {
   back(): void;
 }
 
+/** What you are asked when a number is not in the sentence AI quoted for it (user 12-26: 92 ℃ of the morning, said of the afternoon). */
+export interface OtherAsk { r: Rested; /** The part that goes in (left out = all of it). */ text?: string; /** 照样写进去. */ anyway(): void; /** 先不写. */ back(): void }
+
 /** What to do once it is decided: the same way in again, or a new answer. */
 export interface GateActs { again: () => void; redo?: () => void }
 
@@ -33,6 +37,7 @@ export interface GateDeps {
   /** Shows the choice (nobody can be asked: nothing is held back). */
   ask(a: StaleAsk): void;
   canAsk(): boolean;
+  askOther?(a: OtherAsk): void;
   /** The round whose answer the gray text of a task shows, and asking it again. */
   roundOf(task: number): Rested | undefined;
   redo(view: EditorView, task: number): void;
@@ -66,12 +71,22 @@ export function sourcesFor(r: Rested, text?: string): readonly Source[] {
 const said = (s: string) => /[\p{L}\p{N}]/u.test(s);
 
 export class FreshGate {
-  private agreed = new WeakSet<Source>();
+  private agreed = new WeakSet<Source | Mark>();
   private looked = false;
   constructor(private d: GateDeps) {}
 
   /** May it be written now? false = not yet: `w.again` runs once that is settled, or never. */
-  pass(view: EditorView, r: Rested | undefined, text: string | undefined, w: GateActs): boolean {
+  pass(view: EditorView, r: Rested | undefined, text: string | undefined, w: GateActs): boolean { return this.fresh(view, r, text, w) && this.fits(view, r, text, w); }
+
+  /** Is each number in the sentence AI quoted for it? If not, you are told before it goes in. */
+  private fits(view: EditorView, r: Rested | undefined, text: string | undefined, w: GateActs): boolean {
+    const list: NumberAt[] = r && this.d.askOther ? otherNumbers(r, text).filter(x => !this.agreed.has(x.mark)) : [];
+    if (!r || !list.length) return true;
+    this.d.askOther?.({ r, ...(text === undefined ? {} : { text }), back: () => view.focus(), anyway: () => { for (const x of list) this.agreed.add(x.mark); w.again(); } });
+    return false;
+  }
+
+  private fresh(view: EditorView, r: Rested | undefined, text: string | undefined, w: GateActs): boolean {
     const { sources } = this.d;
     if (!r || !this.d.canAsk()) return true;
     const list = sourcesFor(r, text).filter(s => !this.agreed.has(s));

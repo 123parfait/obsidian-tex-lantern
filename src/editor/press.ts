@@ -12,7 +12,7 @@ export function press(el: HTMLElement, run: () => void, note?: EditorView) {
   el.addEventListener("pointerdown", e => {
     if (e.pointerType === "touch") { e.stopPropagation(); return; }
     quiet(e);
-    run();
+    if (!e.button) run(); // the right button opens a menu, where there is one
   });
   el.addEventListener("mousedown", quiet);
   el.addEventListener("touchstart", e => {

@@ -1,6 +1,7 @@
 // Long notes (0.4.2 architecture review): every part of the plugin that asks "am I in a formula / code block?" on a
 // keystroke used to scan the whole text before the cursor again (about 8 scans per keystroke, ~4.5 ms each at 300k
 // characters). Now one scan per document version and position is shared (core contextAt).
+import { changesOf } from "../src/core/diff";
 import { ChangeSet as CS, EditorState, Text as Tx } from "@codemirror/state";
 import { trackTyped } from "../src/editor/line-leave";
 import { eq, timed } from "./harness";
@@ -248,3 +249,13 @@ await (async () => {
   });
   g.window = had;
 })();
+
+// A review of many changes, each looked at for what its numbers are said of (12-27: 22 changes took 1.8 s, 170 took 14 s)
+for (const [name, end] of [["a line each", "\n"], ["all in one paragraph", ""]]) {
+  const rows = Array.from({ length: 85 }, (_, i) => `第${i}组每公斤 ${i + 10} 元，粉 ${i}.5 g，水 240 mL，再搅拌 30 秒就可以喝了。`), old = rows.join(end), neu = rows.map(l => l.replace("每公斤", "每斤").replace("搅拌", "搅一搅")).join(end);
+  await timed(`a review of about 170 changes, ${name}, is worked out in under 600 ms`, () => {
+    const t = performance.now(), c = changesOf(old, neu).changes, took = performance.now() - t;
+    console.log(`  (${c.length} changes, ${c.filter(x => x.why.length).length} to be looked at: ${took.toFixed(0)} ms)`);
+    return [took < 600, c.filter(x => x.why.length).length >= 85];
+  });
+}

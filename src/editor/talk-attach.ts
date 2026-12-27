@@ -1,11 +1,12 @@
 // What is put on the next question in a discussion box, as one row of small cards above the line (user, 12-18):
-// pictures (pasted or dropped, at most 3), notes and text files (📎, typing [[, a "+ name" offered for the notes
+// pictures (pasted or dropped, at most 3), notes and text files (the paperclip, typing [[, a "+ name" offered for the notes
 // this note links to, or dragged in; at most 3, each cut to its first 4000 characters). Each card has its ×.
 // While something is dragged over the box the whole box lights up as the place to let go; outside the box Obsidian
 // does what it always does. PDF and Word cannot go yet: the box says so before you let go.
 import type { EditorView } from "@codemirror/view";
 import { ATTACH_MAX, Attached, aboutTokens, attachText, fileKind, tokensWord } from "../context/attached";
 import { T } from "../i18n";
+import { lineIcon } from "./line-icon";
 import type { TalkBlockHost } from "./talk-block";
 
 const MAX_PICS = 3;
@@ -50,7 +51,7 @@ export function attachUi(box: HTMLElement, row: HTMLElement, line: HTMLElement, 
         () => { const rest = list.filter((_, k) => k !== i); if (rest.length) host.files.set(talk, rest); else host.files.delete(talk); });
       c.prepend(createSpan({ cls: "tl-talk-card-name", text: (f.name.length > 10 ? f.name.slice(0, 10) + "…" : f.name) }),
         createSpan({ cls: "tl-talk-card-cost", text: tokensWord(aboutTokens(f.text)) }));
-      c.prepend(createEl("i", { text: "📄" }));
+      c.prepend(lineIcon("file-text"));
     });
     if (notes && list.length < ATTACH_MAX) linkRow(row, notes.linked(from(), 3).filter(n => !list.some(f => f.path === n.path)), path => void notes.readLink(path, from()).then(add));
   }
@@ -137,12 +138,13 @@ function linkRow(row: HTMLElement, linked: { name: string; path: string }[], add
   }
 }
 
-/** 📎: a note of the vault (Obsidian's own list) or a file of this computer. */
+/** The paperclip: a note of the vault (Obsidian's own list) or a file of this computer. */
 function clipButton(line: HTMLElement, files: (f: File[]) => void, open: (e: PointerEvent, pickFile: () => void) => void, related: () => void) {
   const pickFile = createEl("input", { attr: { type: "file", accept: ACCEPT, multiple: "" } });
   pickFile.hide();
   pickFile.addEventListener("change", () => { files(Array.from(pickFile.files ?? [])); pickFile.value = ""; });
-  const clip = createSpan({ cls: "tl-talk-clip", text: "📎", attr: { "aria-label": T("带上笔记、文字文件或图片（也可以粘贴图片、拖进来，或打 [[ 选笔记）", "Send a note, text file or picture with it (or paste pictures, drop files, or type [[ for a note)") } });
+  const clip = createSpan({ cls: "tl-talk-clip", attr: { "aria-label": T("带上笔记、文字文件或图片（也可以粘贴图片、拖进来，或打 [[ 选笔记）", "Send a note, text file or picture with it (or paste pictures, drop files, or type [[ for a note)") } });
+  clip.appendChild(lineIcon("paperclip"));
   line.querySelector(".tl-talk-send")?.before(clip, pickFile);
   clip.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); open(e, () => pickFile.click()); });
   clip.addEventListener("tl-related", related);

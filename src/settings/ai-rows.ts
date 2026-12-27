@@ -1,6 +1,6 @@
 // The AI part of the settings page's first screen (0.5.2 slimmed it): which AI (with its Check), how much AI may do,
 // how a ready discussion tells you, the places without AI and the bunny. Everything else is under 高级 (ai-more.ts).
-import type { AiCtx, AppCtx } from "../plugin-context";
+import type { AiCtx, AppCtx, ShellCtx } from "../plugin-context";
 import type { AiProvider } from "../ai/provider";
 import { openTerminal } from "../ai/cli/setup";
 import { getProvider, listProviders } from "../ai/providers";
@@ -15,9 +15,10 @@ import { aiHintText } from "../i18n/ai-errors";
 import { webReady, webRows } from "./api-rows";
 import { modelRow } from "./model-row";
 import { offPathsRow } from "./context-rows";
+import { openQuota } from "../ui/quota-card";
 
 /** What the AI rows need from the settings page. */
-export interface RowsHost { readonly ctx: AiCtx & AppCtx; refresh(): void }
+export interface RowsHost { readonly ctx: AiCtx & AppCtx & Pick<ShellCtx, "paintLight">; refresh(): void }
 
 /** The AI rows of the first screen. The first one is the heading that says what AI does here (and on a phone, what works). */
 export function aiRows(tab: RowsHost): Row[] {
@@ -57,9 +58,12 @@ export function aiRows(tab: RowsHost): Row[] {
   if (way === "key") rows.push(...webRows(tab, provider));
   else if (way === "local") rows.push(...localRows(tab, provider));
   else if (provider.advanced) rows.push(modelRow(p, provider, () => p.modelList(provider), () => { /* drawn with the page */ })); // ACP: which program
+  // On a computer it is in the light's menu at the bottom right, which phones and tablets do not have
+  if (platform.touch) rows.push({ name: T("额度", "Quota"), desc: T("看看你的 AI 还剩多少，今天用了多少。查一次不花额度。", "What is left at your AI, and what was used today. Asking costs no quota."),
+    build: st => void st.addButton(b => b.setButtonText(T("查看", "Show")).onClick(() => openQuota(p, null, () => tab.refresh()))) });
   const names: Record<AiBudget, string> = {
     local: T("纯本地：不用 AI", "Local only: no AI"),
-    save: T("省额度（推荐）：你按 AI 键或写 ;; 时才问", "Save quota (recommended): only when you press the AI key or write ;;"),
+    save: T("省额度（推荐）：你写 ;; 或点 ✦ 时才问", "Save quota (recommended): only when you write ;; or press a ✦ button"),
     balanced: T("均衡：再加上打 $ 猜公式、长算式改写、白话写数学时停久一点自动问", "Balanced: also guess formulas at $, rewrite long math, and ask after a longer pause when you describe math in words"),
     smart: T("智能优先：和均衡一样，但每天自己发的请求最多 200 次（停顿时不会自己续写）", "AI first: like Balanced, with up to 200 requests a day sent by itself (it never continues your text just because you pause)"),
   };

@@ -20,10 +20,10 @@ export function fileKind(name: string, mime = ""): "text" | "picture" | "no" {
 }
 
 /** The text of a note or file as it goes: without its properties block, cut when long. */
-export function attachText(name: string, raw: string, path?: string): Attached {
+export function attachText(name: string, raw: string, path?: string, max = ATTACH_CHARS): Attached {
   const doc = { length: raw.length, sliceString: (a: number, b?: number) => raw.slice(a, b) };
-  const body = raw.slice(bodyStart(doc)).replace(/\r\n?/g, "\n").trim(), cut = body.length > ATTACH_CHARS;
-  return { name: name.replace(/\.(md|markdown|txt)$/i, ""), text: cut ? body.slice(0, ATTACH_CHARS) : body, ...(path ? { path } : {}), ...(cut ? { cut } : {}) };
+  const body = raw.slice(bodyStart(doc)).replace(/\r\n?/g, "\n").trim(), cut = body.length > max;
+  return { name: name.replace(/\.(md|markdown|txt)$/i, ""), text: cut ? body.slice(0, max) : body, ...(path ? { path } : {}), ...(cut ? { cut } : {}) };
 }
 
 /** About how many tokens a text costs (a Chinese character about one, other text about four characters each). */

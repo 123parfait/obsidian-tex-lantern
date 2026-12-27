@@ -8,10 +8,11 @@ import { T } from "../i18n";
 import type { Task } from "../tasks/types";
 import type { Ghost } from "./state";
 import { Lamp, LampKind, LampShow, lampRanges } from "./lamps";
-import { talkAnchors } from "./talk-anchors";
+import { staysIn } from "./stays";
+import { talkAnchors, talkLives } from "./talk-anchors";
 import { talkUi } from "./talk-ui";
 import { TaskMark, closedTask, lostMarks, taskMarks, taskRev, unmarkTask } from "./task-marks";
-import { takeUndo, undoneTakes } from "./task-undo";
+import { type Swap, takeUndo, undoneTakes } from "./task-undo";
 
 /** What this part needs of the task service. */
 export interface TaskViewHost {
@@ -23,17 +24,23 @@ export interface TaskViewHost {
   lost(ids: number[], view: EditorView): void;
   restore(view: EditorView): void;
   noteOf(state: EditorView["state"]): string;
+  /** Is this discussion still there (talk-anchors.ts talkLives)? */
+  lives?(talk: number): boolean;
   /** The discussions that show their own line or box in this editor now (their requests get no mark at the line end). */
   lined?(state: EditorView["state"]): Set<number>;
   /** true: a ready request gets no "✓ ready" at its line end either (settings: 讨论好了怎么告诉你 → nothing). */
   quiet?(): boolean;
   /** Ctrl+Z gave back the request of an answer that was taken: its task is ready there again (task-undo.ts). */
   untake?(id: number): boolean;
+  /** Undone or done again: these rounds of a discussion stand in the note now, those do not. */
+  stands?(s: Swap): void;
   /** Ctrl+Y took it again. */
   retake?(id: number): void;
   /** The 灯痕 of the discussions in this editor (see lamps.ts), and which of them show (settings). */
   lamps?(state: EditorView["state"]): Lamp[];
   lampShow?(): LampShow;
+  /** false = TeX Lantern is paused: nothing of this is drawn (editor/on-off.ts). */
+  on?(): boolean;
   /** The answer of this task showed (its gray text at the cursor): it is not new any more. */
   look?(id: number): void;
 }
@@ -140,7 +147,7 @@ export class TaskWatch {
   }
   update(u: Pick<ViewUpdate, "startState" | "state" | "docChanged">) {
     const shown = this.showing?.(u.state);
-    if (shown !== undefined && shown !== this.showing?.(u.startState) && this.host.get(shown)?.state === "ready" && !this.host.get(shown)?.looked) later(() => { if (!this.dead) this.host.look?.(shown); });
+    if (shown !== undefined && this.host.get(shown)?.state === "ready" && !this.host.get(shown)?.looked) later(() => { if (!this.dead) this.host.look?.(shown); });
     const undone = u.state.field(undoneTakes, false);
     if (undone && undone !== u.startState.field(undoneTakes, false)) later(() => {
       if (this.dead) return;
@@ -150,10 +157,13 @@ export class TaskWatch {
       const gone = undone.untook.filter(t => !this.host.untake?.(t.id)).map(t => unmarkTask.of(t.id));
       if (gone.length) this.view.dispatch({ effects: gone });
       for (const t of undone.retook) this.host.retake?.(t.id);
+      for (const s of undone.swaps) this.host.stands?.(s);
+      // The answer that stands in the note is another one now: the discussion is reached from that one
+      if (undone.swaps.length) this.host.restore(this.view);
     });
     const before = u.startState.field(taskMarks, false) ?? [], after = u.state.field(taskMarks, false) ?? [];
     // Text moved around a request, or around an answer that was taken: the places of their discussions are noted again
-    if (before !== after || (u.docChanged && (after.length || u.state.field(talkAnchors, false)?.length))) this.host.seen(after, u.state.doc);
+    if (before !== after || (u.docChanged && (after.length || u.state.field(talkAnchors, false)?.length || u.startState.field(talkAnchors, false)?.length))) this.host.seen(after, u.state.doc);
     if (before !== after) {
       const lost = lostMarks(before, after);
       if (lost.length) later(() => { if (!this.dead) this.host.lost(lost, this.view); });
@@ -167,17 +177,21 @@ export class TaskWatch {
 }
 
 export function makeTaskView(host: TaskViewHost, ghost: StateField<Ghost | null>): Extension {
-  return [taskMarks, closedTask, taskRev, talkAnchors, takeUndo,
+  return [taskMarks, closedTask, taskRev, talkAnchors, talkLives.of(id => host.lives?.(id) ?? true), takeUndo,
     EditorView.decorations.compute([taskMarks, taskRev, ghost, talkUi, talkAnchors, "selection"], state => {
       const g = state.field(ghost, false), marks = state.field(taskMarks), anchors = state.field(talkAnchors);
-      if (!marks.length && !anchors.length) return Decoration.none;
+      if ((!marks.length && !anchors.length) || host.on?.() === false) return Decoration.none;
       const lined = host.lined?.(state), lineEnd = (pos: number) => state.doc.lineAt(Math.min(pos, state.doc.length)).to;
       const out = marks.length ? taskRanges(marks, g?.items[g.index]?.task, id => host.get(id), lined, host.quiet?.()) : [];
       // 灯痕: not for an old request line (its own line end says it). One that shows now (its box open, its gray text at the
       // cursor) keeps its mark whatever the setting, so a second click folds it
       const lamps = host.lamps?.(state).filter(l => !l.line) ?? [];
       const showing = g?.items[g.index]?.task, keep = new Set(state.field(talkUi, false)?.open ?? []);
-      for (const l of lamps) if (l.task !== undefined && l.task === showing) keep.add(l.talk);
+      // Said already: in the box standing aside, or by the answer itself that shows now
+      const aside = state.field(talkUi, false)?.aside, answered = g?.items[g.index]?.id === "task" ? showing : undefined;
+      const stays = staysIn(state).map(x => x.id);
+      for (const l of lamps) if (l.talk === aside || (l.task !== undefined && (l.task === answered || stays.includes(l.task)))) l.quiet = true;
+      for (const l of lamps) if (l.task !== undefined && (l.task === showing || stays.includes(l.task))) keep.add(l.talk);
       out.push(...lampRanges(lamps, host.lampShow?.() ?? "open", lineEnd, keep));
       return out.length ? Decoration.set(out, true) : Decoration.none;
     }),

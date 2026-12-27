@@ -7,7 +7,8 @@ const { page, L, sleep, eq, EN, finish } = kit, S = await touchScreen(kit, { w: 
 await L("aiOn"); await L("set", "冲煮小结\n\n这个月试了两种方法。\n\n"); await sleep(100);
 await page.focus(".cm-content"); await L("cur", await L("len")); await page.keyboard.type(";;"); await sleep(250); await page.keyboard.type("翻译成英文"); await sleep(100);
 const menu = async () => { await S.tap(".tl-comp-more"); await sleep(150); const rows = await page.evaluate(() => [...document.querySelectorAll(".menu .menu-item")].map(e => e.textContent)); return rows; };
-const close = async () => { await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))); await page.keyboard.press("Escape"); await sleep(100); };
+// One Esc: it closes the menu; a second one would close the box
+const close = async () => { await page.keyboard.press("Escape"); await sleep(100); };
 const T3 = EN ? ["✓ Thinking · Auto", "Thinking · Quick", "Thinking · Deep"] : ["✓ 思考 · 自动", "思考 · 快", "思考 · 深入"];
 const quick = await menu(); eq(";; : ··· has nothing about 思考", quick.filter(x => /思考|Thinking/.test(x)), []);
 await page.shot("1-quick-more"); await page.evaluate(() => document.querySelector(".menu .menu-item")?.isConnected); await close();

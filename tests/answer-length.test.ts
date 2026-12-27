@@ -6,6 +6,9 @@ import { piecesOf, wholePieces } from "../src/tasks/pieces";
 import { askPrompt } from "../src/services/ask";
 import { aiHintText } from "../src/i18n/ai-errors";
 import { setLang } from "../src/i18n";
+import type { Suggestion } from "../src/core";
+
+const warned = (e: { ghost?: Suggestion | null }) => e.ghost?.taskUi?.warns?.join() ?? "";
 
 // What is kept of an answer that is not whole
 const long = "## 推导\n\n第一步：\n\n$$\na = b\n$$\n\n第二步：先写到这";
@@ -30,8 +33,8 @@ eq("the quick prompt names a length", /about 150 words/.test(askPrompt("三阶�
   eq("limit: a quick request asks for a short answer, in tokens", sent[0].how.maxTokens, 1200);
   sent[0].how.onCut?.();
   sent[0].ok("- 第一条\n- 第二条\n\n- 第三条写到一"); await tick();
-  eq("cut answer: the whole pieces are offered, and it says the rest is missing", [e.ghost?.id, e.ghost?.insert, /太长，后面的没写完/.test(e.ghost?.hint ?? ""), tasks.board.list()[0].state], ["task", "- 第一条\n- 第二条", true, "ready"]);
-  eq("cut answer: it says how to get the rest (0.5.1: go on in the same discussion)", /收下后再打 ;;，在框里写「继续」就接着写/.test(e.ghost?.hint ?? ""), true);
+  eq("cut answer: the whole pieces are offered, and it says the rest is missing", [e.ghost?.id, e.ghost?.insert, /太长，后面的没写完/.test(warned(e)), tasks.board.list()[0].state], ["task", "- 第一条\n- 第二条", true, "ready"]);
+  eq("cut answer: it says how to get the rest (0.5.1: go on in the same discussion)", /点灯笼写「继续」就接着写/.test(warned(e)), true);
   eq("cut answer: Tab takes what is there", [e.tab(), e.doc], [true, "- 第一条\n- 第二条"]);
 
   // an answer much longer than a quick one may be (a program without a token limit)
@@ -39,13 +42,13 @@ eq("the quick prompt names a length", /about 150 words/.test(askPrompt("三阶�
   tasks.send(f.view, 0, "写个介绍");
   const para = "总".repeat(1500);
   sent[1].ok(`${para}\n\n${para}\n\n${para}`); await tick();
-  eq("too long: the pieces that fit are kept", [f.ghost?.insert.length, /太长/.test(f.ghost?.hint ?? "")], [3002, true]);
+  eq("too long: the pieces that fit are kept", [f.ghost?.insert.length, /太长/.test(warned(f))], [3002, true]);
   // a change asked on it: the new version is whole, so the note about the missing rest goes
   f.type(";;短一点"); f.tab();
   sent[2].ok("短的总结。"); await tick();
-  eq("a later whole version does not say it is cut", [f.ghost?.insert, /太长/.test(f.ghost?.hint ?? "")], ["短的总结。", false]);
+  eq("a later whole version does not say it is cut", [f.ghost?.insert, /太长/.test(warned(f))], ["短的总结。", false]);
   f.key("prev");
-  eq("the cut version still says so", /太长/.test(f.ghost?.hint ?? ""), true);
+  eq("the cut version still says so", /太长/.test(warned(f)), true);
 
   // nothing whole to keep → the task fails with words, and can be tried again
   const g = editor(";;画个流程图");
@@ -72,7 +75,7 @@ eq("the quick prompt names a length", /about 150 words/.test(askPrompt("三阶�
   const n = sent.length - 1;
   sent[n].how.onCut?.();
   sent[n].ok("第一步。\n\n第二步。\n\n第三步写到"); await tick();
-  eq("cut answer: whole parts only, said so", [p.ghost?.insert, /太长/.test(p.ghost?.hint ?? "")], ["第一步。\n\n第二步。", true]);
+  eq("cut answer: whole parts only, said so", [p.ghost?.insert, /太长/.test(warned(p))], ["第一步。\n\n第二步。", true]);
 }
 
 // Cut answers and code blocks (user review, 0.5.0)

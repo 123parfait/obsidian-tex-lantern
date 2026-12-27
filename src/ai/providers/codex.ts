@@ -9,6 +9,7 @@ import { node } from "../../platform/node";
 import { run } from "../../platform/shared";
 import { OFFICIAL, commandFor, findVersion, inspect, signedInQuick } from "../cli/setup";
 import { AiProvider, Effort } from "../provider";
+import { codexQuota } from "../quota/programs";
 
 /**
  * How lean a one-shot start is. 2: without your own Codex settings (--ignore-user-config: no MCP servers of yours,
@@ -90,6 +91,8 @@ export const codex: AiProvider = {
   warmUp(configured, model) { pool.warmUp(resolveCommand("codex", configured), model); },
   sweep() { return pool.sweep(); },
   stop() { pool.stop(); },
+  quota: codexQuota,
+  about: () => ({ title: "Codex", page: "https://chatgpt.com/settings/usage" }),
 };
 
 /** Model ids from `codex debug models` JSON: objects with a slug/id/model, skipping hidden ones. */

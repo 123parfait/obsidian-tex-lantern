@@ -12,6 +12,7 @@ import { matrixCells } from "./editor/matrix-cells";
 import { talkDock } from "./editor/talk-dock";
 import { touchBar } from "./editor/touch-bar";
 import { attachPreview } from "./editor/widget";
+import { answers } from "./editor/answer-view";
 import { makeGhostField } from "./editor/ghost-field";
 import { makeKeymap } from "./editor/keys";
 import { makeWatcher } from "./editor/watcher";
@@ -27,6 +28,8 @@ import { makeSelGuard } from "./editor/sel-guard";
 import { contextCarry } from "./editor/context-carry";
 import { notesHost } from "./services/attach-notes";
 import { panelHost, taskViewHost } from "./services/task-hosts";
+import { review } from "./editor/review";
+import { makeStays } from "./editor/stays";
 import { makeAskBox, trialCard } from "./services/box-host";
 
 /** What the editor parts need of the running plugin. */
@@ -41,13 +44,13 @@ export interface EditorHost extends PluginContext {
 }
 
 export function editorParts(p: EditorHost) {
-  const field = makeGhostField(p), s = () => p.settings;
+  const field = makeGhostField(p), s = () => p.settings, stays = makeStays({ on: () => s().enabled, answerAt: (st, id) => p.tasks.answerAt(st, id) }, field);
   p.keymapSlot.push(makeKeymap(p, field));
   // The discussion boxes, in place and in the side-by-side panel: one host, one state per discussion
-  const boxes = panelHost(p.tasks, () => s().aiPet, notesHost(p.app, () => s().aiOffPaths), v => p.noteOf(v.state));
-  const lamps = taskViewHost(p.tasks, st => p.noteOf(st), () => s().readyTell === "none", () => s().lampShow);
+  const boxes = panelHost(p.tasks, () => s().aiPet, notesHost(p.app, () => s().aiOffPaths), st => p.noteOf(st));
+  const lamps = taskViewHost(p.tasks, st => p.noteOf(st), () => s().readyTell === "none", () => s().lampShow, () => s().enabled);
   const extensions: Extension[] = [
-    contextCarry, field, slotField, ...(platform.touch ? [matrixCells, touchBar(p, field), talkDock(boxes)] : []), makeWatcher(p, field), makeTaskView(lamps, field), makeTalkBlocks(boxes), makeReadyPanel(boxes),
+    contextCarry, field, stays, review(p, field, stays), answers(p, field, stays), slotField, ...(platform.touch ? [matrixCells, touchBar(p, field), talkDock(boxes)] : []), makeWatcher(p, field), makeTaskView(lamps, field), makeTalkBlocks(boxes), makeReadyPanel(boxes),
     makeSelGuard({ on: () => s().enabled, trigger: () => s().askTrigger, warm: () => { if (p.aiService.askOn()) p.aiWarm(); } }),
     p.keymapSlot, pairDeleteKeymap(p), makeMathView(p, field), makeSelectionWatcher(p, field), makeLineCheck(p, field), makeLineLeave(p),
     makePracticeCards(p.practice, field, () => s().enabled),

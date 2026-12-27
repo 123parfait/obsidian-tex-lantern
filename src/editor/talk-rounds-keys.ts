@@ -2,9 +2,11 @@
 // then to the follow-ups that were not sent, and back to the line to ask in.
 import type { TalkView } from "../services/task-talks";
 import { pickItems } from "../tasks/pick";
-import { typedKey } from "./ime";
+import { isHelp, typedKey } from "./ime";
+import { focusIn } from "./talk-focus";
 import { keptCount, pickKey, pickingOf, setPicking } from "./talk-pick";
 import { foldTalk } from "./talk-ui";
+import { removeByKey } from "./talk-remove";
 import { dropPending, pendingField, setPending } from "./talk-pending";
 import { type Ctx } from "./talk-rounds-live";
 import { boxPos, heldDo, onHeld, openAnswer, pickCtx } from "./talk-rounds-acts";
@@ -25,6 +27,19 @@ export function onKey(c: Ctx, e: KeyboardEvent, redraw: (v: TalkView) => void) {
   // In an answer: the light goes item by item; past its first or last item the round before or after is next
   const a = hi < 0 && picked >= 0 ? openAnswer(c.body) : null;
   let leave: "up" | "down" | "" = "";
+  // The first question failed: nothing here but why, and to try again
+  if (!v.rounds.length && !held.length && v.live?.state === "failed" && (key === "Enter" || key === "Escape")) {
+    if (key === "Escape") c.view.focus(); else if (!e.repeat) { host.again(talk); window.setTimeout(() => focusIn(dom.ownerDocument.body, talk, "ask"), 0); }
+    return eat();
+  }
+  // ? on a question that was not sent: its keys. Delete anywhere else: a kept sentence is let go, else the discussion
+  // itself goes (a window asks first)
+  if (hi >= 0 && isHelp(key)) { const line = dom.querySelector<HTMLElement>(".tl-talk-roundkeys"); if (line) line.dataset.all = line.dataset.all === "1" ? "" : "1"; redraw(v); return eat(); }
+  if (hi < 0 && key === "Delete") {
+    const p = picked < 0 ? null : pickingOf(talk, v.rounds[picked].answer);
+    if (a && p?.picked.has(p.at)) pickKey(pickCtx(c, a, picked), e, " ", true); else removeByKey(e, talk, c.view);
+    return eat();
+  }
   if (a) {
     const answer = v.rounds[picked].answer;
     const pc = pickCtx(c, a, picked);

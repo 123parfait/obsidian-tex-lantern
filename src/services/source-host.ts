@@ -6,6 +6,8 @@ import { aiOffFor } from "../context/privacy";
 import { T } from "../i18n";
 import { noteTrouble } from "../platform/trouble";
 import type { CoachSettings } from "../settings/settings";
+import { NumbersModal } from "../ui/numbers-modal";
+import { OtherModal } from "../ui/other-modal";
 import { StaleModal } from "../ui/stale-modal";
 import type { PlaceHost } from "./source-find";
 
@@ -83,6 +85,8 @@ export function sourceHost(getApp: () => App, settings: () => CoachSettings): Re
     readNote,
     openText: path => (off(path) ? undefined : openDoc(path)?.toString()),
     askStale: a => new StaleModal(getApp(), a).open(),
+    askOther: a => new OtherModal(getApp(), a).open(),
+    askNumbers: a => new NumbersModal(getApp(), a).open(),
     noteStamp: path => { const f = fileAt(path); return f ? openDoc(path) ?? `${f.stat.mtime}:${f.stat.size}` : null; },
     showPlace: (path, to) => {
       if (to.say === "gone") { new Notice(T("这篇笔记已经不在了", "This note does not exist any more")); return; }

@@ -41,8 +41,12 @@ const doc3 = "第一行文字\n第二行文字\n第三行文字";
 await L("set", doc3, 5); await type(";;"); await type("要问的问题");
 const third = await L("lineRect", 2); // the request is a block widget, not a .cm-line
 await click(third);
-eq("01/03 click another line: request folds, cursor lands there", [await L("box"), await inBody(), (await L("cur")) > 12], [null, true, true]);
-eq("03 …the words are kept as a draft, nothing in the note", await L("doc"), doc3);
+eq("01/03 click another line: the cursor lands there, the request stays with its words (user 12-26: it seemed lost)", [(await box())?.text, await inBody(), (await L("cur")) > 12], ["要问的问题", true, true]);
+await press("End"); await type("续"); eq("…what you type there goes into the note, not into the request", [await L("doc"), (await box())?.text], [doc3 + "续", "要问的问题"]);
+await click(await L("rect", ".tl-askbox-input")); await type("？"); eq("…a click into it: written on there", (await box())?.text, "要问的问题？");
+await press("Backspace"); await click(await L("lineRect", 2)); await click(await L("rect", ".tl-askbox-x"));
+eq("03 × from the note: closed, the cursor stays where you write, the words kept as a draft", [await L("box"), await inBody(), (await L("cur")) > 12, await L("doc")], [null, true, true, doc3 + "续"]);
+await L("set", doc3, 5); await type(";;"); await click(await L("lineRect", 2)); eq("01 an empty request folds on a click beside it", [await L("box"), await inBody()], [null, true]);
 await neverIn("clicked-away question", "要问的问题", ";;");
 await L("set", "", 0); await type(";;");
 eq("03 next request offers the draft under ···", (await L("q", ".tl-askbox-more:not(.is-none)")).length, 1);

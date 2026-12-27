@@ -30,6 +30,7 @@ P.show = function () { this.style.display = ""; };
 P.toggle = function (on: boolean) { this.style.display = on ? "" : "none"; };
 P.instanceOf = function (c: any) { return this instanceof c; };
 P.isShown = function () { return this.style.display !== "none"; };
+P.setCssStyles = function (s: Record<string, string>) { Object.assign(this.style, s); };
 P.onClickEvent = function (cb: any) { this.addEventListener("click", cb); };
 (window as any).sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 (window as any).createFragment = (cb?: (f: DocumentFragment) => void) => { const f = document.createDocumentFragment(); cb?.(f); return f; };

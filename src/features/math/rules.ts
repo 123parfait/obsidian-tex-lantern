@@ -4,16 +4,18 @@ import { Mode, Suggestion, editDistance, fixZhTypos, ins, leadingMath, messyMath
 
 const BS = "\\";
 const NAMES = COMMANDS.map(c => c.name);
-/** Every { has its } (escaped \{ \} do not count). */
-function balanced(tex: string): boolean {
-  let depth = 0;
+/** How many { are still open (escaped \{ \} do not count); below 0: more } than {. */
+function depth(tex: string): number {
+  let open = 0;
   for (let i = 0; i < tex.length; i++) {
     if (tex[i] === "\\") { i++; continue; }
-    if (tex[i] === "{") depth++;
-    else if (tex[i] === "}") depth--;
+    if (tex[i] === "{") open++;
+    else if (tex[i] === "}") open--;
   }
-  return depth === 0;
+  return open;
 }
+/** Every { has its }. */
+const balanced = (tex: string) => depth(tex) === 0;
 /** A command name with a letter or two wrong ("sqrr", "frca") → the command meant, as a suggestion that replaces it. */
 function typoCommand(word: string, from: number, pos: number, backslash: boolean): Suggestion | null {
   const name = nearestWord(word, NAMES);
@@ -50,6 +52,17 @@ export function mathRules(pos: number, content: string, mode: Mode, before: stri
     return ins("open-display", pos, "\n§\n$$", "这样写的公式会单独占一行、居中，适合重要的式子");
   }
 
+  // \begin{env → complete environment name, before any rule about words: "align" and "matrix" here are names, not requests
+  const env = before.match(/\\begin\{([a-zA-Z]*)$/);
+  if (env) {
+    const typed = env[1];
+    // Obsidian may have added the } already ("Auto pair brackets"): write over it. With pairing off a } here closes
+    // something further out ("\frac{\begin{cas|}") and stays: then the formula has one } too few
+    const over = after.startsWith("}") && depth(content + after.split("$")[0]) <= 0 ? 1 : 0;
+    // The name typed in full comes first: only its } and the rest are missing
+    return ENVS.filter(e => e.name.startsWith(typed)).sort((a, b) => Number(b.name === typed) - Number(a.name === typed))
+      .map(e => ({ ...ins("env:" + e.name, pos, e.name.slice(typed.length) + "}\n" + (e.body ?? "§") + "\n" + BS + "end{" + e.name + "}", e.hint, e.name), to: pos + over }));
+  }
   // Math said in words inside the formula ("$x的平方除以2", "$i从1到n求和a_i"): when ALL of it reads, the whole thing
   // as LaTeX (core of 0.4.3: plain words → formula with no AI). Half-typed words fall through to the word hints below.
   if (/[一-龥]|[a-z]{3,}/i.test(content) && !content.includes("\n") && !/\\[a-zA-Z]*$/.test(content) && !oneWord(content) && !content.endsWith("百")) { // "…除以百": 百分之 is still being typed
@@ -147,15 +160,8 @@ export function mathRules(pos: number, content: string, mode: Mode, before: stri
     if (exact.length || partial.length) return [...exact, ...partial];
   }
 
-  // \begin{env → complete environment name
-  let m = before.match(/\\begin\{([a-zA-Z]*)$/);
-  if (m) {
-    const typed = m[1];
-    return ENVS.filter(e => e.name.startsWith(typed) && e.name !== typed)
-      .map(e => ins("env:" + e.name, pos, e.name.slice(typed.length) + "}\n" + (e.body ?? "§") + "\n" + BS + "end{" + e.name + "}", e.hint, e.name));
-  }
   // \begin{env} typed by hand → close it
-  m = before.match(/\\begin\{([a-zA-Z*]+)\}$/);
+  let m = before.match(/\\begin\{([a-zA-Z*]+)\}$/);
   if (m && !after.includes(BS + "end{")) {
     const env = ENVS.find(e => e.name === m![1]);
     return ins("end-env", pos, "\n" + (env?.body ?? "§") + "\n" + BS + "end{" + m[1] + "}", env ? env.hint : "开头写了 begin，结尾要配一个 end，帮你补上");

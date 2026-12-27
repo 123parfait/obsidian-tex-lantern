@@ -30,7 +30,7 @@ const view = new EditorView({ state: mk("", 0), parent: document.getElementById(
   cur: () => view.state.selection.main.head,
   lantern: () => !!document.querySelector(".tl-lantern"),
   hint: () => document.querySelector(".tl-lantern-hint")?.textContent ?? null,
-  menu: () => { const m = document.querySelector(".tl-lmenu"); return m ? { active: m.querySelector(".is-active")?.textContent, card: document.querySelector(".tl-lmenu-how")?.textContent, focused: document.activeElement === m } : null; },
+  menu: () => { const m = document.querySelector(".tl-lmenu"); return m ? { active: m.querySelector(".is-active")?.textContent?.trim(), card: document.querySelector(".tl-lmenu-how")?.textContent, focused: document.activeElement === m } : null; },
   icon: () => { const r = document.querySelector(".tl-lantern-icon")?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; },
   item: (id: string) => { const r = document.querySelector(`.tl-lmenu-item[data-id="${id}"]`)?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; },
   lineTop: () => (view.contentDOM.querySelector(".cm-line:last-child") as HTMLElement).getBoundingClientRect().top,

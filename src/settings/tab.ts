@@ -2,6 +2,7 @@ import { App, PluginSettingTab, Setting, requireApiVersion } from "obsidian";
 import type { Plugin } from "obsidian";
 import type { SettingDefinitionGroup, SettingDefinitionItem, SettingGroupItem } from "obsidian";
 import type { PluginContext } from "../plugin-context";
+import { localThisWeek } from "../ai/usage";
 import type { Row } from "./row";
 import { aiRows } from "./ai-rows";
 import { aiMoreRows } from "./ai-more";
@@ -86,7 +87,7 @@ export class CoachSettingTab extends PluginSettingTab {
       next: ["换下一个提示", "Next suggestion"],
       prev: ["换上一个提示", "Previous suggestion"],
       dismiss: ["不要这个提示", "Dismiss"],
-      ai: ["灯笼键：选中文字时打开工具栏，在讨论旁进入讨论，空行上打开灯笼菜单，其他时候打开讨论搜索（随时都能按）", "Lantern key: the toolbar for selected text, into a discussion next to it, the lantern menu on an empty line, otherwise the discussion search (works any time)"],
+      ai: ["灯笼键：选中文字时打开工具栏，有没发的问题时回到它，在讨论旁进入讨论，空行上打开灯笼菜单，其他时候打开讨论搜索（随时都能按）", "Lantern key: the toolbar for selected text, back to a question not sent yet, into a discussion next to it, the lantern menu on an empty line, otherwise the discussion search (works any time)"],
     };
     const keys = effectiveKeys(s.keys), defaults = defaultKeys();
     const save = async () => { await p.saveNow(); p.applyKeys(); this.refresh(); };
@@ -124,6 +125,12 @@ export class CoachSettingTab extends PluginSettingTab {
   /** 高级 is open (only while this settings page is open; it starts folded every time). */
   advanced = false;
 
+  /** What it wrote for you this week with no AI (user 12-19: the local part should be seen; 12-27: here, not on the light). */
+  private localWeek(): string {
+    const n = localThisWeek(this.plugin.ai?.usage.days() ?? []);
+    return n ? T(`。这周本地帮你写了 ${n} 处，不花 AI`, `. Wrote ${n} thing${n === 1 ? "" : "s"} for you locally this week, no AI`) : "";
+  }
+
   /** Every row of the page, in order: the first screen, then 高级 (folded unless opened). */
   rows(): Row[] {
     const p = this.plugin, s = this.ctx.settings;
@@ -134,8 +141,8 @@ export class CoachSettingTab extends PluginSettingTab {
     return [
       { name: T("语言", "Language"), desc: T("提示用中文还是英文", "Language of the hints"), build: st => addPicker(st,
         [{ value: "auto", label: T("跟随 Obsidian", "Same as Obsidian") }, { value: "zh", label: "中文" }, { value: "en", label: "English" }],
-        s.language, v => { s.language = v as "auto" | Lang; saveNow(); p.applyLanguage(); this.refresh(); }) },      { name: T("开启输入提示", "Suggestions on"), desc: platform.touch ? T("打字时在光标后显示灰色预测，键盘上方的「✓ 用它」收下，「不要」去掉", "Gray suggestions after the cursor while you type; “✓ Use it” and “No” are above the keyboard") : T(withKeys("打字时在光标后显示灰色预测，Tab 接受，Esc 忽略"), withKeys("Gray suggestions after the cursor while you type; Tab to accept, Esc to dismiss")),
-        build: st => void st.addToggle(t => t.setValue(s.enabled).onChange(v => { s.enabled = v; saveNow(); p.paintLight(); })) },      { name: T("提示里显示什么", "What a suggestion shows"), desc: T("灰字下面要不要说明这条语法是什么意思、接受后是什么样子（公式渲染、列表、表格等）", "Whether below the gray text it explains the syntax and shows how it will look (rendered formulas, lists, tables…)"),
+        s.language, v => { s.language = v as "auto" | Lang; saveNow(); p.applyLanguage(); this.refresh(); }) },      { name: T("开启输入提示", "Suggestions on"), desc: (platform.touch ? T("打字时在光标后显示灰色预测，键盘上方的「✓ 用它」收下，「不要」去掉", "Gray suggestions after the cursor while you type; “✓ Use it” and “No” are above the keyboard") : T(withKeys("打字时在光标后显示灰色预测，Tab 接受，Esc 忽略"), withKeys("Gray suggestions after the cursor while you type; Tab to accept, Esc to dismiss"))) + this.localWeek(),
+        build: st => void st.addToggle(t => t.setValue(s.enabled).onChange(v => { void p.switchOn(v); })) },      { name: T("提示里显示什么", "What a suggestion shows"), desc: T("灰字下面要不要说明这条语法是什么意思、接受后是什么样子（公式渲染、列表、表格等）", "Whether below the gray text it explains the syntax and shows how it will look (rendered formulas, lists, tables…)"),
         build: st => addPicker(st, [{ value: "gray", label: T("只要灰字", "Gray text only") }, { value: "hints", label: T("灰字 + 说明", "Gray text + explanation") }, { value: "all", label: T("灰字 + 说明 + 预览", "Gray text + explanation + preview") }],
           shows, v => { s.showHints = v !== "gray"; s.showPreview = v === "all"; saveNow(); this.refresh(); }) },
       ...(platform.touch ? [toolbarRow(this.app)].filter((r): r is NonNullable<typeof r> => !!r) : []),

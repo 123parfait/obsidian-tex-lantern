@@ -1,7 +1,7 @@
 // The empty-line lantern's menu: what each item inserts, and that the typed way it teaches really works.
 import { eq } from "./harness";
 import { fakeApp } from "./fake-app";
-import { LANTERN_ITEMS, lanternInsert } from "../src/editor/lantern-menu";
+import { LANTERN_ITEMS, lanternInsert, nextItem } from "../src/editor/lantern-menu";
 
 eq("lantern: heading with none above = level 1", lanternInsert("heading", ""), "# §");
 eq("lantern: heading under a level-1 title = level 2", lanternInsert("heading", "# 书名\n\n"), "## §");
@@ -10,7 +10,11 @@ eq("lantern: table = header + 2 rows, 3 columns, cursor in the first cell", lant
 eq("lantern: to-do = 3 items", lanternInsert("todo", ""), "- [ ] §\n- [ ] \n- [ ] ");
 eq("lantern: formula block", lanternInsert("math", ""), "$$\n§\n$$");
 eq("lantern: ask inserts nothing (opens the box)", lanternInsert("ask", ""), null);
-eq("lantern: 8 items, ask then search last (the lantern key on text opens the search)", [LANTERN_ITEMS.length, LANTERN_ITEMS.at(-2)?.id, LANTERN_ITEMS.at(-1)?.id], [8, "ask", "search"]);
+eq("lantern: ask first, six things to insert, this note's discussions last (user 12-27)", LANTERN_ITEMS.map(x => x.id), ["ask", "heading", "todo", "table", "math", "quote", "link", "talks"]);
+const walk = (from: number, ...keys: string[]) => keys.reduce<number>((at, k) => nextItem(at, "Arrow" + k) ?? -1, from), at = (i: number) => LANTERN_ITEMS[i]?.id;
+eq("lantern keys: down from the first to the last, by the left column", [1, 2, 3, 4, 5].map(n => at(walk(0, ...Array<string>(n).fill("Down")))), ["heading", "table", "quote", "talks", "talks"]);
+eq("lantern keys: up from the last to the first", [1, 2, 3, 4, 5].map(n => at(walk(7, ...Array<string>(n).fill("Up")))), ["quote", "table", "heading", "ask", "ask"]);
+eq("lantern keys: right and left between the columns only", [at(walk(1, "Right")), at(walk(1, "Right", "Down", "Down")), at(walk(2, "Left")), at(walk(2, "Right")), at(walk(0, "Right")), at(walk(7, "Left")), at(walk(1, "Right", "Up"))], ["todo", "link", "heading", "todo", "ask", "talks", "ask"]);
 
 // What the cards teach must be true: typed alone on a line, the gray text offers it
 const app = fakeApp();

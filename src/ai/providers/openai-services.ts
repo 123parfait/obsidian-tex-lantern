@@ -33,13 +33,17 @@ export const PLAIN: Dialect = { quick: {}, deep: {} };
 /** Picking a ready-made service fills in the address and a fast, cheap model. */
 export interface ApiPreset { id: string; name: { zh: string; en: string }; base: string; models: string[]; how: Dialect; home?: "zh";
   /** Where you get a key (the service's own console). */
-  keys: string }
+  keys: string;
+  /** Its short name on the 「额度」 card, where `name` is too long for a row. */
+  short?: string;
+  /** Its own page about what you used or have left (not given = `keys`). */
+  usage?: string }
 
 export const API_PRESETS: ApiPreset[] = [
   // home "zh": listed first when TeX Lantern speaks Chinese, after the others in English (nothing else differs)
-  { id: "deepseek", home: "zh", name: { zh: "DeepSeek", en: "DeepSeek" }, keys: "https://platform.deepseek.com", base: "https://api.deepseek.com", models: ["deepseek-flash", "deepseek-v4-pro"],
+  { id: "deepseek", home: "zh", name: { zh: "DeepSeek", en: "DeepSeek" }, keys: "https://platform.deepseek.com", usage: "https://platform.deepseek.com/usage", base: "https://api.deepseek.com", models: ["deepseek-flash", "deepseek-v4-pro"],
     how: { quick: { thinking: { type: "disabled" } }, deep: { thinking: { type: "enabled" }, reasoning_effort: "high" } } },
-  { id: "qwen", home: "zh", name: { zh: "通义千问（阿里云百炼）", en: "Qwen (Alibaba Cloud)" }, keys: "https://bailian.console.aliyun.com", base: "https://dashscope.aliyuncs.com/compatible-mode/v1", models: ["qwen-flash", "qwen-plus", "qwen3.8-max"],
+  { id: "qwen", home: "zh", name: { zh: "通义千问（阿里云百炼）", en: "Qwen (Alibaba Cloud)" }, keys: "https://bailian.console.aliyun.com", usage: "https://bailian.console.aliyun.com/cn-beijing/costing-balance/free-quota", base: "https://dashscope.aliyuncs.com/compatible-mode/v1", models: ["qwen-flash", "qwen-plus", "qwen3.8-max"],
     // Without a stream this service refuses a request that does not say "no thinking"
     how: { quick: { enable_thinking: false }, deep: { enable_thinking: true }, plain: { enable_thinking: false }, deepStream: true } },
   { id: "kimi", home: "zh", name: { zh: "Kimi（月之暗面）", en: "Kimi (Moonshot)" }, keys: "https://platform.moonshot.cn", base: "https://api.moonshot.cn/v1", models: ["kimi-k3.1-pro-highspeed", "kimi-k3.1-pro", "kimi-k3"],
@@ -47,17 +51,23 @@ export const API_PRESETS: ApiPreset[] = [
     how: { quick: { reasoning_effort: "low" }, deep: { reasoning_effort: "high" }, maxKey: "max_completion_tokens", thinkRoom: 4000 } },
   { id: "zhipu", home: "zh", name: { zh: "智谱 GLM", en: "Zhipu GLM" }, keys: "https://open.bigmodel.cn", base: "https://open.bigmodel.cn/api/paas/v4", models: ["glm-5.3-flash", "glm-5.4"],
     how: { quick: { thinking: { type: "disabled" } }, deep: { thinking: { type: "enabled" } } } },
-  { id: "openai", name: { zh: "OpenAI（GPT）", en: "OpenAI (GPT)" }, keys: "https://platform.openai.com/api-keys", base: "https://api.openai.com/v1", models: ["gpt-6-luna"],
+  { id: "openai", name: { zh: "OpenAI（GPT）", en: "OpenAI (GPT)" }, keys: "https://platform.openai.com/api-keys", short: "OpenAI", usage: "https://platform.openai.com/usage", base: "https://api.openai.com/v1", models: ["gpt-6-luna"],
     how: { quick: { reasoning_effort: "none" }, deep: { reasoning_effort: "high" }, maxKey: "max_completion_tokens", noTemp: true } },
   // Claude through its own API (the OpenAI-style door Anthropic keeps is only meant for trying things out)
-  { id: "claude", name: { zh: "Claude（Anthropic）", en: "Claude (Anthropic)" }, keys: "https://platform.claude.com", base: "https://api.anthropic.com/v1", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+  { id: "claude", name: { zh: "Claude（Anthropic）", en: "Claude (Anthropic)" }, keys: "https://platform.claude.com", short: "Claude API", usage: "https://platform.claude.com/spending/api-usage", base: "https://api.anthropic.com/v1", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
     how: { quick: {}, deep: {}, wire: "anthropic" } },
   // Gemini 3 models always think a little: only how much can be chosen
-  { id: "gemini", name: { zh: "Gemini（Google）", en: "Gemini (Google)" }, keys: "https://aistudio.google.com/apikey", base: "https://generativelanguage.googleapis.com/v1beta/openai", models: ["gemini-3.8-flash"],
+  { id: "gemini", name: { zh: "Gemini（Google）", en: "Gemini (Google)" }, keys: "https://aistudio.google.com/apikey", short: "Gemini API", usage: "https://aistudio.google.com/billing", base: "https://generativelanguage.googleapis.com/v1beta/openai", models: ["gemini-3.8-flash"],
     how: { quick: { reasoning_effort: "low" }, deep: { reasoning_effort: "high" }, thinkRoom: 2000, noTemp: true } },
   // One key for many services' models (names are "maker/model")
-  { id: "openrouter", name: { zh: "OpenRouter（一个 key 用多家模型）", en: "OpenRouter (one key, many models)" }, keys: "https://openrouter.ai/settings/keys", base: "https://openrouter.ai/api/v1", models: ["openai/gpt-5.4-mini"],
+  { id: "openrouter", name: { zh: "OpenRouter（一个 key 用多家模型）", en: "OpenRouter (one key, many models)" }, keys: "https://openrouter.ai/settings/keys", short: "OpenRouter", usage: "https://openrouter.ai/settings/credits", base: "https://openrouter.ai/api/v1", models: ["openai/gpt-5.4-mini"],
     how: { quick: { reasoning: { enabled: false } }, deep: { reasoning: { effort: "high" } }, noTemp: true } },
+];
+
+/** Local model programs and the address each listens on (OpenAI-compatible, plain http on this computer). */
+export const LOCAL_MODELS = [
+  { id: "ollama", name: "Ollama", base: "http://localhost:11434/v1", site: "https://ollama.com" },
+  { id: "lmstudio", name: "LM Studio", base: "http://localhost:1234/v1", site: "https://lmstudio.ai" },
 ];
 
 /** The ready-made services in the order the setup window lists them: the language you use decides which come first. */

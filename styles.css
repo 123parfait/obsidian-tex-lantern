@@ -13,7 +13,12 @@
   left: 0;
   top: 1.6em;
   z-index: 20;
-  white-space: nowrap;
+  /* Long words wrap, never past the note's text width (or, near its right edge, what is left of it: --tl-max-w). Its place
+     is a zero-width spot at the cursor, so it says its own width. */
+  box-sizing: border-box; /* as Obsidian has it for everything: --tl-max-w counts the padding too */
+  width: max-content;
+  max-width: min(var(--file-line-width, 700px), var(--tl-max-w, 80vw), 80vw);
+  white-space: normal;
   font-size: 0.75em;
   line-height: 1.4;
   padding: 2px 8px;
@@ -25,7 +30,7 @@
   pointer-events: none;
 }
 /* Step aside while Obsidian's own suggestion popup (tags, links, slash) is open (class set by editor/watcher.ts) */
-body.tl-popup-open .tl-ghost-wrap {
+body.tl-popup-open .tl-ghost-wrap, body.tl-popup-open .tl-ans, body.tl-popup-open .tl-ans-under, body.tl-popup-open .tl-ans-line {
   display: none;
 }
 /* Rendered preview of what the text becomes after Tab */
@@ -69,6 +74,10 @@ body.tl-popup-open .tl-ghost-wrap {
 .tl-preview-note { font-size: 0.7em; color: var(--text-error); margin-top: 2px; }
 .tl-light { color: var(--interactive-accent); }
 .tl-light.is-off { color: var(--text-faint); }
+.tl-light-icon { display: inline-flex; width: 1.2em; height: 1.2em; margin-right: 3px; vertical-align: -0.22em; }
+.tl-light-icon svg { width: 100%; height: 100%; }
+/* How many there are, or what is chosen, at the right of its name in the menu */
+.tl-menu-gray { float: right; margin-left: 2em; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 /* An answer is ready in a note you do not see: the lantern glows three times, then stays green a moment */
 .tl-light.is-answer { color: var(--color-green); }
 .tl-light.is-answer .tl-lamp.is-fresh { top: 0; margin-right: 3px; animation: tl-light-glow 1.1s ease-in-out 3; }
@@ -77,6 +86,33 @@ body.tl-popup-open .tl-ghost-wrap {
 
 /* Settings dropdowns drawn with Obsidian's menu (settings/picker.ts) */
 .tl-picker { min-width: 10em; justify-content: space-between; text-align: left; }
+
+/* AI's answer at its request (editor/answer-view.ts), light, right where it goes; its keys behind it, or under a table */
+.tl-ans { color: var(--text-faint); white-space: pre-wrap; }
+.tl-ans.is-drawn, .tl-ans.is-drawn p, .tl-ans.markdown-rendered { white-space: normal; }
+.tl-ans.is-drawn, .tl-ans.is-drawn p { display: inline; margin: 0; }
+.tl-ans.is-drawn { opacity: 0.75; }
+.tl-ans-under { padding: 4px 0 6px; }
+.tl-ans-under.is-drawing { display: none; }
+.tl-ans-under > .tl-ans { padding: 3px 0; opacity: 0.75; overflow: auto hidden; }
+.tl-ans-under > .tl-ans > :first-child { margin-top: 0; }
+.tl-ans-under > .tl-ans > :last-child { margin-bottom: 0; }
+.tl-ans-under > .tl-ans > mjx-container { text-align: start !important; }
+.tl-ans-under table { width: auto; margin: 2px 0; }
+.tl-ans-under th, .tl-ans-under td { color: inherit; }
+.tl-ans .tl-num-bad { opacity: 1; }
+.tl-ans-line { margin-inline-start: 0.6em; font-size: var(--font-ui-small); line-height: 1.4; color: var(--text-muted); cursor: default; user-select: none; white-space: normal; }
+.tl-ans-under > .tl-ans-line { display: block; margin: 4px 0 0; }
+/* At the end of a full line all of them go to the next one together */
+.tl-ans-keys { display: inline-block; }
+.tl-ans-line.is-away .tl-ans-keys { visibility: hidden; }
+.tl-ans-key { white-space: nowrap; margin-inline-end: 0.7em; }
+.tl-ans-key.is-button { cursor: pointer; }
+.tl-ans-key.is-button:hover { color: var(--text-normal); }
+.tl-ans-key kbd { margin-inline-end: 0.35em; padding: 0 5px; font-family: inherit; font-size: 0.92em; color: var(--text-normal); background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 5px; box-shadow: none; }
+.tl-ans-say { margin-inline-end: 0.9em; color: var(--text-faint); }
+.tl-ans-say:empty { display: none; }
+.tl-ans-say.is-warn { color: color-mix(in srgb, var(--color-orange, #ea580c) 80%, var(--text-normal)); }
 
 /* First-run AI setup (onboarding/ai-setup.ts) */
 .tl-setup .tl-setup-why { color: var(--text-muted); }
@@ -316,6 +352,9 @@ body.tl-popup-open .tl-task { display: none; }
 .tl-talk.is-open .tl-talk-head { cursor: default; padding: 3px 10px; border-bottom: 1px solid var(--tl-talk-edge); }
 /* Under the box: clicking there goes on writing below it */
 .tl-talk-after { height: 1.2em; cursor: text; }
+/* Standing aside while you write elsewhere: as high as it was, a click opens it */
+.tl-talk.is-aside > .tl-talk-box { box-sizing: border-box; overflow: hidden; cursor: pointer; }
+.tl-talk.is-aside .tl-talk-status.is-ready { color: var(--color-green, #16a34a); font-weight: 600; }
 .tl-talk.is-line .tl-talk-after { height: 0.3em; }
 .tl-talk-mark { display: inline-flex; color: var(--interactive-accent); }
 .tl-talk-mark svg { width: 1.15em; height: 1.15em; }
@@ -414,6 +453,8 @@ body.tl-popup-open .tl-task { display: none; }
 .tl-talk.is-picking .tl-talk-round.is-picked .tl-talk-s.is-lit.is-kept { background: color-mix(in srgb, var(--color-yellow, #e0ac00) 32%, transparent); }
 .tl-talk-tag.is-kept { border-color: color-mix(in srgb, var(--color-yellow, #e0ac00) 60%, transparent); color: var(--text-muted); }
 .tl-talk-tag.is-kept + .tl-talk-tag { margin-left: 0; }
+/* On a line of its own (a discussion in its tab): as wide as its words */
+.in-tab .tl-talk-round.tl-talk-round > .tl-talk-tag { flex: none; align-self: flex-start; width: fit-content; margin-left: 0; }
 /* Tab: what is kept, as it will go into the note */
 .tl-talk-basket { max-height: 14em; overflow-y: auto; padding: 3px 10px 4px; border-top: 1px dashed var(--tl-talk-edge); background: color-mix(in srgb, var(--color-yellow, #e0ac00) 7%, transparent); }
 .tl-talk-basket-head { font-size: 0.85em; color: var(--text-faint); }
@@ -448,7 +489,6 @@ body.tl-popup-open .tl-task { display: none; }
 /* What the keys do in the conversation: said only while the cursor is in it */
 .tl-talk-roundkeys { display: none; padding: 0 10px 3px; font-size: 0.85em; color: var(--text-faint); }
 .tl-talk.is-picking .tl-talk-roundkeys { display: block; }
-.tl-talk-roundkeys.is-all { white-space: pre-line; }
 /* 已选 3 段 · 插入到 公式下方 · 预览: shown whenever something is kept (focus or not), gone when nothing is */
 .tl-talk .tl-talk-roundkeys.is-kept, .tl-panel-col .tl-talk.in-panel .tl-talk-roundkeys.is-kept, .tl-talk.in-tab .tl-talk-roundkeys.is-kept { display: flex; gap: 14px; align-items: baseline; color: var(--text-muted); }
 .tl-kept-n { color: var(--text-normal); }
@@ -467,13 +507,6 @@ body.tl-popup-open .tl-task { display: none; }
 .tl-pending-b:hover { color: var(--text-normal); }
 .tl-pending-b.is-put { color: var(--color-purple, #8a5cf5); }
 .tl-pending-md { opacity: 0.6; }
-/* 逐处审阅: a mouse resting on a change offers 保留原文 / 接受 right above it */
-.tl-rv-new { position: relative; }
-.tl-rv-acts { display: none; position: absolute; left: 0; bottom: 100%; z-index: 5; white-space: nowrap; gap: 2px; padding: 2px; border-radius: 6px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); box-shadow: var(--shadow-s); font-size: 0.8em; line-height: 1.4; }
-.tl-rv-new:hover > .tl-rv-acts { display: inline-flex; }
-.tl-rv-act { cursor: pointer; padding: 0 6px; border-radius: 4px; color: var(--text-muted); text-decoration: none; }
-.tl-rv-act:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
-.tl-rv-act.is-take { color: var(--color-green, #2e9e5b); }
 .tl-pending-md > :first-child { margin-top: 0; }
 .tl-pending-md > :last-child { margin-bottom: 0; }
 .tl-talk-find, .tl-talk-find:focus { width: 100%; height: auto; padding: 0; border: none; box-shadow: none; outline: none; background: transparent; font: inherit; color: var(--text-normal); }
@@ -498,6 +531,11 @@ body.tl-popup-open .tl-task { display: none; }
   line-height: 1.6;
   color: var(--text-normal);
 }
+/* 会读 of the next question: always there (it says what may be read); a tab says it below its line */
+.tl-talk-range { flex: none; color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.6; white-space: nowrap; cursor: pointer; align-self: center; }
+.tl-talk-range:hover { color: var(--text-normal); }
+.tl-talk-range.is-none, .tl-talk.in-tab .tl-talk-range { display: none; }
+.is-mobile .tl-talk-range { padding: 8px 4px; }
 .tl-talk .tl-talk-send { color: var(--text-muted); padding: 0 4px; }
 .tl-talk .tl-talk-send.has-text { color: var(--interactive-accent); }
 /* The lantern bunny (editor/talk-pet.ts). It is only drawn: it takes no clicks, never covers a word (its corner in
@@ -537,10 +575,17 @@ body.tl-popup-open .tl-task { display: none; }
 .tl-talk .tl-talk-keyall { visibility: hidden; color: var(--text-muted); cursor: pointer; background: none; border: none; box-shadow: none; padding: 0 4px; height: auto; }
 .tl-talk .tl-talk-keyall:hover, .tl-talk .tl-talk-ask.is-keys .tl-talk-keyall { color: var(--text-accent); background: none; }
 .tl-talk-ask:focus-within .tl-talk-keyall, .tl-talk-ask.is-keys .tl-talk-keyall { visibility: visible; }
-.tl-talk-keysheet { display: grid; grid-template-columns: max-content 1fr; column-gap: 14px; row-gap: 2px; margin: 6px 0 2px 1.4em; padding: 8px 12px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-primary); font-size: var(--font-ui-smaller); color: var(--text-normal); max-width: 30em; }
-.tl-talk-keyhead { grid-column: 1 / -1; color: var(--text-muted); margin-top: 4px; }
-.tl-talk-keyhead:first-child { margin-top: 0; }
-.tl-talk-keysheet kbd { font-family: var(--font-monospace); color: var(--text-accent); background: none; border: none; box-shadow: none; padding: 0; white-space: nowrap; }
+/* The table of keys (editor/key-table.ts): groups beside each other, one under the other in a narrow box */
+.tl-keytable { display: flex; flex-wrap: wrap; gap: 14px 28px; margin: 8px 0 4px; padding: 12px 14px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-primary); color: var(--text-normal); font-size: var(--font-ui-smaller); line-height: 1.5; white-space: normal; }
+.tl-keygroup { flex: 1 1 14em; min-width: 0; max-width: 24em; display: grid; grid-template-columns: minmax(6.4em, max-content) minmax(0, 1fr); gap: 5px 10px; align-content: start; align-items: baseline; }
+.tl-keyhead { grid-column: 1 / -1; color: var(--text-muted); }
+.tl-keyrow { display: contents; }
+.tl-keyrow kbd { justify-self: start; padding: 0 5px; border: none; border-radius: 4px; background: var(--background-secondary); box-shadow: none; color: var(--text-normal); font-family: inherit; font-size: inherit; white-space: nowrap; }
+/* The one or two keys of a line of choices: how to get there, then what works there */
+.tl-keyhint { display: inline-grid; color: var(--text-faint); font-size: var(--font-ui-smaller); }
+.tl-keyhint > span { grid-area: 1 / 1; } /* both in one place, so nothing moves when the keys get there */
+.tl-keyon, :focus-within > .tl-keyhint > .tl-keyto { visibility: hidden; }
+:is(:focus-within, .tl-talk-body:focus .tl-talk-held) > .tl-keyhint > .tl-keyon { visibility: visible; }
 .tl-talk-keys { display: none; font-size: 0.85em; color: var(--text-faint); }
 .tl-talk-ask:focus-within .tl-talk-keys { display: block; }
 .tl-talk-say { font-size: 0.85em; color: var(--text-muted); }
@@ -588,7 +633,6 @@ body.tl-popup-open .tl-talk.is-line { display: none; }
 .tl-setup-key a { color: var(--text-accent); }
 /* What goes with the next question: pictures, notes and text files as small cards (one row, wrapping) */
 .tl-talk-card { display: inline-flex; align-items: center; gap: 4px; max-width: 16em; padding: 1px 4px 1px 5px; font-size: 0.9em; color: var(--text-muted); background: var(--tl-talk-tint); border: 1px solid var(--background-modifier-border); border-radius: 4px; }
-.tl-talk-card > i { font-style: normal; }
 .tl-talk-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-normal); }
 .tl-talk-card-cost { color: var(--text-faint); font-size: 0.9em; }
 .tl-talk-card > .tl-talk-x { flex: none; cursor: pointer; color: var(--text-muted); }
@@ -596,8 +640,8 @@ body.tl-popup-open .tl-talk.is-line { display: none; }
 .tl-talk-sugg { display: none; color: var(--text-muted); font-size: 0.9em; cursor: pointer; }
 .tl-talk-ask:focus-within .tl-talk-sugg { display: inline; }
 .tl-talk-sugg:hover { color: var(--text-accent); }
-.tl-talk-clip { color: var(--text-muted); cursor: pointer; padding: 0 2px; line-height: 1.6; filter: grayscale(1); opacity: 0.7; }
-.tl-talk-clip:hover, .is-mobile .tl-talk-clip { opacity: 1; }
+.tl-talk-clip { color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center; align-self: center; flex: none; padding: 2px 4px; border-radius: 4px; }
+.tl-talk-clip:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 /* Something dragged over the box: the whole box is where it is let go */
 .tl-talk-box.is-drop { position: relative; }
 .tl-talk-box.is-drop::after { content: attr(data-drop); position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; color: var(--text-accent); font-weight: 600; background: color-mix(in srgb, var(--background-primary) 82%, var(--interactive-accent)); border: 2px dashed var(--interactive-accent); border-radius: 6px; pointer-events: none; }
@@ -651,19 +695,6 @@ body.tl-popup-open .tl-talk.is-line { display: none; }
 .tl-panel .tl-panel-right :is(.tl-panel-export, .tl-panel-unfold):hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 .tl-talk-pin { font-size: var(--font-ui-smaller); padding: 0 8px; height: auto; box-shadow: none; background: transparent; color: var(--text-muted); border: 1px solid var(--background-modifier-border); }
 .in-panel .tl-talk-pin { display: none; }
-/* 灯痕 switch, top right of the editor, only in a note with discussions (design board 7) */
-.tl-lamp-switch { display: none; position: absolute; top: 6px; right: 16px; z-index: 5; padding: 1px 8px; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: var(--background-primary); color: var(--text-muted); font-size: var(--font-ui-smaller); cursor: pointer; user-select: none; opacity: 0.75; }
-.tl-lamp-switch.is-shown { display: block; }
-/* Phones: the clock and Obsidian's round buttons float over the top of the note; it starts under them (iPhone test 12-23) */
-.is-mobile .tl-lamp-switch { top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--view-header-height, 44px) + 12px); }
-.is-mobile .tl-lamp-switch-menu { top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--view-header-height, 44px) + 40px); }
-.tl-lamp-switch:hover { opacity: 1; color: var(--text-muted); }
-/* A discussion box or the note's title is right under it: out of the way (lamp-switch.ts) */
-.tl-lamp-switch.is-over { visibility: hidden; }
-.tl-lamp-switch-menu { position: absolute; top: 30px; right: 16px; z-index: 6; padding: 3px; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: var(--background-primary); box-shadow: var(--shadow-s); font-size: var(--font-ui-smaller); }
-.tl-lamp-switch-item { padding: 3px 10px; border-radius: 4px; cursor: pointer; color: var(--text-muted); white-space: nowrap; }
-.tl-lamp-switch-item:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
-.tl-lamp-switch-item.is-on { color: var(--text-normal); }
 .tl-panel-cols { --tl-split: 0.5; position: relative; flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: var(--tl-cols, minmax(0, 1fr)); grid-auto-flow: column; grid-template-rows: minmax(0, 1fr); gap: 10px; align-items: start; }
 /* The line between two columns: shown on hover, dragged to change the widths */
 .tl-panel-split { display: none; position: absolute; top: 0; bottom: 0; left: calc(var(--tl-split) * (100% - 10px)); width: 10px; cursor: col-resize; z-index: 1; }
@@ -700,9 +731,9 @@ body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-cl
 .tl-panel-col .tl-talk.in-panel .tl-talk-head, .tl-panel-col .tl-talk.in-panel .tl-talk-keys, .tl-panel-col .tl-talk.in-panel .tl-talk-roundkeys:not(.is-all):not(.is-kept) { display: none; }
 .tl-panel-col .tl-talk.in-panel .tl-talk-box { border-top: none; }
 .tl-panel-keys { padding: 3px 2px 0; font-size: 0.9em; color: var(--text-muted); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tl-panel-keys.is-all { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 2px 10px; text-align: left; white-space: normal; margin: 4px 0 2px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: var(--background-primary); }
-.tl-panel-k { color: var(--text-muted); font-weight: 600; text-align: right; }
-.tl-panel-v { color: var(--text-muted); }
+/* (the discussions give way in a low panel, never this line: it was cut in half, user 12-26) */
+.tl-panel-keys:not(.is-all) { flex: none; }
+.tl-panel-keys.is-all { white-space: normal; overflow: visible; }
 /* Window buttons: faint until the pointer is on them (— ▢ ✕ on Windows and Linux, the three lights on a Mac) */
 .tl-win { display: inline-flex; gap: 2px; margin-left: auto; }
 .tl-win button { display: inline-block; appearance: none; margin: 0; border: none; background: none; box-shadow: none; min-height: 0; font: inherit; box-sizing: border-box; min-width: 22px; height: 20px; padding: 0 4px; text-align: center; border-radius: 4px; color: var(--text-muted); cursor: pointer; font-size: 0.95em; line-height: 20px; }
@@ -739,7 +770,7 @@ body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-cl
 /* The request (spec v0.9 T1.4 「融进句子」): written in the line itself, the note's own font and line height. A purple
    ";;" (";;;" when asking) before the question, a dotted line under it says "a request, not your text", and one row
    of light words under that. No frame, no shadow, no background. */
-.tl-askbox { width: 0; min-width: 100%; padding: 0 0 4px; }
+.tl-askbox { position: relative; width: 0; min-width: 100%; padding: 0 0 4px; }
 .tl-askbox-line {
   display: flex; align-items: flex-start; gap: 0.35em;
   border-bottom: 1px dotted color-mix(in srgb, var(--text-accent) 55%, transparent);
@@ -755,6 +786,8 @@ body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-cl
 .tl-askbox-input:focus, .tl-askbox-input:focus-visible, .tl-askbox-input:hover { border: none; box-shadow: none; background: transparent; }
 .tl-askbox-input::placeholder { color: var(--text-faint); }
 .tl-askbox-say { font-size: var(--font-ui-smaller); color: var(--text-warning); }
+/* It waits while you write somewhere else: the key back, in the row before 发送 (it never covers the question, and nothing below moves) */
+.tl-askbox-back { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); pointer-events: none; }
 .tl-askbox-say:empty { display: none; }
 .tl-askbox-setup { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 /* the row of words: what you can use is in the normal text colour (T2: faint only for what only helps) */
@@ -768,25 +801,34 @@ body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-cl
 .tl-askbox-sep { color: var(--background-modifier-border); user-select: none; }
 .tl-askbox-think.is-high { color: var(--text-accent); }
 .tl-askbox-more.is-none, .tl-askbox-think.is-none { display: none; }
+/* One line, however narrow the note: 发送 and × stay at its end, the rest gives way step by step (editor/ask-fit.ts) */
+body:not(.is-mobile) .tl-askbox-ctl { flex-wrap: nowrap; }
+.tl-askbox-ctl > * { flex: none; }
+.tl-askbox-ctl.is-fit-sent .tl-askbox-sent, .tl-askbox-ctl.is-fit-think .tl-askbox-think, .tl-askbox-ctl.is-fit-kind :is(.tl-askbox-k:not(.is-on), .tl-askbox-dot) { display: none; }
+.tl-askbox-ctl.is-fit-kind .tl-askbox-ref { flex: 0 1 auto; min-width: 3.4em; overflow: hidden; text-overflow: ellipsis; }
+.tl-askbox-ctl.is-fit-kind .tl-askbox-back { flex: 0 1 auto; }
+.tl-askbox-ctl.is-fit-bare { gap: 0 0.5em; }
+.tl-askbox-ctl.is-fit-bare .tl-askbox-kind { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl-askbox-ctl.is-fit-bare :is(.tl-askbox-sep, .tl-askbox-ref) { display: none; }
 .tl-askbox-gap { flex: 1 1 auto; }
 .tl-askbox-go { color: var(--text-accent); }
 .tl-askbox-x { padding: 0 2px; }
 /* a phone: a bigger place to tap, the whole row stays visible */
-/* 会读 (user 12-22): passages of other notes found for the question, under the row; each goes unless × */
+/* The notes that go along, as chips under the question (user 12-26); 「以后都不用问」 beside them. The same chip under AI's 「还缺」 */
 .tl-askbox-found:empty { display: none; }
-.tl-askbox-found { margin: 4px 0 2px; font-size: var(--font-ui-smaller); }
-.tl-askbox-found-row { display: flex; align-items: baseline; gap: 0.6em; padding: 2px 4px; border-radius: 4px; line-height: 1.7; }
-.tl-askbox-found-row:hover { background: var(--background-modifier-hover); }
-.tl-askbox-found-ok { color: var(--color-green); flex: none; }
-.tl-askbox-found-name { color: var(--text-normal); flex: none; white-space: nowrap; }
-.tl-askbox-found-snip { color: var(--text-muted); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-askbox-found-snip mark { background: rgba(var(--color-yellow-rgb), 0.3); color: inherit; border-radius: 2px; padding: 0 1px; }
-.tl-askbox-found-where { color: var(--text-faint); flex: none; white-space: nowrap; }
-.tl-askbox-found-x { color: var(--text-muted); cursor: pointer; flex: none; padding: 0 4px; border-radius: 3px; }
-.tl-askbox-found-x:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
-.tl-askbox-found-hint { color: var(--text-muted); padding: 2px 4px; }
-.is-mobile .tl-askbox-found-where { display: none; }
-.is-mobile .tl-askbox-found-x { padding: 0 10px; font-size: var(--font-ui-small); }
+.tl-askbox-found { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 7px 0 5px; font-size: var(--font-ui-small); }
+.tl-found-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; box-sizing: border-box; height: auto; min-height: 0; margin: 0; padding: 2px 10px; border: 1px solid transparent; border-radius: 12px; box-shadow: none; font: inherit; font-size: var(--font-ui-small); line-height: 1.5; cursor: pointer; }
+.tl-found-chip.is-on { background: rgba(var(--color-purple-rgb), 0.13); color: var(--text-normal); }
+.tl-found-chip.is-off, button.tl-found-chip.is-off { background: transparent; border: 1px dashed var(--text-faint); color: var(--text-muted); }
+.tl-found-chip:hover, button.tl-found-chip.is-off:hover { border-color: var(--interactive-accent); color: var(--text-normal); }
+.tl-found-sign { flex: none; color: var(--text-accent); }
+.tl-found-chip.is-off .tl-found-sign, .tl-found-x { flex: none; color: var(--text-muted); }
+.tl-found-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-found-never, button.tl-found-never { height: auto; min-height: 0; margin: 0; padding: 0 2px; border: none; border-radius: 3px; background: none; box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-smaller); cursor: pointer; }
+.tl-found-never:hover, button.tl-found-never:hover { background: none; color: var(--text-normal); text-decoration: underline; }
+:is(.tl-found-chip, .tl-found-never):focus { outline: none; box-shadow: 0 0 0 1px var(--background-modifier-border-focus); }
+.is-mobile .tl-found-chip { padding: 6px 14px; border-radius: 18px; }
+.is-mobile .tl-found-never { padding: 6px 4px; font-size: var(--font-ui-small); }
 .tl-menu-hint { color: var(--text-muted); margin-left: 1.5em; float: right; font-size: var(--font-ui-smaller); }
 .tl-sent-row.is-parts .tl-sent-v { white-space: pre-line; }
 /* two rows: insert or ask, send and × in the first; what it reads and the rest in the second (iPhone test 12-23) */
@@ -842,13 +884,25 @@ body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-cl
 .tl-past-row button, .tl-past-acts button { display: inline-block; appearance: none; margin: 0; border: none; background: none; box-shadow: none; height: auto; min-height: 0; font: inherit; text-align: inherit; box-sizing: content-box; cursor: pointer; font-size: var(--font-ui-smaller); padding: 0 6px; border-radius: 4px; line-height: 1.6; color: var(--text-muted); }
 .tl-past-row button:hover, .tl-past-acts button:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 .tl-past-row .tl-past-relink, .tl-past-acts .tl-past-relink { color: var(--color-orange); }
-.tl-past-row .tl-past-more { color: var(--text-muted); }
-.tl-past-row:not(:hover):not(.is-at) .tl-past-more { opacity: 0; }
+.tl-past-row .tl-past-more { color: var(--text-normal); }
+/* The small bin of a discussion: always there (user 12-26: 「哪有删除」), in a row, the title of its box, a column */
+button.tl-talk-remove.tl-talk-remove { display: inline-flex; align-items: center; flex: none; appearance: none; width: auto; height: auto; min-height: 0; margin: 0; padding: 2px 4px; border: none; border-radius: 4px; background: none; box-shadow: none; color: var(--text-muted); cursor: pointer; }
+button.tl-talk-remove.tl-talk-remove:hover { background: var(--background-modifier-hover); color: var(--text-error); }
+.tl-talk-remove svg { width: 14px; height: 14px; }
+/* Every other line drawing on our buttons (editor/line-icon.ts): the bin's size, the colour of the words beside it */
+.tl-line-icon { display: inline-flex; vertical-align: -0.125em; }
+.tl-line-icon svg { width: 14px; height: 14px; }
+:is(.tl-panel-pin, .tl-panel-chip, .tl-panel-one, .tl-talk-peek, .tl-talk-asked) > .tl-line-icon { margin-inline: 0.15em 0.3em; }
+body.is-mobile button.tl-talk-remove.tl-talk-remove { padding: 8px; }
+.is-mobile :is(.tl-talk-remove, .tl-talk-clip) svg { width: 18px; height: 18px; }
+.tl-remove-what { margin-top: 0; font-weight: 500; overflow-wrap: anywhere; }
+.tl-remove-say { color: var(--text-muted); }
 .tl-past-acts { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 2px 10px 6px 30px; border-bottom: 1px solid var(--background-modifier-border); }
+.tl-past-acts button.is-at { background: var(--background-modifier-hover); color: var(--text-normal); box-shadow: 0 0 0 1px var(--background-modifier-border-focus); }
 .tl-past-acts button.mod-warning { color: var(--text-error); }
 .tl-panel.is-list { min-height: 0; }
 .tl-past-empty { padding: 10px; color: var(--text-faint); }
-.tl-past-foot { padding-top: 4px; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.tl-past-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding-top: 4px; color: var(--text-muted); font-size: var(--font-ui-smaller); }
 
 /* Clean up old request lines: the list to choose from */
 .tl-old-list { max-height: 50vh; overflow: auto; margin: 8px 0; border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 4px 8px; }
@@ -882,6 +936,8 @@ body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-cl
 .tl-import-round.is-diff { border-left-color: var(--color-orange); }
 .tl-import-q { color: var(--text-muted); }
 .tl-import-a { white-space: pre-wrap; }
+.tl-past-keys { visibility: hidden; color: var(--text-faint); }
+.tl-panel:focus-within .tl-past-keys { visibility: visible; }
 
 /* The empty-line lantern: in the left margin, never taking room in the text (absolute, zero width in the line) */
 .tl-lantern { position: absolute; display: inline-flex; align-items: center; pointer-events: none; animation: tl-lantern-in 0.25s ease-out; }
@@ -899,7 +955,7 @@ body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-cl
 @keyframes tl-lantern-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .tl-lantern { animation: none; } }
 
-/* Its menu: what to make here, then "ask the lantern"; the card beside it teaches the typed way */
+/* Its menu: "ask the lantern", what to make here, this note's discussions; the card beside it teaches the typed way */
 .tl-lmenu {
   position: fixed; z-index: var(--layer-menu, 65); min-width: 200px; padding: 6px;
   background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 8px;
@@ -910,7 +966,11 @@ body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-cl
 .tl-lmenu-item.is-active { background: color-mix(in srgb, var(--interactive-accent) 14%, transparent); color: var(--text-accent); }
 .tl-lmenu-sep { border-top: 1px solid var(--background-modifier-border); margin: 6px 2px; }
 .tl-lmenu-item.is-ask { color: var(--text-accent); }
-.tl-lmenu-mark { margin-right: 6px; }
+.tl-lmenu-item:is(.is-ask, [data-id="talks"]) { display: flex; align-items: center; }
+.tl-lmenu-mark { display: inline-flex; width: 1.2em; height: 1.2em; margin-right: 7px; }
+.tl-lmenu-mark svg { width: 100%; height: 100%; }
+/* What you type for it, or how many there are */
+.tl-lmenu-extra { margin-left: auto; padding-left: 2em; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .tl-lmenu-card {
   position: fixed; z-index: var(--layer-menu, 65); max-width: 240px; padding: 8px 10px; pointer-events: none;
   background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 8px;
@@ -950,6 +1010,63 @@ body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-cl
 .tl-selbar-card:empty { display: none; }
 .tl-selbar-tag { color: var(--text-normal); margin-right: 8px; }
 .tl-selbar-how { display: inline-block; }
+
+/* The 「额度」 card above the light: after the pictures the user agreed to (12-27) */
+.tl-quota {
+  position: fixed; z-index: var(--layer-menu, 65); width: 336px; max-width: calc(100vw - 16px); padding: 16px 18px; overflow-y: auto;
+  box-sizing: border-box; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.12); color: var(--text-normal); font-size: 14px; line-height: 1.5; outline: none;
+  --tl-quota-in: var(--background-secondary); --tl-quota-track: var(--background-modifier-border);
+  --tl-quota-low: color-mix(in srgb, var(--color-orange, #e08a2c) 78%, black);
+}
+.theme-dark .tl-quota { background: var(--background-secondary); --tl-quota-in: var(--background-primary); --tl-quota-low: var(--color-orange, #e9973f); }
+.tl-quota.is-sheet { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); margin: 0 auto; max-height: 80vh; }
+.tl-quota-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.tl-quota-name { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-quota-tag { font-size: 12px; color: var(--text-accent); background: color-mix(in srgb, var(--interactive-accent) 13%, transparent); padding: 1px 7px; border-radius: 5px; white-space: nowrap; }
+.tl-quota-gap { flex: 1; }
+.tl-quota-gray { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.tl-quota :is(.tl-quota-gray.is-under, .tl-quota-part > .tl-quota-gray) { white-space: normal; }
+.tl-quota-gray.is-under { margin-top: 3px; }
+.tl-quota-gray.is-title { margin-bottom: 5px; }
+.tl-quota-act { cursor: pointer; border-radius: 6px; }
+.tl-quota-again { display: inline-flex; color: var(--text-muted); padding: 3px; margin: -3px; }
+.tl-quota :is(.tl-quota-again, .tl-quota-chevron, .tl-quota-out) svg { width: 14px; height: 14px; stroke-width: 1.75px; }
+.tl-quota-again.is-busy svg { animation: tl-spin 1s linear infinite; }
+.tl-quota-again:is(.is-active, :hover) { color: var(--text-accent); }
+.tl-quota-window + .tl-quota-window { margin-top: 14px; }
+.tl-quota-line { display: flex; justify-content: space-between; align-items: baseline; }
+.tl-quota-left { font-weight: 700; }
+.tl-quota-left.is-low { color: var(--tl-quota-low); }
+.tl-quota-left.is-plain { font-weight: inherit; }
+.tl-quota-bar { height: 6px; border-radius: 3px; background: var(--tl-quota-track); margin: 6px 0 5px; overflow: hidden; }
+.tl-quota-fill { height: 100%; border-radius: 3px; background: var(--interactive-accent); }
+.tl-quota-fill.is-low { background: var(--color-orange, #e08a2c); }
+.tl-quota-bar.is-small { width: 56px; height: 5px; margin: 0; flex: none; }
+.tl-quota-big { font-size: 28px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.tl-quota-big + .tl-quota-bar { margin-top: 8px; }
+/* Two windows, or one amount: what usually comes */
+.tl-quota-wait { min-height: 126px; color: var(--text-muted); font-size: 12px; }
+.tl-quota-wait.is-short { min-height: 53px; }
+.tl-quota-part { border-top: 1px solid var(--background-modifier-border); margin-top: 16px; padding-top: 12px; }
+.tl-quota-part.is-tight { padding-top: 6px; }
+.tl-quota-row { display: flex; align-items: center; gap: 9px; padding: 6px 8px; margin: 0 -8px; white-space: nowrap; }
+.tl-quota-chevron { display: inline-flex; color: var(--text-muted); }
+.tl-quota-row:is(.is-active, :hover) { background: var(--background-modifier-hover); }
+.tl-quota-inner { background: var(--tl-quota-in); border-radius: 9px; padding: 12px 13px; margin: 4px 0 2px; }
+.tl-quota-switch { margin-top: 13px; padding: 5px; text-align: center; font-weight: 500; border: 1px solid var(--background-modifier-border); background: var(--background-primary); border-radius: 7px; }
+.theme-dark .tl-quota-switch { background: var(--background-secondary); }
+.tl-quota-switch:is(.is-active, :hover) { border-color: var(--interactive-accent); color: var(--text-accent); }
+.tl-quota-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; font-size: 13px; color: var(--text-accent); }
+.tl-quota-link:is(.is-active, :hover) { text-decoration: underline; }
+.tl-quota-out { display: inline-flex; }
+.tl-quota-use { display: grid; grid-template-columns: 1fr auto 104px; gap: 10px; align-items: baseline; font-size: 13px; padding: 2px 0; }
+.tl-quota-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .tl-quota-again.is-busy svg { animation: none; } }
+/* Fingers need more room */
+.tl-quota.is-sheet .tl-quota-row { padding-block: 10px; }
+.tl-quota.is-sheet .tl-quota-switch { padding: 9px; }
+.tl-quota.is-sheet .tl-quota-again { padding: 9px; margin: -9px; }
 
 /* The one-minute try: the three steps at the top of its note, then what happened and where to go */
 .tl-trial { margin: 4px 0 14px; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-primary)); border: 1px solid color-mix(in srgb, var(--interactive-accent) 25%, transparent); font-size: var(--font-ui-small); }
@@ -1016,7 +1133,7 @@ body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-cl
 .tl-tab-source { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tl-tab-row .tl-tab-source.is-lost { color: var(--color-orange, #e8a33d); }
 .tl-tab-row .tl-tab-source.is-link { color: var(--text-accent); }
-.tl-tab-place { color: var(--text-faint); }
+.tl-tab-place { color: var(--text-faint); white-space: pre; }
 .tl-tab-push { flex: 1; }
 .tl-tab-rename { flex: 1; min-width: 8em; font-size: var(--font-ui-medium); }
 .tl-tab-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -1060,11 +1177,14 @@ body:not(.is-mobile) .tl-tab-view:not(.is-touch) .tl-talk-round:not(.is-picked) 
 .tl-tab-empty { flex: 1; width: min(90%, 720px); margin: 0 auto; padding-top: 18vh; }
 .tl-tab-empty h2 { margin: 0 0 6px; font-size: 1.4em; }
 .tl-tab-hint { color: var(--text-muted); margin: 0; }
+.tl-tab-away button { margin-top: 14px; }
 .tl-tab-compose { flex: none; display: flex; align-items: flex-end; gap: 6px; width: min(90%, 720px); margin: 0 auto 14px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 14px; }
 .tl-tab-compose:focus-within { border-color: var(--interactive-accent); }
 .tl-tab-compose textarea { flex: 1; resize: none; border: none; box-shadow: none; background: transparent; font-size: var(--font-text-size, 16px); }
 .tl-tab-compose button { background: var(--interactive-accent); color: var(--text-on-accent); border-radius: 8px; padding: 4px 12px; font-size: var(--font-ui-small); }
 .tl-tab-say { width: 100%; font-size: var(--font-ui-smaller); color: var(--text-error); }
+/* Obsidian's status bar lies over the bottom right corner of the window: the box stays above it */
+body:not(.is-mobile) .tl-tab-view:not(.is-touch) :is(.tl-talk.in-tab .tl-talk-ask, .tl-tab-compose) { margin-bottom: 36px; }
 /* 回到原文: the text there is lit for a moment */
 .cm-line.tl-flash { animation: tl-flash 1.6s ease-out; border-radius: 3px; }
 @keyframes tl-flash { 0%, 30% { background: color-mix(in srgb, var(--color-yellow, #e0ac00) 30%, transparent); } 100% { background: transparent; } }
@@ -1084,37 +1204,19 @@ body:not(.is-mobile) .tl-panel-col:not(:hover):not(:focus-within) .tl-panel-tota
 .tl-related-row .tl-related-why { color: var(--text-muted); font-size: var(--font-ui-smaller); margin-top: 2px; }
 .tl-related-row .tl-related-path { color: var(--text-faint); font-size: var(--font-ui-smaller); }
 
-/* Spec v0.9 T4 逐处审阅: the changes in your text, one at a time. The change you are on shows your words struck
-   through and the new ones on a light green; the others show only the new words over a faint line (orange = an
-   important change: look at it, it is not "wrong"); taken ones read as plain text. One quiet bar above the note. */
-.tl-rv-old { text-decoration: line-through; text-decoration-color: var(--text-faint); color: var(--text-faint); }
-.tl-rv-new.is-at { background: color-mix(in srgb, var(--color-green, #16a34a) 16%, transparent); border-radius: 3px; padding: 0 1px; }
-.tl-rv-new.is-other { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-faint) 70%, transparent); text-decoration-thickness: 1px; text-underline-offset: 4px; cursor: pointer; }
-.tl-rv-new.is-other.is-important { text-decoration-color: color-mix(in srgb, var(--color-orange, #ea580c) 75%, transparent); text-decoration-thickness: 2px; }
-.tl-rv-new.is-at.is-important { background: color-mix(in srgb, var(--color-orange, #ea580c) 16%, transparent); }
-.tl-rv-old.is-important { text-decoration-color: var(--color-orange, #ea580c); }
-.tl-rv-new.is-taken { color: inherit; }
-.tl-rv-new.is-empty.is-other::before { content: "⌫"; font-size: 0.8em; color: var(--text-faint); }
-.tl-rv-compare { flex-basis: 100%; display: flex; border: 1px solid var(--background-modifier-border); border-radius: 6px; overflow: hidden; color: var(--text-normal); font-size: var(--font-text-size, 15px); line-height: 1.6; margin-top: 4px; }
-.tl-rv-side { flex: 1; padding: 6px 10px; min-width: 0; }
-.tl-rv-side + .tl-rv-side { border-left: 1px solid var(--background-modifier-border); }
-.tl-rv-side-k { font-size: var(--font-ui-smaller); color: var(--text-faint); }
-.tl-rv-old { text-decoration: line-through; color: var(--text-muted); }
-.tl-rv-ins { background: rgba(var(--color-green-rgb, 22, 163, 74), 0.18); border-radius: 2px; }
-.tl-rv-imp-w { background: rgba(var(--color-orange-rgb, 234, 88, 12), 0.18); border-radius: 2px; }
-.tl-rv-b.is-compare.is-on { color: var(--text-accent); }
-.tl-rv-bar { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; padding: 5px 10px; border-bottom: 1px solid var(--background-modifier-border); background: var(--background-primary); font-size: var(--font-ui-small); color: var(--text-muted); }
-.tl-rv-title { color: var(--text-normal); font-weight: 600; }
-.tl-rv-note { color: var(--text-muted); font-size: var(--font-ui-smaller); }
-.tl-rv-imp { color: var(--color-orange, #ea580c); }
-.tl-rv-why { color: var(--color-orange, #ea580c); font-size: var(--font-ui-smaller); }
-.tl-rv-say { color: var(--text-accent); }
-.tl-rv-stale { color: var(--text-faint); }
-.tl-rv-gap { flex: 1; }
-.tl-rv-b { cursor: pointer; padding: 1px 4px; border-radius: 5px; white-space: nowrap; }
-.tl-rv-b:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
-.tl-rv-b.is-take { color: var(--text-accent); }
-.is-mobile .tl-rv-b { padding: 6px 10px; }
+/* AI rewrote selected text (editor/review.ts): its changes in the text itself, your words struck through and the new
+   ones beside them on a light green; orange = a number you did not ask to change. */
+.tl-rv-old { text-decoration: line-through; text-decoration-color: var(--text-faint); color: var(--text-faint); cursor: pointer; }
+.tl-rv-old .math { opacity: 0.55; background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
+.tl-rv-new { cursor: pointer; border-radius: 4px; padding: 0 3px; margin: 0 1px 0 3px; }
+.tl-rv-new.is-on { background: color-mix(in srgb, var(--color-green, #16a34a) 15%, transparent); color: color-mix(in srgb, var(--color-green, #16a34a) 70%, var(--text-normal)); white-space: pre-wrap; }
+.tl-rv-new.is-on.is-odd { background: color-mix(in srgb, var(--color-orange, #ea580c) 16%, transparent); color: color-mix(in srgb, var(--color-orange, #ea580c) 75%, var(--text-normal)); }
+.tl-rv-new.is-whole { display: block; margin: 2px 0 0; padding: 2px 5px; }
+.tl-rv-new.is-drawn, .tl-rv-new.is-drawn p { white-space: normal; }
+.tl-rv-new.is-drawn p { display: inline; margin: 0; }
+.tl-rv-new.is-off { color: var(--text-faint); font-size: 0.85em; }
+.tl-rv-mine { text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, var(--color-green, #16a34a) 70%, transparent); text-underline-offset: 4px; cursor: pointer; }
+.tl-rv-new.is-at, .tl-rv-mine.is-at { box-shadow: 0 0 0 1.5px color-mix(in srgb, currentColor 55%, transparent); border-radius: 4px; }
 
 /* AI 痕迹 (spec v0.9 T5): only while shown; restrained, never a plagiarism-report look */
 .tl-trace { background: color-mix(in srgb, var(--color-purple, #8a5cf5) 11%, transparent); border-radius: 2px; cursor: pointer; }
@@ -1134,13 +1236,15 @@ body:not(.is-mobile) .tl-panel-col:not(:hover):not(:focus-within) .tl-panel-tota
 .tl-trace-cmp-old { text-decoration: line-through; color: var(--text-muted); }
 .tl-trace-acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .tl-trace-act { font-size: var(--font-ui-smaller); padding: 2px 8px; height: auto; }
-.tl-past-traces { display: flex; gap: 6px; align-items: center; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.tl-remove-traces { display: flex; gap: 6px; align-items: center; font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .tl-talk-used { font-size: 0.85em; color: var(--text-muted); padding: 0 10px; }
 .tl-talk-used .tl-talk-link { margin-left: 6px; }
-.tl-talk-need { margin: 6px 10px 4px; padding-left: 10px; border-left: 2px solid var(--interactive-accent); }
-.tl-talk-need-say { line-height: 1.7; }
-.tl-talk-need-acts { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
-.tl-talk-need-b { font-size: var(--font-ui-small); height: auto; padding: 3px 12px; }
+.tl-talk-need { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 10px 6px; }
+.tl-talk-need-say { padding: 0 2px; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.tl-talk-need .tl-talk-need-b { height: auto; min-height: 0; margin: 0; padding: 0 2px; border: none; background: none; box-shadow: none; color: var(--text-accent); font-size: var(--font-ui-smaller); cursor: pointer; }
+.tl-talk-need .tl-talk-need-b:hover { text-decoration: underline; }
+.tl-talk-need .tl-talk-need-b:focus { outline: none; border-radius: 3px; box-shadow: 0 0 0 1px var(--background-modifier-border-focus); }
+.is-mobile .tl-talk-need .tl-talk-need-b { padding: 6px 4px; font-size: var(--font-ui-small); }
 
 /* 整理格式 preview */
 .tl-tidy-sub { color: var(--text-muted); font-size: var(--font-ui-small); margin-top: 0; }
@@ -1180,7 +1284,7 @@ body:not(.is-mobile) .tl-panel-col:not(:hover):not(:focus-within) .tl-panel-tota
 .tl-src-under { margin-top: 2px; }
 .tl-src-under > :first-child { margin-left: 0; }
 .tl-num-bad { padding: 0 3px; border-radius: 3px; font-weight: 600; color: var(--tl-warn); background: color-mix(in srgb, var(--color-orange, #ec7500) 20%, transparent); }
-.tl-srcs, .tl-src-quick, .tl-src-chip, .tl-num-bad { --tl-warn: color-mix(in srgb, var(--color-orange, #ec7500) 72%, var(--text-normal)); }
+.tl-srcs, .tl-src-chip, .tl-num-bad { --tl-warn: color-mix(in srgb, var(--color-orange, #ec7500) 72%, var(--text-normal)); }
 
 /* The list: a sign, the note, the sentence; one line each on a computer */
 .tl-srcs { margin: 6px 0 2px; padding-top: 6px; border-top: 1px solid var(--background-modifier-border); font-size: 0.88em; line-height: 1.7; color: var(--text-muted); }
@@ -1200,18 +1304,12 @@ body:not(.is-mobile) .tl-panel-col:not(:hover):not(:focus-within) .tl-panel-tota
 .tl-src-row.is-quiet .tl-talk-link { color: var(--text-muted); }
 .tl-src-row.is-quiet .tl-talk-link:hover { color: var(--text-accent); }
 
-/* A quick answer: one short line under it */
-.tl-src-quick { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--background-modifier-border); white-space: normal; color: var(--text-muted); pointer-events: auto; }
-.tl-src-say { display: flex; gap: 5px; min-width: 0; }
-.tl-src-say .tl-src-sign { width: auto; }
-.tl-src-say.is-ok { color: var(--color-green, #15803d); }
-.tl-src-say.is-warn, .tl-src-say.is-warn .tl-src-sign { color: var(--tl-warn); }
-.tl-src-quick .tl-src-name { max-width: 100%; cursor: pointer; }
-.tl-src-quick .tl-src-name:hover { text-decoration: underline; }
-
-/* 「展开聊」 after 「按 Tab 用它」: the same discussion, opened to go on asking */
-.tl-hint-talk { margin-left: 1em; color: var(--text-accent); cursor: pointer; pointer-events: auto; }
-.tl-hint-talk:hover { text-decoration: underline; }
+/* Only one line about the whole answer: on the row of the buttons, above them where there is no room for both */
+.tl-talk-round.says-one { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1em; }
+.tl-talk-round.says-one > * { flex: 1 0 100%; min-width: 0; }
+.tl-talk-round.says-one > .tl-talk-a { flex: 1 0 100%; box-sizing: border-box; padding-bottom: 6px; border-bottom: 1px solid var(--background-modifier-border); }
+.tl-talk-round.says-one > .tl-srcs { flex: 0 1 auto; margin: 4px 0 0; padding: 0; border: none; }
+.tl-talk-round.says-one > .tl-talk-actions { flex: 0 0 auto; margin: 4px 0 0 auto; }
 
 /* On a phone: the note on one line, its sentence under it, room for a finger */
 .tl-dock .tl-srcs { padding-top: 0; font-size: 14px; line-height: 1.5; }
@@ -1224,7 +1322,6 @@ body:not(.is-mobile) .tl-panel-col:not(:hover):not(:focus-within) .tl-panel-tota
 .tl-dock .tl-src-n { position: relative; margin-left: 3px; padding: 0 2px; font-size: 0.75em; }
 /* (what a finger may hit is larger than the number) */
 .tl-dock .tl-src-n::after { content: ""; position: absolute; inset: -10px -5px; }
-.is-mobile .tl-src-quick { font-size: 13px; }
 
 /* 原文改过了 (ui/stale-modal.ts): what stood there when the answer was written */
 .tl-stale-sub { margin-top: 0; }
@@ -1234,6 +1331,12 @@ body:not(.is-mobile) .tl-panel-col:not(:hover):not(:focus-within) .tl-panel-tota
 .tl-stale-row .tl-src-name { display: block; max-width: none; }
 .tl-stale-q, .tl-stale-more, .tl-stale-note { color: var(--text-muted); font-size: var(--font-ui-small); }
 .tl-stale-note { margin-bottom: 0; text-align: right; }
+
+/* 改写里的数字和原文不一样 (ui/numbers-modal.ts) */
+.tl-numbers-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 8px 10px; border-radius: var(--radius-s); background: var(--background-secondary); }
+.tl-numbers-row .tl-stale-q { flex: 1 0 100%; }
+.tl-numbers-row .tl-stale-q:last-child { flex: 1; }
+.tl-numbers-n { padding: 0 6px; border-radius: 4px; color: var(--tl-warn, var(--text-normal)); background: color-mix(in srgb, var(--color-orange, #ec7500) 14%, transparent); }
 
 /* Phones and tablets: our own strip above the keyboard, in the place of Obsidian's toolbar (editor/over-keys.ts) */
 .tl-over-keys {
@@ -1305,9 +1408,6 @@ body.tl-keys-own .mobile-toolbar { visibility: hidden; }
 .tl-mx-row.is-p.is-last::after { border-bottom-right-radius: 9px; }
 .tl-mx-row:is(.is-v, .is-V)::before, .tl-mx-row:is(.is-v, .is-V)::after { border-top-width: 0; border-bottom-width: 0; }
 .tl-mx-row.is-none::before, .tl-mx-row.is-none::after { display: none; }
-
-/* A phone keeps the note to itself: which lanterns show is in the settings and a command */
-.is-phone .tl-lamp-switch { display: none; }
 
 /* The request, attached to the keyboard (editor/ask-composer.ts) */
 .tl-comp-here { display: inline-block; margin-left: 6px; vertical-align: middle; opacity: 0.8; }

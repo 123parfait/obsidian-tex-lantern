@@ -1,11 +1,11 @@
 // Ctrl+Z after an answer was taken (Tab, or "insert" from its box at the request): the request comes back together with
 // its ready answer, as it was before the Tab, and the answer's "discussion is here" place goes away with the text.
-// Ctrl+Y takes it again. The take carries an effect that the undo history turns around (invertedEffects).
+// Ctrl+Y takes it again. A round put in from its box later says the same way which rounds stand in the note. The take carries an effect that the undo history turns around (invertedEffects).
 import { EditorState, Extension, StateEffect, StateField } from "@codemirror/state";
 import type { ChangeDesc } from "@codemirror/state";
 import { invertedEffects } from "@codemirror/commands";
 import { TaskMark, markTask, taskMarks, unmarkTask } from "./task-marks";
-import { anchorTalk, unanchorTalk } from "./talk-anchors";
+import { anchorTalk, anchorsToGiveBack, unanchorTalk } from "./talk-anchors";
 import { foldTalk } from "./talk-ui";
 
 /**
@@ -32,9 +32,16 @@ export function tookAt(view: { state: EditorState }, id: number, talk: number | 
 /** The take was undone. */
 export const untookTask = StateEffect.define<Took>({ map: mapTook });
 
+/** A round put into the note from its box: the rounds (by id) that stand in the note from now on, and those whose text went for it. */
+export interface Swap { talk: number; on: readonly string[]; off: readonly string[] }
+export const swapRounds = StateEffect.define<Swap>();
+interface Put { id?: string; taken: boolean }
+/** What putting `r` in (in the place of `out`) changes; a round that stood there already is not taken away by an undo. */
+export const swapOf = (talk: number, r: Put, out: readonly Put[] = []): Swap => ({ talk, on: r.taken || !r.id ? [] : [r.id], off: out.flatMap(x => (x.id ? [x.id] : [])) });
+
 /** What the last transaction undid or redid, for the task service (read by the editor watch in task-view.ts). */
-export interface UndoneTakes { untook: readonly Took[]; retook: readonly Took[] }
-const NONE: UndoneTakes = { untook: [], retook: [] };
+export interface UndoneTakes { untook: readonly Took[]; retook: readonly Took[]; swaps: readonly Swap[] }
+const NONE: UndoneTakes = { untook: [], retook: [], swaps: [] };
 
 export const undoneTakes = StateField.define<UndoneTakes>({
   create: () => NONE,
@@ -42,17 +49,19 @@ export const undoneTakes = StateField.define<UndoneTakes>({
     if (!tr.isUserEvent("undo") && !tr.isUserEvent("redo")) return NONE;
     const untook = tr.effects.filter(e => e.is(untookTask)).map(e => e.value);
     const retook = tr.effects.filter(e => e.is(tookTask)).map(e => e.value);
-    return untook.length || retook.length ? { untook, retook } : NONE;
+    const swaps = tr.effects.filter(e => e.is(swapRounds)).map(e => e.value);
+    return untook.length || retook.length || swaps.length ? { untook, retook, swaps } : NONE;
   },
 });
 
 export const takeUndo: Extension = [
   undoneTakes,
   invertedEffects.of(tr => {
-    const out: StateEffect<unknown>[] = [];
+    const out: StateEffect<unknown>[] = anchorsToGiveBack(tr);
     for (const e of tr.effects) {
       if (e.is(tookTask)) out.push(untookTask.of(e.value));
       else if (e.is(untookTask)) out.push(tookTask.of(e.value));
+      else if (e.is(swapRounds)) out.push(swapRounds.of({ talk: e.value.talk, on: e.value.off, off: e.value.on }));
     }
     return out;
   }),

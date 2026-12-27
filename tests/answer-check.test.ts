@@ -64,7 +64,7 @@ import { checkAnswer, piecesWithTags, textOf } from "../src/services/answer-chec
   // The text says 10 分钟: "/ 10 = 2.2 ℃" only left "per minute" out (user test 12-25); added up, minutes stay no degrees
   const cup = numbersIn("纸杯 90 ℃，10 分钟后 68 ℃", { words: true }), cups = (s: string) => { const r = checkSum(s, n => cup.find(x => sameNumber(n, x) || (n.unit === undefined && n.value === x.value))); return "bad" in r ? r.bad : r.shown; };
   eq("sum: a rate said without its \"per minute\" counts", [cups("(90 ℃ - 68 ℃) / 10 = 2.2 ℃"), cups("(90 - 68) / 10 = 2.2"), cups("(90 ℃ - 68 ℃) / 10 = 2.3 ℃"), cups("90 ℃ + 10 = 100 ℃"), cups("(90 ℃ - 68 ℃) / 10 = 2.2 g")],
-    ["(90 ℃ − 68 ℃) ÷ 10 = 2.2 ℃", "(90 °C − 68 °C) ÷ 10 min = 2.2 °C/min", "value", "value", "value"]);
+    ["(90 ℃ − 68 ℃) ÷ 10 min = 2.2 ℃/min", "(90 °C − 68 °C) ÷ 10 min = 2.2 °C/min", "value", "value", "value"]);
   eq("sum: never run as code, never divided by nothing", [sum("alert(1) = 3"), sum("15 g / (20.1% - 20.1%) = 3 g"), sum("20.1%"), sum("20.1% = 20%")], ["form", "value", "form", "form"]);
 }
 
@@ -112,8 +112,19 @@ const check = (raw: string, over: Partial<Parameters<typeof checkAnswer>[1]> = {
   eq("answer: words between quotation marks have to be there too", check(`笔记里写着「手冲的萃取率总是最高的」。<src n="3">| 法压壶第一次 | 18.6% |</src>`).wrong, ["words"]);
   eq("answer: nothing was sent, nothing to compare", check("水温 92 ℃。", { sent: [] }), { text: "水温 92 ℃。", quotes: [], marks: [], sums: [], wrong: [] });
   eq("answer: a number read in a picture cannot be compared", check("力矩是 7.7 N。", { seen: "Read: 7.7 N" }).marks, [["source", "力矩是 7.7 N。", [1]]]);
-  eq("answer: a badly copied quotation is let go when the numbers are found all the same", [check(`法压是 18.6%。<src n="3">法压壶只有 18.6%</src>`).wrong, check(`法压是 18.6%。<src n="3">法压壶只有 18.6%</src>`).quotes], [[], [R]]);
+  eq("answer: a badly copied quotation is no source, also when the number is found (that place is the plugin's, not AI's)", [check(`法压是 18.6%。<src n="3">法压壶只有 18.6%</src>`).wrong, check(`法压是 18.6%。<src n="3">法压壶只有 18.6%</src>`).quotes], [["quote"], [R]]);
   eq("answer: a title or a translation says so once, and nothing is shown", check("手冲与法压的比较<plain/>").marks, [["plain", "手冲与法压的比较", []]]);
+}
+
+// ---- named at the end of a sentence with semicolons (user 12-27: 「没有依据」 beside a right 4 ℃) ------------------------
+{
+  const both = "早上水温 92 ℃、用时 150 s；下午水温 88 ℃、用时 185 s。", other = "晚上水温 90 ℃。", texts: Sent[] = [{ kind: "note", here: true, path: "a.md", name: "a", text: `水温 88 ℃，水温 92 ℃。\n${both}\n${other}` }];
+  const said = (raw: string) => check(raw, { sent: texts, said: "比一比" }), tag = `<src n="1">${both}</src>`, sums = "<calc>92-88 = 4 ℃</calc><calc>185-150 = 35 s</calc>";
+  eq("semicolon: the parts before belong to it too", said(`下午 88 ℃，比早上的 92 ℃ 低 4 ℃；用时多 35 s。${tag}${sums}`).marks.map(m => [m[0], m[1]]), [["source", "下午 88 ℃，比早上的 92 ℃ 低 4 ℃；"], ["source", "用时多 35 s。"]]);
+  eq("semicolon: also one that has no number", said(`下午更凉；用时 185 s。${tag}`).marks.map(m => m[0]), ["source", "source"]);
+  const alien = said(`晚上 90 ℃；用时 185 s。${tag}`), wrong = said(`下午 87 ℃；用时 185 s。${tag}`);
+  eq("semicolon: not one with a number of another place, nor one from nowhere", [alien.quotes, alien.marks.map(m => m[2]), wrong.marks.map(m => [m[0], m[1]])], [[other, both], [[1], [2]], [["number", "87 ℃"], ["source", "用时 185 s。"]]]);
+  eq("semicolon: another sentence before stays without", said(`下午更凉。用时 185 s。${tag}`).marks.map(m => m[1]), ["用时 185 s。"]);
 }
 
 // ---- what is asked for -------------------------------------------------------------------------------------------
@@ -148,4 +159,15 @@ const check = (raw: string, over: Partial<Parameters<typeof checkAnswer>[1]> = {
   eq("bare: a unit in the notes comes before a bare one", check("平均 88.5 ℃。<calc>(92+85)/2 = 88.5 ℃</calc>", { sent: [{ kind: "note", path: "a.md", name: "a", text: "第一次 92，后来 92 ℃ 和 85 ℃" }], said: "92", typed: "92" }).sums, ["(92 °C + 85 °C) ÷ 2 = 88.5 ℃"]);
   const t0 = Date.now(), long = Array.from({ length: 20000 }, (_, i) => 100 + (i % 900)).join(",");
   eq("bare: a long pasted list, no wait", [bad(table("值", "100", "99"), long + "\n" + "（".repeat(20000)), Date.now() - t0 < 3000], [["99"], true]);
+}
+
+// A ratio or "16 倍" that was worked out rightly was taken for made up (12-26): a sum never ends in a ratio
+{
+  const text = "粉 15 g，水 240 g，用时 2 分 30 秒。\n甲组 10 人，乙组 20 人。\n旧的水 250 g，牛奶 240 mL。", src = `<src n="1">粉 15 g，水 240 g，用时 2 分 30 秒。</src>`;
+  const bad = (answer: string) => check(answer, { sent: [{ kind: "note", path: "a.md", name: "a", text }], said: "算出粉水比" }).marks.filter(m => m[0] === "number").map(m => m[1]);
+  eq("ratio: it holds when the division does, whichever number is said first, also from two units", ["粉水比是 1:16。" + src + "<calc>240 g / 15 g = 16</calc>", "粉水比是 1:16。<calc>15/240 = 0.0625</calc>", "水粉比是 16：1。<calc>240/15 = 16</calc>", "人数比是 1:2。<calc>20/10 = 2</calc>", "比是 1:16。<calc>240 mL / 15 g = 16</calc>", "比是 2:3。<calc>10/15 = 0.67</calc>"].map(bad), [[], [], [], [], [], []]);
+  eq("ratio: rounded as it is written, or as the sum says it", ["比是 1:16.7。<calc>250 g / 15 g = 16.67</calc>", "比是 1:17。<calc>250 g / 15 g = 17</calc>", "比是 1:16.8。<calc>250 g / 15 g = 16.67</calc>", "比是 1:1。<calc>20/15 = 1.33</calc>"].map(bad), [[], [], ["1:16.8"], ["1:1"]]);
+  eq("ratio: both numbers in the sentence it is from, of one unit", ["粉水比是 15:240。" + src, "比是 15:30。" + src, "粉水比是 15:250。" + src].map(bad), [[], ["15:30"], ["15:250"]]);
+  eq("ratio: a wrong one is still marked: another number, no sum, a sum that does not hold, a sum that is no division", ["粉水比是 1:15。" + src + "<calc>240 g / 15 g = 16</calc>", "粉水比是 1:16。" + src, "粉水比是 1:15。<calc>240 g / 15 g = 15</calc>", "比是 1:225。<calc>240 g - 15 g = 225 g</calc>", "比是 1:8。<calc>240 g / 15 g / 2 = 8</calc>"].map(bad), [["1:15"], ["1:16"], ["1:15"], ["1:225"], ["1:8"]]);
+  eq("times as much: from a division of two of its numbers, no other sum", ["水是粉的 16 倍。" + src + "<calc>240/15 = 16</calc>", "水是粉的 16 倍。<calc>240 g / 15 g = 16 倍</calc>", "水是粉的 15 倍。" + src + "<calc>240/15 = 16</calc>", "多了 225 倍。<calc>240 g - 15 g = 225 g</calc>", "平均 15 倍。<calc>(10 + 20)/2 = 15</calc>"].map(bad), [[], [], ["15 倍"], ["225 倍"], ["15 倍"]]);
 }

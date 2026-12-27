@@ -3,6 +3,8 @@
 // the note's file (backup, import, rename). A stand-in editor and a fake AI only.
 import { eq } from "./harness";
 import { setup, tick } from "./task-kit";
+import { EditorState, StateEffect, Transaction } from "@codemirror/state";
+import { talkBlockHost } from "../src/services/task-hosts";
 import { TRACE } from "../src/editor/trace-mark";
 import { anchorsIn } from "../src/editor/anchor-field";
 import { History } from "../src/discuss/history";
@@ -10,6 +12,27 @@ import { readAdopt } from "../src/discuss/adopt-format";
 import { exportText, readExportAdopts } from "../src/discuss/history-format";
 
 const traceIds = (st: Parameters<typeof anchorsIn>[0]) => [...anchorsIn(st).keys()].filter(k => k.startsWith(TRACE));
+
+// ── one insertion is one record and one line in the discussion, also where another part of the editor filters it
+// (CodeMirror extends such a step twice; retest 12-27: every insertion was kept twice)
+await (async () => {
+  const k = setup(), e = k.editor("# Coffee\n\nBeans 15 g.\n\n", 0, "n.md"), box = talkBlockHost(k.tasks, () => false, undefined, k.traces["d"].noteOf);
+  e.v.dispatch({ effects: StateEffect.appendConfig.of(EditorState.transactionFilter.of(tr => (tr.docChanged ? [tr, { annotations: Transaction.addToHistory.of(true) }] : tr))) });
+  k.tasks.sendAt(e.view, e.doc.indexOf("g.") + 2, "two parts", true); await tick();
+  k.sent[0].ok("The first part.\n\nThe second part."); await tick();
+  const talk = k.tasks.board.list()[0].talk, went = () => box.used!(e.v.state, talk, 0).map(u => u.where);
+  k.tasks.put(e.view, talk);
+  eq("filtered on its way in: still one record, one line", [k.tasks.history.store.adoptsIn("n.md").length, went()], [1, ["「Coffee」下"]]);
+  const rec = k.tasks.history.store.adoptsIn("n.md")[0];
+  k.tasks.history.store.putAdopt({ ...rec, id: rec.id + "x" });
+  eq("two records of the same one, kept by an earlier build: one line", went().length, 1);
+  const opened: string[] = [], other = k.editor("Mine.", 5, "o.md");
+  k.tasks.sources.open = async x => { opened.push(`${x.path}#${x.heading}: ${x.quote}`); };
+  box.used!(other.v.state, talk, 0)[0].go(other.view);
+  eq("from its own tab or another note: that note opens at those words", opened, ["n.md#Coffee: The first part.\n\nThe second part."]);
+  e.undo();
+  eq("undone: no line at once, before the record goes", [k.tasks.history.store.adoptsIn("n.md").length, went()], [2, []]);
+})();
 
 // ── written in, followed, undone
 await (async () => {
@@ -71,9 +94,9 @@ await (async () => {
     const e = k.editor(old + "\n\nNext.", 0, "r.md");
     k.tasks.sendAt(e.view, old.length, "rewrite", false, undefined, { from: 0, to: old.length }); await tick();
     k.sent[0].ok("The model is quick and the data is clean in every single test we did."); await tick();
-    e.moveTo(old.length); e.tab();
+    e.moveTo(old.length);
     const { reviewKey } = await import("../src/editor/review");
-    reviewKey(e.view, "keep"); reviewKey(e.view, "take");
+    reviewKey(e.view, "left"); reviewKey(e.view, "left"); reviewKey(e.view, "turn"); e.tab(); // the first one put back
     const r = k.tasks.history.store.adoptsIn("r.md")[0];
     eq(`review taken${before ? " (原文 kept)" : ""}: AI 改写, only the words changed, old text ${before ? "kept" : "not kept"}`, [r?.kind, r?.parts.map(p => p.text), r?.before], ["rewrite", ["did"], before ? "ran" : undefined]);
   }

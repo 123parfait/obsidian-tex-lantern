@@ -5,8 +5,8 @@ import { setup, tick } from "./task-kit";
 import { readyIn } from "../src/services/task-hosts";
 import { panelPinned, setPanelPinned } from "../src/editor/panel-pin";
 import { PAST_TABS, tabName } from "../src/editor/past-panel";
-import { panelKeys } from "../src/editor/panel-dom";
-import { switchWord } from "../src/editor/lamp-switch";
+import { panelKeys } from "../src/editor/key-table";
+import { LAMP_SHOWS, lampShowLabel } from "../src/editor/lamps";
 import { setLang } from "../src/i18n";
 
 setLang("zh");
@@ -27,7 +27,7 @@ await (async () => {
 })();
 
 eq("tabs: 正在想 / 好了 / 以前的, in that order", PAST_TABS.map(tabName), ["正在想", "好了", "以前的"]);
-eq("keys table names L (all discussions)", panelKeys().some(([key]) => key === "L"), true);
-eq("switch words follow the design", ["all", "open", "off"].map(s => switchWord(s as "all")), ["灯痕：全部显示 ▾", "灯痕：只显示没处理完的 ▾", "灯痕：全部隐藏 ▾"]);
+eq("keys table names L (all discussions)", panelKeys(true).some(g => g.keys.some(([key]) => key === "L")), true);
+eq("灯痕: three plain choices", LAMP_SHOWS.map(lampShowLabel), ["全部", "没处理完的", "不显示"]);
 setPanelPinned(true);
 eq("钉住 without storage (here): off, nothing breaks", typeof panelPinned(), "boolean");

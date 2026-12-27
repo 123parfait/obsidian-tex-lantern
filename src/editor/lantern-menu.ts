@@ -1,5 +1,6 @@
-// The menu of the empty-line lantern: "what do I want to make here". Two columns of things to insert, then "ask the
-// lantern" (the request box). The item under the mouse or the keys shows, in a small card beside the menu, how to
+// The menu of the empty-line lantern: writing and asking on this line (user 12-27; finding and settings are in the menu
+// of the light at the bottom right, ui/light-menu.ts). "Ask the lantern" first (the request box), then two columns of
+// things to insert, then this note's discussions. The item under the mouse or the keys shows, in a small card beside the menu, how to
 // get the same by typing (the menu's aim is that you stop needing it). The keys stay in the menu while it is open
 // (it has the real focus): arrows move, Enter or Tab inserts, Esc closes; typing a letter closes it and the letter
 // goes into the note. Each insert is one step of undo.
@@ -7,29 +8,33 @@ import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { DEFS } from "../features/intents/defs";
 import { T } from "../i18n";
-import { openSearch } from "./search-key";
 import { openBoxFor } from "./ask-box";
 import { imeKey } from "./ime";
+import { pastHostOf } from "./past-panel";
+import { togglePast } from "./ready-panel";
+import { lanternMark } from "./talk-pet";
 
 export interface MenuHost {
   /** Something was inserted or opened (the first-time line goes). */
   done(): void;
   command(id: string): boolean;
+  /** What you type to ask (";;"), shown at the right of its item. */
+  trigger?(): string;
 }
 
 interface Item { id: string; name: () => string; how: () => string; tag: () => string }
 
+/** Things to insert, in two columns; the items before and after them have a row of their own. */
+const GRID = [1, 6] as const;
 export const LANTERN_ITEMS: Item[] = [
+  { id: "ask", name: () => T("问灯笼", "Ask the lantern"), tag: () => T("问灯笼", "Ask the lantern"), how: () => T("也可以在正文输入 ;; 插入内容，;;; 讨论问题", "Or type ;; (insert) or ;;; (ask) in the note") },
   { id: "heading", name: () => T("标题", "Heading"), tag: () => T("插入标题", "Insert a heading"), how: () => T("也可以直接输入 # 加空格", "Or type # and a space") },
   { id: "todo", name: () => T("待办清单", "To-do list"), tag: () => T("插入待办清单", "Insert a to-do list"), how: () => T("也可以直接输入 3个待办 → Tab", "Or type 3 todos → Tab") },
   { id: "table", name: () => T("表格", "Table"), tag: () => T("插入表格", "Insert a table"), how: () => T("也可以直接输入 表格三行五列 → Tab", "Or type table 3x5 → Tab") },
   { id: "math", name: () => T("数学公式", "Formula"), tag: () => T("插入公式", "Insert a formula"), how: () => T("也可以直接输入 $$，或写 x平方 → Tab", "Or type $$, or x squared → Tab") },
   { id: "quote", name: () => T("引用", "Quote"), tag: () => T("插入引用", "Insert a quote"), how: () => T("也可以直接输入 > 加空格", "Or type > and a space") },
   { id: "link", name: () => T("笔记链接", "Note link"), tag: () => T("链接到另一篇笔记", "Link to another note"), how: () => T("也可以直接输入 [[", "Or type [[") },
-  { id: "ask", name: () => T("问灯笼", "Ask the lantern"), tag: () => T("问灯笼", "Ask the lantern"), how: () => T("也可以在正文输入 ;; 插入内容，;;; 讨论问题", "Or type ;; (insert) or ;;; (ask) in the note") },
-  // The lantern key on a line with text opens the discussion search; on an empty line this menu (real-device test
-  // 12-23: two entries went to two places), so the search is here as well
-  { id: "search", name: () => T("搜索讨论", "Search discussions"), tag: () => T("找这篇和其他笔记里的讨论", "Find discussions in this note and others"), how: () => T("在有文字的地方按灯笼键也能打开", "The lantern key where there is text opens it too") },
+  { id: "talks", name: () => T("本篇的讨论", "This note's discussions"), tag: () => T("看这篇笔记里问过的", "What was asked in this note"), how: () => T("右下角的 TeX 图标里也有，那里还能搜索讨论", "Also in the TeX icon at the bottom right, which can search them too") },
 ];
 
 /** What an item puts on the empty line at `at` ("§" = where the cursor lands), or null for one that inserts nothing. */
@@ -85,30 +90,38 @@ function showCard(card: HTMLElement, it: (typeof LANTERN_ITEMS)[number], el: HTM
   card.style.top = `${Math.round(side ? r.top - 4 : m.bottom + 6)}px`;
 }
 
-/** The arrows: two columns of things to insert, then one item under the other (null: not an arrow). */
+/** The arrows: up and down through the rows, left and right in the two columns (null: not an arrow). */
 export function nextItem(cur: number, key: string): number | null {
-  const cols = 2, grid = LANTERN_ITEMS.findIndex(x => x.id === "ask"), last = LANTERN_ITEMS.length - 1;
-  if (key === "ArrowDown") return cur >= grid ? Math.min(cur + 1, last) : Math.min(cur + cols, grid);
-  if (key === "ArrowUp") return cur > grid ? cur - 1 : cur === grid ? grid - cols : Math.max(cur - cols, cur % cols);
-  if (key === "ArrowRight") return cur < grid && cur % cols === 0 ? cur + 1 : cur;
-  if (key === "ArrowLeft") return cur < grid && cur % cols === 1 ? cur - 1 : cur;
+  const [a, b] = GRID, last = LANTERN_ITEMS.length - 1, inGrid = cur >= a && cur <= b, left = (cur - a) % 2 === 0;
+  if (key === "ArrowDown") return !inGrid ? Math.min(cur + 1, last) : cur + 2 <= b ? cur + 2 : Math.min(b + 1, last);
+  if (key === "ArrowUp") return !inGrid ? (cur === b + 1 ? b - 1 : Math.max(cur - 1, 0)) : cur - 2 >= a ? cur - 2 : a - 1;
+  if (key === "ArrowRight") return inGrid && left ? cur + 1 : cur;
+  if (key === "ArrowLeft") return inGrid && !left ? cur - 1 : cur;
   return null;
+}
+
+/** One item: its name, the lantern before 「问灯笼」, and in gray what you type for it or how many there are. */
+function itemEl(into: HTMLElement, it: Item, extra: string): HTMLElement {
+  const el = into.createDiv({ cls: "tl-lmenu-item" + (it.id === "ask" ? " is-ask" : ""), attr: { role: "menuitem", "data-id": it.id } });
+  if (it.id === "ask") lanternMark(el.createSpan({ cls: "tl-lmenu-mark" }));
+  el.createSpan({ text: it.name() });
+  if (extra) el.createSpan({ cls: "tl-lmenu-extra", text: extra });
+  return el;
 }
 
 export function openMenu(view: EditorView, at: number, host: MenuHost) {
   openOne?.close(false);
   const doc = view.dom.ownerDocument, win = doc.defaultView ?? window;
   const menu = doc.body.createDiv({ cls: "tl-lmenu", attr: { tabindex: "-1", role: "menu" } });
-  const grid = menu.createDiv({ cls: "tl-lmenu-grid" });
+  let grid: HTMLElement | null = null;
+  const talks = view.state.facet(pastHostOf)?.rows(view).length ?? 0;
   const card = doc.body.createDiv({ cls: "tl-lmenu-card" });
   const els: HTMLElement[] = [];
   let cur = 0;
   for (const [i, it] of LANTERN_ITEMS.entries()) {
-    const below = it.id === "ask" || it.id === "search";
-    if (it.id === "ask") menu.createDiv({ cls: "tl-lmenu-sep" });
-    const el = (below ? menu : grid).createDiv({ cls: "tl-lmenu-item" + (it.id === "ask" ? " is-ask" : ""), attr: { role: "menuitem", "data-id": it.id } });
-    if (it.id === "ask") el.createSpan({ cls: "tl-lmenu-mark", text: "✦" });
-    el.createSpan({ text: it.name() });
+    if (i === GRID[0] || i === GRID[1] + 1) menu.createDiv({ cls: "tl-lmenu-sep" });
+    if (i === GRID[0]) grid = menu.createDiv({ cls: "tl-lmenu-grid" });
+    const el = itemEl(i >= GRID[0] && i <= GRID[1] && grid ? grid : menu, it, it.id === "ask" ? host.trigger?.() ?? "" : it.id === "talks" && talks ? String(talks) : "");
     el.addEventListener("mousemove", () => { if (cur !== i) pick(i); }); // moved onto it (a mouse resting where the menu opens picks nothing)
     el.addEventListener("mousedown", e => { e.preventDefault(); choose(i); });
     els.push(el);
@@ -128,7 +141,7 @@ export function openMenu(view: EditorView, at: number, host: MenuHost) {
     const it = LANTERN_ITEMS[i];
     close(true);
     if (it.id === "ask") { if (openBoxFor(view, at, false, "")) host.done(); return; }
-    if (it.id === "search") { openSearch(view); return; }
+    if (it.id === "talks") { togglePast(view, true); return; }
     if (it.id === "link" && host.command("editor:insert-wikilink")) { host.done(); return; }
     const put = lanternPut(view.state.doc, at, it.id);
     if (!put) return;

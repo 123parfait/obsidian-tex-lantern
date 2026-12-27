@@ -65,8 +65,8 @@ export interface AiCtx extends SettingsCtx {
   modelList(provider: AiProvider): ModelChoice[];
   refreshModels(provider: AiProvider, exe: string, version: string | null): ReturnType<AiService["refreshModels"]>;
   checkAiNow(): Promise<AiProblem | null>;
-  /** The API key for the web AI service in the settings ("" = none). */
-  apiKey(): string;
+  /** The API key for a web AI service (no address = the one in the settings; "" = none). */
+  apiKey(base?: string): string;
   /** Keep a new API key for that service (empty = forget it) and save. */
   setApiKey(key: string): Promise<import("./settings/api-key").KeyPlace>;
   openAiSetup(done?: () => void): void;
@@ -99,6 +99,8 @@ export interface ShellCtx extends Pick<Plugin, "app" | "manifest" | "addCommand"
   paintLight: () => void;
   /** The light at the bottom right turns green for a few seconds (set by ui/status-light.ts). */
   lightUp?: (words: string, go: () => void) => void;
+  /** Pause TeX Lantern, or go on: the one way to switch it (the editors, the light and the settings file follow). */
+  switchOn(on: boolean): Promise<void>;
   applyKeys(refresh?: boolean): void;
   applyLanguage(): void;
 }

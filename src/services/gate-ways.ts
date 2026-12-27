@@ -6,7 +6,7 @@ import { clearKept } from "../editor/talk-pick";
 import { dropPending } from "../editor/talk-pending";
 import { T } from "../i18n";
 import { answerOf } from "../tasks/types";
-import { FreshGate } from "./fresh-gate";
+import { FreshGate, type OtherAsk } from "./fresh-gate";
 import { redoRound } from "./redo";
 import type { TaskService } from "./task-service";
 import type { MayPut } from "./task-talks";
@@ -22,7 +22,7 @@ function redo(t: TaskService, view: EditorView | null, talk: number, round: numb
 
 export const gateOf = (t: TaskService) => {
   const task = (id: number) => { const x = t.board.get(id); return x && { x, r: t.talks.roundOf(x.talk, id, answerOf(x)) }; };
-  return new FreshGate({ get sources() { return t.sources; }, ask: a => { t.host.askStale?.(a); }, canAsk: () => !!t.host.askStale, roundOf: id => task(id)?.r, keptOf: id => t.kept.all().find(k => k.id === id)?.rests,
+  return new FreshGate({ get sources() { return t.sources; }, ask: a => { t.host.askStale?.(a); }, canAsk: () => !!t.host.askStale, get askOther() { const h = t.host; return h.askOther && ((a: OtherAsk) => h.askOther?.(a)); }, roundOf: id => task(id)?.r, keptOf: id => t.kept.all().find(k => k.id === id)?.rests,
     redo: (view, id) => { const a = task(id); if (a?.r) redo(t, view, a.x.talk, t.talks.get(a.x.talk)?.rounds.indexOf(a.r) ?? -1); } });
 };
 

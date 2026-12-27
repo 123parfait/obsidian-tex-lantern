@@ -40,7 +40,7 @@ eq("as sent: nothing found = nothing added", foundBlock([]), "");
 import { neededBack } from "../src/context/prompts";
 import { inRange } from "../src/services/task-need";
 eq("<need>…</need> read as the words AI lacks; anything else is an answer", [neededBack("<need>法压壶 萃取率</need>"), neededBack("答案 <need>x</need>"), neededBack("| a |")], ["法压壶 萃取率", null, null]);
-eq("in range: auto / vault anywhere, folder that folder only, this note never", [inRange("咖啡/a.md", "旧/b.md", "auto"), inRange("咖啡/a.md", "旧/b.md", "vault"), inRange("咖啡/a.md", "咖啡/x/b.md", "folder"), inRange("咖啡/a.md", "旧/b.md", "folder"), inRange("咖啡/a.md", "咖啡/b.md", "note")], [true, true, true, false, false]);
+eq("in range (goes without asking): vault anywhere, folder that folder only, auto and this note never", [inRange("咖啡/a.md", "旧/b.md", "auto"), inRange("咖啡/a.md", "旧/b.md", "vault"), inRange("咖啡/a.md", "咖啡/x/b.md", "folder"), inRange("咖啡/a.md", "旧/b.md", "folder"), inRange("咖啡/a.md", "咖啡/b.md", "note")], [false, true, true, false, false]);
 
 // code review 12-22: a character cut between two pieces of a command-line AI's output is put together again
 import { PassThrough } from "node:stream";

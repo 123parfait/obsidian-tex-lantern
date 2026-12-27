@@ -10,6 +10,8 @@ export interface TabHooks {
   reveal(talk: number): void;
   /** It opens in a tab (or its tab comes to the front). */
   open(talk: number): void;
+  /** Its tab closes (the discussion was deleted). */
+  close(talk: number): void;
 }
 
 let hooks: TabHooks | null = null;
@@ -18,6 +20,7 @@ export const tabsOn = () => !!hooks;
 export const inTab = (talk: number) => !!hooks?.has(talk);
 export const revealTab = (talk: number) => hooks?.reveal(talk);
 export const openInTab = (talk: number) => hooks?.open(talk);
+export const closeTab = (talk: number) => hooks?.close(talk);
 
 /** Where the caret stood in a discussion's line (start, end) when it moved to another place. */
 export const carets = new Map<number, [number, number]>();

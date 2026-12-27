@@ -69,9 +69,6 @@ body.tl-keys-own .mobile-toolbar { visibility: hidden; }
 .tl-mx-row:is(.is-v, .is-V)::before, .tl-mx-row:is(.is-v, .is-V)::after { border-top-width: 0; border-bottom-width: 0; }
 .tl-mx-row.is-none::before, .tl-mx-row.is-none::after { display: none; }
 
-/* A phone keeps the note to itself: which lanterns show is in the settings and a command */
-.is-phone .tl-lamp-switch { display: none; }
-
 /* The request, attached to the keyboard (editor/ask-composer.ts) */
 .tl-comp-here { display: inline-block; margin-left: 6px; vertical-align: middle; opacity: 0.8; }
 .tl-over-keys.tl-comp { padding: 12px 12px 10px; box-sizing: border-box; color: var(--text-normal); background: var(--background-primary); border: 1.5px solid color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border)); border-radius: 22px; box-shadow: 0 3px 16px color-mix(in srgb, var(--interactive-accent) 18%, transparent); }

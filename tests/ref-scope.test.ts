@@ -2,7 +2,8 @@
 // below are kept for older records), how hard AI thinks (思考 ▾), and 发送预览 showing exactly what would be sent.
 import { Text } from "@codemirror/state";
 import { LIMIT, refSize, refText, scopeRange } from "../src/context/scope";
-import { boxRefLabel, readWords, scopeChoices } from "../src/services/box-send";
+import { readWords, scopeChoices } from "../src/context/read-range";
+import { boxRefLabel } from "../src/services/box-send";
 import { boxSentText } from "../src/services/task-box";
 import { setLang } from "../src/i18n";
 import { eq } from "./harness";
@@ -41,9 +42,9 @@ eq("refText cut: starts and ends on paragraph edges", [/^Paragraph \d+ /.test(lr
 eq("refText cut: the formula is whole or not there", ((lr.before + lr.after).match(/\$\$/g) ?? []).length % 2, 0);
 
 // the words under the box
-eq("会读 line: this note, + found passages, the range when one was chosen", [readWords("auto", 0), readWords("auto", 2), readWords("folder", 1), readWords("vault", 0)], ["会读：这一篇", "会读：这一篇 + 2 段", "会读：这个文件夹 · 这一篇 + 1 段", "会读：整个笔记库 · 这一篇"]);
+eq("会读 line: the range, this note, + the passages that go (自动 never looks like 这一篇, 12-26)", [readWords("auto", 0), readWords("note", 0), readWords("auto", 2), readWords("folder", 1), readWords("vault", 0)], ["会读：自动（先这一篇）", "会读：这一篇", "会读：自动 · 这一篇 + 2 段", "会读：这个文件夹 · 这一篇 + 1 段", "会读：整个笔记库 · 这一篇"]);
 eq("choices: four, auto first, no 只有问题 any more", scopeChoices().map(c => c.scope), ["auto", "note", "folder", "vault"]);
-eq("choices: each says what it does, the folder its name and size", scopeChoices({ folder: "咖啡笔记", inFolder: 12, inVault: 240 }).map(c => c.hint), ["这一篇不够，就去整个库里找", "只读这里", "咖啡笔记 · 12 篇", "240 篇"]);
+eq("choices: each says what it does, the folder its name and size", scopeChoices({ folder: "咖啡笔记", inFolder: 12, inVault: 240 }).map(c => c.hint), ["先这一篇；要读别的会先问你", "只读这里，不找别的", "咖啡笔记 · 12 篇", "240 篇"]);
 
 await (async () => {
   const k = setup();
@@ -86,7 +87,7 @@ await (async () => {
   const st = e.view.state, at = e.doc.length;
   const h = { settings: k.s, noteOf: () => "Limits.md", aiAskOn: () => true }, sel = { from: at - 8, to: at };
   const lines = boxRefLabel(h, st, at, "auto", sel, 2).split("\n");
-  eq("label: what it reads, then this note's size and the selected text on hover", [lines[0], /^这一篇 \d+ 字，另有选中的 8 字$/.test(lines[1] ?? "")], ["会读：这一篇 + 2 段", true]);
+  eq("label: what it reads, then this note's size and the selected text on hover", [lines[0], /^这一篇 \d+ 字，另有选中的 8 字$/.test(lines[1] ?? "")], ["会读：自动 · 这一篇 + 2 段", true]);
   const sent = boxSentText(k.tasks.host, st, at, "why", true, undefined, { ref: "note" });
   eq("这一篇: the heading it is under and the text go along", typeof sent === "object" && [sent.prompt.includes("Squeeze"), sent.prompt.includes("Para one")], [true, true]);
 })();

@@ -32,12 +32,15 @@ export interface Source extends Unknown {
   anchor?: Anchor;
   /** AI wrote it into that note itself, and you had not marked it 已核对 then: it stands there, and proves nothing. */
   byAi?: true;
-  /** "same" = word for word the same; "none" = not found there; "unable" = cannot be compared (a scan, a picture). */
+  /** "same" = AI quoted it, word for word the same; "found" = it stands there, but AI did not point at it: the plugin found a number of the answer in it; "none" = not found there; "unable" = cannot be compared (a scan, a picture). */
   check: string;
 }
 
 /** The longest sentence kept (characters); a longer one is asked for shorter, never cut. */
 export const QUOTE_MAX = 300;
+
+/** The kinds of marks that speak of one number only. */
+export const OF_NUMBER: ReadonlySet<string> = new Set(["number", "other", "new", "unit"]);
 
 export interface Mark extends Unknown {
   /** The part of the answer it speaks of: [from, to). */
@@ -49,16 +52,22 @@ export interface Mark extends Unknown {
    *   "sum"     numbers in it were worked out from sourced ones: `sums` says how (worked out again by the plugin)
    *   "guess"   推断, "known" 常识: AI says so itself
    *   "lost"    AI named a sentence that is not there
-   *   "number"  this very number (from–to) is neither in a source nor in your question, and was not worked out from those
+   *   "number"  this very number (from–to) is neither in a source nor in your question, and was not worked out from those.
+   *   "new"     the same in a rewrite of your own text: pointed out there, and it goes in when you take it. With `said`:
+   *             your number that lost its amount with a new unit, and what it is in that unit ("18 g", "18000 mg")
+   *   "unit"    the same slip with a unit you named yourself: only told, it may be what you want
+   *   "other"   this very number is not in the sentences AI quoted for it: it stands in `ids` (left out = in your own words)
    *   "none"    the whole answer: AI did not say what any of it rests on
    *   "yours"   the same, but every number in it is one you typed in this discussion; "before" = or one compared in an
-   *             earlier answer
+   *             earlier answer. With `said`: the words of the part are your own
    *   "plain"   the whole answer states no fact (a title, an outline, a translation): AI says so itself
    * A part with no mark has nothing it rests on, and the screen says so.
    */
   is: string;
   ids?: number[];
   sums?: string[];
+  /** "yours" for words, not numbers: what you typed, as you typed it. */
+  said?: string[];
 }
 
 /** How a sentence stands in its note now (services/source-find.ts). */

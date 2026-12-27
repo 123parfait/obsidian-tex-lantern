@@ -22,6 +22,7 @@ Thanks for helping! Start with "Where things live" below to find the file you wa
    ```
    If you change a rule, add a matching check in that feature's `*.test.ts`.
 10. **Say it in the changelog.** One line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md), from the user's side.
+11. **License.** TeX Lantern is under [AGPL-3.0](LICENSE) from release 0.5.3 on (code up to commit `52ad864`: MIT). What you contribute is under the same license.
 
 ## No Mac or Linux to test on?
 If you change `mac.ts`, `unix.ts` or `linux.ts` and can't test it yourself, say so in the pull request so someone with that machine can try it.

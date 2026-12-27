@@ -4,7 +4,7 @@
 // of one into the note. The drawing itself needs a real editor; here is everything it is drawn from.
 import { eq } from "./harness";
 import { setup, tick } from "./task-kit";
-import { talkStatus } from "../src/editor/talk-block";
+import { talkStatus } from "../src/editor/talk-status";
 import { foldTalk, openTalk, talkAt, talkBlocks } from "../src/editor/talk-ui";
 import { effectiveKeys } from "../src/settings/keys";
 import { talkBlockHost } from "../src/services/task-hosts";

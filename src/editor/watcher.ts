@@ -8,7 +8,7 @@ import { LEADS_TO_FORMULA, guessContext, messySpan } from "../features/formula-g
 import { T, withKeys } from "../i18n";
 import { Ghost, clearEffect, setEffect, slotEffect, slotField, suggestOpen } from "./state";
 import { leftoverItems } from "./slots";
-import { askBoxField } from "./ask-box";
+import { askingHere } from "./ask-box";
 import { lanternSays } from "./lantern";
 import { LATE_MS, TIP, showsAtOnce } from "./ghost-field";
 import { contextKey } from "../learning/habits";
@@ -107,7 +107,7 @@ class Watch {
       const now = this.view.state;
       if (now.selection.main.head !== head || now.doc.lineAt(head).text !== "" || now.field(field, false) || suggestOpen()) return;
       if (contextAt(now.doc, head).zone !== "text" || inSmallEditor(this.view)) return; // not in formulas, code blocks or an empty table cell
-      if (now.field(askBoxField, false) || askedHere(now, head)) return; // a question stands here: its lantern or box says how it is
+      if (askingHere(now) || askedHere(now, head)) return; // a question stands here: its lantern or box says how it is
       if (lanternSays(now)) return; // one tip at a time: the lantern's first-time line, until it was used once
       if (plugin.isPracticeFile(now.field(editorInfoField, false)?.file)) return; // the level card says what to type there
       const tips = [

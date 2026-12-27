@@ -2,7 +2,9 @@
 // and the numbers in the cells of a table. Used to compare what AI wrote with the text it was sent: the same value
 // and the same unit, never rounded for it (core/quote-check.ts finds sentences, this finds numbers). Left alone: code,
 // formulas on their own lines, numbers of lists and headings ("第 3 步"), and names like "M20". Pure.
-import { UNIT, convert, sameUnit, unitOf } from "./units";
+import { chineseNumber } from "./chinese-number";
+import { amountsIn, halvesIn } from "./compound";
+import { UNIT, convert, eachOf, eachTime, isRate, powers, sameUnit, unitOf, withEach, writtenOf } from "./units";
 
 /** A number as it stands in a text. */
 export interface Num {
@@ -17,6 +19,24 @@ export interface Num {
   ratio?: string;
   /** Its unit in one form ("min" for 分钟, minutes, min); undefined = none (a bare number in a table cell). */
   unit?: string;
+  /** In what time, where the words around it say so ("每秒 50 转" → "s"); with "/" in its unit it is there. */
+  per?: string;
+  /** All it is said of, times and people too ("每人每天 2 L" → 人, d): only for sums (core/spans.ts). */
+  each?: string[];
+  /** "一袋 500 g" → 袋: of one bag, if it is bags that are counted. */
+  ones?: string[];
+  /** A number with no unit: the word after it, how many of what ("3 袋" → 袋). */
+  of?: string;
+  /** A sum's result that says how much more, not how much (21 ℃ − 15 ℃). */
+  more?: boolean;
+  /** What a sum came to: of what time or how many it is ("5 km a day, 6 days a week" → 周; [] = in all). undefined = the sum does not say. */
+  over?: string[];
+  /** …and the times and counts that went into it. */
+  spans?: string[];
+  /** …the counts it was multiplied by that nothing in it is said of ("每杯 15 g，喝 2 次" → 次). */
+  many?: string[];
+  /** …and how long it all is ("7 天"): in all is then of one 周 too. */
+  long?: Num[];
 }
 
 const DIGITS = "(?:\\d{1,3}(?:[,，]\\d{3})+|\\d+)(?:\\.\\d+)?";
@@ -28,20 +48,9 @@ const PLAIN = new RegExp(`(${DIGITS})${POWER}`, "gu"), LABEL = new RegExp(`[(（
 const RATIO = /(\d+(?:\.\d+)?)\s*[:：]\s*(\d+(?:\.\d+)?)(?![\d:：])/g;
 /** 2019-03-05, 2019/3/5: said as 2019 年 3 月 5 日. */
 const DATE = /((?:19|20)\d\d)([-/.])(\d{1,2})\2(\d{1,2})(?![\d.])/g;
-const CHINESE = /([零〇一二两三四五六七八九十百千]+)\s?/gu, UNIT_FIRST = new RegExp(`^(${UNIT})`, "u"), HEAD_UNIT = new RegExp(`(?:[(（/,，\\s]\\s*)(${UNIT})\\s*[)）]?$`, "u");
+const CHINESE = /([零〇一二两三四五六七八九十百千万亿]+)\s?/gu, UNIT_FIRST = new RegExp(`^(${UNIT})`, "u"), HEAD_UNIT = new RegExp(`(?:[(（/,，\\s]\\s*)(${UNIT})\\s*[)）]?$`, "u");
+const COUNTED = /^\s*(?:个(?=\p{Script=Han}))?(\p{Script=Han})/u;
 const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
-
-/** 四十二 → 42 (up to 9999; undefined = not a number: 一一). */
-export function chineseNumber(s: string): number | undefined {
-  const D = "零一二三四五六七八九", P: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
-  let sum = 0, digit: number | undefined;
-  for (const c of s.replace(/〇/g, "零").replace(/两/g, "二")) {
-    if (c in P) { sum += (digit ?? 1) * P[c]; digit = undefined; }
-    else if (digit) return undefined; // two digits in a row
-    else digit = D.indexOf(c);
-  }
-  return sum + (digit ?? 0);
-}
 
 /** LaTeX around a unit made plain, each sign replaced by as many characters (so places stay right). */
 const unTex = (s: string) => s.replace(/\\(?:text|mathrm|mathit|rm|unit)\s*\{([^{}]*)\}/g, (m: string, x: string) => x.padStart(m.length - 1) + " ")
@@ -116,6 +125,11 @@ export function numbersIn(md: string, o: { /** 四分钟 and 2019-03-05 too: in 
     const [y, mo, d] = [m[1], m[3], m[4]], a = m.index, b = a + y.length + 1, c = b + mo.length + 1;
     out.push(plain(a, a + y.length, Number(y), "年"), plain(b, b + mo.length, Number(mo), "月"), plain(c, c + d.length, Number(d), "日"));
   }
+  // 2 分 30 秒, 1 kg 200 g: one amount (150 s), never a 30 秒 of its own
+  for (const x of [...amountsIn(t, o.words ? chineseNumber : undefined), ...(o.words ? halvesIn(t, chineseNumber) : [])]) {
+    const to = braces(md, x.from, x.to);
+    add({ from: x.from, to, text: md.slice(x.from, to), value: x.value, step: x.step, unit: x.unit });
+  }
   for (const m of standing(RATIO, t, /[\d:：.]/)) add({ ...plain(m.index, m.index + m[0].length, Number(m[1])), ratio: `${Number(m[1])}:${Number(m[2])}` });
   for (const row of rows(t)) {
     if (/第\s*$/.test(t.slice(Math.max(0, row[0].index - 3), row[0].index))) continue; // 第 3 天: which one, not how many
@@ -124,8 +138,18 @@ export function numbersIn(md: string, o: { /** 四分钟 and 2019-03-05 too: in 
   }
   for (const c of cellsOf(t)) { const m = ALONE.exec(c.text); if (m) add(read(m, c.from, c.from + c.text.length, c.unit)); }
   if (o.words) for (const m of t.matchAll(CHINESE)) {
-    const v = chineseNumber(m[1]), at = m.index + m[0].length, u = UNIT_FIRST.exec(t.slice(at, at + 40));
-    if (v !== undefined && u) add(plain(m.index, at + u[1].length, v, unitOf(u[1])));
+    const whole = m.index + m[0].length, big = /^(.+)[万亿]$/.exec(m[1])?.[1]; // 三万元; 三万 alone: 3 of 万
+    for (const [s, at] of [[m[1], whole], ...(big ? [[big, m.index + big.length]] : [])] as [string, number][]) {
+      const v = chineseNumber(s), u = UNIT_FIRST.exec(t.slice(at, at + 40));
+      if (v !== undefined && u) { add(plain(m.index, at + u[1].length, v, unitOf(u[1]))); break; }
+    }
+  }
+  for (const n of out) {
+    if (!n.unit) continue;
+    const before = t.slice(Math.max(0, n.from - 24), n.from), after = t.slice(n.to, n.to + 16), per = isRate(n.unit) ? undefined : eachTime(before, after), { each, ones } = eachOf(before, after);
+    if (per) n.per = per;
+    if (each.length) n.each = each;
+    if (ones.length) n.ones = ones;
   }
   return out.sort((a, b) => a.from - b.from);
 }
@@ -142,9 +166,11 @@ export function bareNumbers(md: string): Num[] {
     while (l + 1 < labels.length && labels[l + 1].index < m.index) l++;
     const label = l >= 0 && !t.slice(labels[l].index, m.index).includes("\n") ? unitOf(labels[l][1]) : undefined;
     const less = /[-−]/.test(t[m.index - 1] ?? "") && !/[A-Za-z0-9%)）]/.test(t[m.index - 2] ?? ""), pow = powerOf(m[2], m[3], m[4]);
+    const of = COUNTED.exec(t.slice(m.index + m[0].length, m.index + m[0].length + 6))?.[1], before = t.slice(Math.max(0, m.index - 24), m.index);
+    const each = of && /[每均一]/.test(before) ? eachOf(before, "").each : []; // "每天 2 杯"
     const add = (digits: string, at: number, to: number, sign: boolean) => {
       const from = sign ? at - 1 : at;
-      out.push({ from, to, text: md.slice(from, to), value: Number(digits) * 10 ** pow * (sign ? -1 : 1), step: 10 ** (pow - (digits.split(".")[1]?.length ?? 0)), ...(label ? { unit: label } : {}) });
+      out.push({ from, to, text: md.slice(from, to), value: Number(digits) * 10 ** pow * (sign ? -1 : 1), step: 10 ** (pow - (digits.split(".")[1]?.length ?? 0)), ...(label ? { unit: label } : of ? { of, ...(each.length ? { each } : {}) } : {}) });
     };
     add(m[1].replace(/[,，]/g, ""), m.index, m.index + m[0].length, less);
     // "100,200,300" is one number or three: both
@@ -174,18 +200,42 @@ function cellsOf(t: string): { from: number; text: string; unit?: string }[] {
 /** (A long pasted list can read as one number past all bounds: that is no number, and equals none.) */
 const close = (a: number, b: number) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
+/** 2:30 for 2 分 30 秒, 1:20 for 1 小时 20 分: a length of time in the short form. */
+function clock(short: Num, long: Num): boolean {
+  const [a, b] = short.ratio?.split(":").map(Number) ?? [], s = long.unit && !long.ratio ? convert(long.value, long.unit, "s") : null;
+  return s !== null && b < 60 && (close(s, a * 60 + b) || close(s, a * 3600 + b * 60));
+}
+
+/** The units two numbers are compared in: is each of them so much in a time, the time counts too (每秒 50 转 is no 50 转/分). */
+function unitsOf(a: Num, b: Num): [string, string] | undefined {
+  if (!a.unit || !b.unit) return undefined;
+  const rate = (n: Num) => (isRate(n.unit!) ? n.unit! : n.per && `${n.unit}/${n.per}`), x = rate(a), y = rate(b);
+  if (x && y) return [x, y];
+  if (!a.unit.includes("/") && !b.unit.includes("/")) {
+    // 每公斤 10 元 is not 每斤 10 元 (it is 每斤 5 元); of 每人 and 每位 nothing can be told
+    const other = a.each?.find(e => !b.each?.includes(e) && b.each?.some(f => !a.each!.includes(f) && convert(1, f, e) !== null)), its = other && b.each!.find(f => !a.each!.includes(f) && convert(1, f, other) !== null);
+    return other && its ? [withEach(a.unit, [other]), withEach(b.unit, [its])] : [a.unit, b.unit];
+  }
+  // "每公斤 10 元" is 10 元/公斤
+  const full = (n: Num, m: Num) => { const under = [...powers(m.unit!)].filter(([, p]) => p < 0).map(([u]) => u); return under.length && !/\//.test(n.unit!) && under.every(u => n.each?.includes(u)) ? withEach(n.unit!, under) : undefined; }, p = full(a, b), q = full(b, a);
+  return p ? [p, writtenOf(powers(b.unit))] : q ? [writtenOf(powers(a.unit)), q] : [a.unit, b.unit];
+}
+const alike = ([a, b]: [string, string]) => sameUnit(a, b) || (isRate(a) && isRate(b) && close(convert(1, a, b) ?? 0, 1));
+
 /**
  * Is `a` (of an answer) the same number as `b` (of the text it was sent)? The same value and the same unit. A table
  * cell with no unit is compared by its value alone; "下降 5 %" for "-5 %" is the same, "-5 %" for "5 %" is not.
  */
 export function sameNumber(a: Num, b: Num): boolean {
-  if (a.ratio || b.ratio) return a.ratio === b.ratio;
-  return close(a.value, a.value < 0 ? b.value : Math.abs(b.value)) && (a.unit === undefined || (b.unit !== undefined && sameUnit(a.unit, b.unit)));
+  if (a.ratio && b.ratio) return a.ratio === b.ratio;
+  if (a.ratio || b.ratio) return clock(a, b) || clock(b, a);
+  return close(a.value, a.value < 0 ? b.value : Math.abs(b.value)) && (a.unit === undefined || (b.unit !== undefined && alike(unitsOf(a, b)!)));
 }
 
 /** Is `a` what `b` comes to in another unit (3 min for 180 s)? Given as finely as `a` is written, and at least to two digits. */
 export function turnedInto(a: Num, b: Num): boolean {
-  if (!a.unit || !b.unit || sameUnit(a.unit, b.unit)) return false;
-  const v = convert(b.value, b.unit, a.unit);
+  const units = unitsOf(a, b);
+  if (!units || alike(units)) return false;
+  const v = convert(b.value, units[1], units[0], a.more || b.more);
   return v !== null && (close(v, a.value) || (Math.abs(v - a.value) <= a.step / 2 + 1e-12 && Math.abs(a.value) >= 10 * a.step));
 }

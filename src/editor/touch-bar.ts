@@ -7,7 +7,7 @@ import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { T } from "../i18n";
 import type { GhostCtx } from "../plugin-context";
 import { askAfterSign, askBoxField } from "./ask-box";
-import { ghostWidget } from "./ghost-field";
+import { barSource } from "./ghost-field";
 import { matrixAt } from "./matrix-cells";
 import { KEYS_OPEN, keysHeight, keysTop, onKeys, overKeys } from "./over-keys";
 import { press } from "./press";
@@ -24,7 +24,7 @@ export function barModel(plugin: GhostCtx, field: StateField<Ghost | null>, view
   const state = view.state, g = state.field(field, false);
   if (state.field(askBoxField, false)) return null; // the request box stands there
   if (g) {
-    const s = g.items[g.index], w = ghostWidget(plugin, g), bar = w && ghostBar(w, state.sliceDoc(s.from, s.pos).trim());
+    const s = g.items[g.index], w = barSource(plugin, g), bar = w && ghostBar(w, state.sliceDoc(s.from, s.pos).trim());
     if (bar) return bar;
   }
   const places = placesBar(state);

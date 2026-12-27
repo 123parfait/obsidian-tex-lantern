@@ -11,22 +11,15 @@ import { forgetAllReviews } from "../editor/review-keep";
 import { noted } from "../platform/trouble";
 import type { HistoryIo } from "./history-files"; // reading and writing the files of the kept discussions
 import { type Copied, type MoveTrouble, RETRIES, RETRY_AFTER, afterTries, clearAll, copyAll, dropCopied, dropLegacy, readAgain, setAside, writeMerged } from "./history-disk";
+import { OpenTalks } from "./open-talks";
 import { type HistoryHost, mayKeep, picksOf, placeNow, placed, samePlace } from "./history-host";
 export type { HistoryIo } from "./history-files";
 
 /** Writes wait this long, so a burst of changes is one write; places that only moved wait longer. */
 export const SAVE_AFTER = 2000, MOVED_AFTER = 15000;
 
-export class TaskHistory {
+export class TaskHistory extends OpenTalks {
   readonly store: History;
-  /** Talk number (this session) → its kept name. */
-  private keys = new Map<number, string>();
-  /** Talks that were deep at some point (a ";;" discussion asked on with ";;;" is a deep one from then on). */
-  private deep = new Set<number>();
-  /** Talks of this session whose place went (kept as lost): what happens to them now does not touch the record. */
-  private gone = new Set<number>();
-  /** Talks with no place in an open note, gone on with in a tab (follow-ups.floats): their record keeps no place. */
-  floating: (talk: number) => boolean = () => false;
   /** 临时讨论: never written; the talk is forgotten when its tab closes (unless you keep it). */
   readonly temp = new Set<number>();
   /** The old file was read and waits to be removed once its records are written in the new files. */
@@ -34,12 +27,15 @@ export class TaskHistory {
   /** That file as it was read. */
   private legacyText = "";
   private timer: unknown = null;
+  /** The write that is waiting is only for places that moved: an answer does not wait that long with it. */
+  private slow = false;
   private loaded = false;
   /** Closing (plugin off): requests stopped now are not "ended" discussions, so nothing kept changes any more. */
-  private closed = false;
+  protected closed = false;
   private writing: Promise<void> = Promise.resolve();
 
-  constructor(private d: HistoryHost) {
+  constructor(d: HistoryHost) {
+    super(d);
     this.store = new History({ now: () => this.now(), days: () => d.settings().talkKeepDays, mayKeep: paths => mayKeep(paths, d.settings().aiOffPaths) });
   }
 
@@ -86,18 +82,11 @@ export class TaskHistory {
     if (m) { this.toldMany = true; this.d.io?.many?.(m); }
   }
 
-  /** The kept name of a talk (made when it is first kept). */
-  keyOf(talk: number): string | undefined { return this.keys.get(talk); }
-  /** The talk a kept discussion is open as in this session (undefined = not open). */
-  talkOf(key: string): number | undefined { for (const [t, k] of this.keys) if (k === key) return t; return undefined; }
   /** Kept discussions holding all these words (all of them for ""), newest first: for "Recent discussions". */
   recent(query: string) { return this.store.search(query); }
-  /** A kept discussion is open in this session already (as some talk). */
-  live(key: string): boolean { return this.talkOf(key) !== undefined; }
   /** A kept discussion was brought back as this talk. */
   bind(talk: number, key: string) {
-    this.keys.set(talk, key);
-    if (this.store.get(key)?.mode !== "quick") this.deep.add(talk);
+    this.float(talk, key);
     this.store.lost(key, false);
     this.saveSoon();
   }
@@ -109,29 +98,21 @@ export class TaskHistory {
   lose(talkOrKey: number | string, unsure = false) {
     const key = typeof talkOrKey === "number" ? this.keys.get(talkOrKey) : talkOrKey;
     if (!key) return;
-    for (const [t, k] of [...this.keys]) if (k === key) { this.keys.delete(t); this.gone.add(t); }
+    for (const [t, k] of [...this.keys]) if (k === key) { this.keys.delete(t); this.gone.set(t, key); }
     this.store.lost(key, true, unsure);
     this.saveSoon();
   }
 
-  /** 取消关联: the discussion stays kept, with no place in its note (it waits in the list until you link it again). */
+  /** 取消关联: the discussion stays kept, with no place in its note (it waits in the list until you link it again). It counts as used: an older copy of another device does not bring the place back. */
   unlink(talkOrKey: number | string) {
     const key = typeof talkOrKey === "number" ? this.keys.get(talkOrKey) : talkOrKey;
     if (!key) return;
     this.lose(talkOrKey);
     const rec = this.store.get(key);
-    if (rec) { const next: KeptTalk = { ...rec, lost: true }; delete next.place; delete next.unsure; this.store.put(next); }
+    if (rec) { const next: KeptTalk = { ...rec, lost: true, usedAt: Math.max(this.now(), rec.usedAt + 1) }; delete next.place; delete next.unsure; this.store.put(next); }
     this.saveSoon();
   }
 
-  /**
-   * A kept discussion goes on in a tab with no place in an open note (新的讨论, or one whose place is gone): open as
-   * this talk, still lost (or never placed) until you link it somewhere.
-   */
-  float(talk: number, key: string) {
-    this.keys.set(talk, key);
-    if (this.store.get(key)?.mode !== "quick") this.deep.add(talk);
-  }
   /** Something happened in a discussion: keep it as it is now, or let it go. */
   changed(talk: number) {
     if (this.closed || this.gone.has(talk) || this.temp.has(talk)) return;
@@ -172,11 +153,13 @@ export class TaskHistory {
   /** The places of the discussions open now, as the editors show them (a place that did not change is left alone). */
   private notePlaces() {
     if (!this.d.placeOf) return;
+    this.back();
     for (const [talk, key] of [...this.keys]) {
       const rec = this.store.get(key), now = this.d.placeOf(talk);
       if (!rec || !now || this.floating(talk)) continue;
       // Its note is open and nothing of it is there any more (its text was deleted): kept, as lost
-      if (now === "gone") { if (this.d.talks.get(talk)?.rounds.some(r => r.taken)) this.lose(talk); continue; }
+      // (one AI is still answering waits until that answer is kept)
+      if (now === "gone") { if (!this.d.board().list().some(t => t.talk === talk && (t.state === "queued" || t.state === "running")) && this.d.talks.get(talk)?.rounds.some(r => r.taken)) this.lose(talk); continue; }
       if (!samePlace(rec.place, now)) this.store.put({ ...rec, place: now });
     }
     // Lost ones of open notes may be back (an undo, text pasted back)
@@ -245,7 +228,9 @@ export class TaskHistory {
   /** Plugin off: write what is kept, then take no more changes. */
   close(): Promise<void> { const done = this.flush(); this.closed = true; return done; }
   saveSoon(always = false, ms = SAVE_AFTER) {
-    if (!this.loaded || (!always && ms === SAVE_AFTER && !this.store.dirty) || this.timer !== null) return;
+    if (!this.loaded || (!always && ms === SAVE_AFTER && !this.store.dirty) || (this.timer !== null && (!this.slow || ms > SAVE_AFTER))) return;
+    if (this.timer !== null) window.clearTimeout(this.timer as number);
+    this.slow = ms > SAVE_AFTER;
     const run = () => { this.timer = null; void this.flush(); };
     this.timer = this.d.later ? this.d.later(run, ms) : window.setTimeout(run, ms);
   }

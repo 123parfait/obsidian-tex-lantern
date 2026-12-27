@@ -12,16 +12,29 @@ export interface Compared { answer: string; marks?: readonly Mark[] }
 /** What stands in the note for such a number. */
 export const checkMe = () => T("[数字待查]", "[number?]");
 
-const missing = (r: Compared) => (r.marks ?? []).filter(m => m.is === "number" && m.from >= 0 && m.to <= r.answer.length && m.from < m.to);
+const marked = (r: Compared, is: string) => (r.marks ?? []).filter(m => m.is === is && m.from >= 0 && m.to <= r.answer.length && m.from < m.to);
+const missing = (r: Compared) => marked(r, "number");
 
-/** The numbers of an answer that were found nowhere, as they stand in it: `nth` = which of the same ones (0 = the first). */
-export function badNumbers(r: Compared): { text: string; nth: number }[] {
-  return missing(r).map(m => {
-    const text = r.answer.slice(m.from, m.to);
+export interface NumberAt { text: string; /** Which of the same ones in the answer (0 = the first). */ nth: number; mark: Mark }
+function spotsOf(r: Compared, marks: readonly Mark[]): NumberAt[] {
+  return marks.map(mark => {
+    const text = r.answer.slice(mark.from, mark.to);
     let nth = 0;
-    for (let i = r.answer.indexOf(text); i >= 0 && i < m.from; i = r.answer.indexOf(text, i + 1)) nth++;
-    return { text, nth };
+    for (let i = r.answer.indexOf(text); i >= 0 && i < mark.from; i = r.answer.indexOf(text, i + 1)) nth++;
+    return { text, nth, mark };
   });
+}
+
+/** The numbers of an answer that were found nowhere, as they stand in it. */
+export const badNumbers = (r: Compared): NumberAt[] => spotsOf(r, missing(r));
+/** Numbers a rewrite brought into your own text ("new"), or gave the unit you named ("unit"): they go in as they are, you see every change. */
+export const ownNumbers = (r: Compared, is: "new" | "unit"): NumberAt[] => spotsOf(r, marked(r, is));
+/** Those that are not in what AI quoted for them, but somewhere else (user 12-26). They go in as they are, after you were told (services/fresh-gate.ts). `text` = only those in this part of it. */
+export function otherNumbers(r: Compared, text?: string): NumberAt[] {
+  const list = spotsOf(r, marked(r, "other")), part = text?.trim();
+  if (!list.length || !part || part === r.answer.trim()) return list;
+  const has = numbersIn(part), all = numbersIn(r.answer);
+  return list.filter(x => part.includes(x.text) || all.some(n => n.from === x.mark.from && has.some(y => same(n, y))));
 }
 
 const same = (a: Num, b: Num) => a.value === b.value && a.unit === b.unit && a.ratio === b.ratio;

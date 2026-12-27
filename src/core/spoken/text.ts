@@ -1,22 +1,6 @@
-// Reading plain-word math, the small parts (used by spoken.ts): Chinese numbers, tidying the request, and a reader
+// Reading plain-word math, the small parts (used by spoken.ts): tidying the request, and a reader
 // that moves through the text word by word.
 import { oneTimes } from "../times";
-const CN_DIGITS: Record<string, number> = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-const CN_UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000, 万: 10000 };
-
-/** "三十二" → 32, "一百零五" → 105, "十" → 10 (null if not a Chinese number). */
-export function cnNumber(s: string): number | null {
-  if (!/^[零一二两三四五六七八九十百千万]+$/.test(s)) return null;
-  let total = 0, section = 0, digit = -1;
-  for (const ch of s) {
-    if (ch in CN_DIGITS) { digit = CN_DIGITS[ch]; continue; }
-    const unit = CN_UNITS[ch];
-    if (unit === 10000) { total += (section + Math.max(digit, 0)) * unit; section = 0; digit = -1; continue; }
-    section += (digit < 0 ? 1 : digit) * unit;
-    digit = -1;
-  }
-  return total + section + Math.max(digit, 0);
-}
 
 /** Text tidied before reading: full-width forms, math symbols typed directly, filler words around the request. */
 export function tidy(raw: string): string {

@@ -9,8 +9,8 @@ import { slotEffect, slotField } from "../src/editor/state";
 import { dockPlace } from "../src/editor/talk-dock";
 import { foldTalk, openTalk, talkUi } from "../src/editor/talk-ui";
 import { loneSign } from "../src/editor/ask-sign";
-import { ghostBar, placesBar } from "../src/editor/touch-acts";
-import { type GhostWidget, boxedCells } from "../src/editor/widget";
+import { type BarSource, ghostBar, placesBar } from "../src/editor/touch-acts";
+import { boxedCells } from "../src/editor/widget";
 import { platform, usePlatform } from "../src/platform";
 import { mobile } from "../src/platform/mobile";
 import { toolbarList, withStar } from "../src/settings/toolbar-row";
@@ -66,8 +66,8 @@ eq("preview: empty cells show as boxes, filled ones as they are", boxedCells("\\
 
 const words = (b: ReturnType<typeof ghostBar>) => b && b.acts.map(a => a.text + (a.off ? " (off)" : ""));
 const did: string[] = [], act = (n: string) => () => { did.push(n); };
-const ghost = (o: object) => ({ text: "", hint: "", onAccept: act("take"), onDismiss: act("no"), ...o }) as unknown as GhostWidget;
-const bar = ghostBar(ghost({ text: "abc", replace: 2 }), "三阶矩阵");
+const ghost = (o: object) => ({ text: "", hint: "", onAccept: act("take"), onDismiss: act("no"), ...o }) as unknown as BarSource;
+const bar = ghostBar(ghost({ text: "abc", replace: true }), "三阶矩阵");
 eq("bar, gray text: what you typed, no, use it", [bar?.words, words(bar)], ["三阶矩阵", ["不要", "✓ 用它"]]);
 bar?.acts.forEach(a => a.run(null as unknown as EditorView));
 eq("…and its buttons do that", did, ["no", "take"]);

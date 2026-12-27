@@ -6,11 +6,13 @@
 //   待查   a number AI wrote that is in none of the notes: it goes in as [数字待查], never as if it were true
 //   否定   不 / 没有 / 无法 / not / no … added or taken away;  比较  高于 ↔ 低于, increase ↔ decrease …
 
+import { UNIT as KNOWN, unitOf } from "./units";
+
 /** What stands for a number AI wrote that was found nowhere (discuss/to-note.ts). */
 const CHECK_ME = /\[(?:数字待查|number\?)\]/g;
-const NUM = /\d+(?:[.,]\d+)*|[零〇一二三四五六七八九十百千万亿两]{2,}|[零〇一二三四五六七八九十两](?=[个倍成次年月日天元项条位名点%％])/g;
-/** A unit right after a number (the unit is the second group). */
-const UNIT = /(\d\s?)(%|‰|个百分点|百分点|倍|元|[kKMGmµμun]?(?:Hz|Pa|Wh|A|V|W|J|N|Ω|g|m|s|B|bit)|min|h|kg|km|cm|mm|ms|μs|°C|°)(?![A-Za-z])/g;
+const NUM = /\d+(?:[.,]\d+)*|[零〇一二三四五六七八九十百千万亿两]{2,}|[零〇一二三四五六七八九十两](?=[个倍成次年月日天元项条位名点%％克斤吨米升秒分时度伏安瓦]|毫|厘|千|公)/g;
+/** A unit right after a number (the unit is the second group): every one core/units.ts knows, in any language. */
+const UNIT = new RegExp(`(\\d\\s?|[零〇一二两三四五六七八九十百千万亿])(${KNOWN})`, "gu");
 const FORMULA = /\$\$[\s\S]*?\$\$|\$[^$\n]+\$/g;
 const REF = /!?\[\[[^\]\n]+\]\]|\[@[^\]\n]+\]|\[\^[^\]\n]+\]|\b[A-Z][A-Z0-9]{1,}s?\b/g;
 const NEG = /不|没有|没|无法|未|并非|非|无|\bnot\b|\bno\b|\bnever\b|\bcannot\b|n't\b|\bwithout\b/gi;
@@ -27,8 +29,10 @@ export function importantOf(old: string, neu: string): string[] {
   // numbers in formulas and references are theirs (a changed formula is 公式, not 数字)
   const bare = (s: string) => s.replace(FORMULA, " ").replace(REF, " ");
   if (bag(neu, CHECK_ME) !== bag(old, CHECK_ME)) why.push("待查");
-  if (bag(bare(old), NUM) !== bag(bare(neu), NUM)) why.push("数字");
-  const units = (s: string) => [...s.matchAll(UNIT)].map(m => m[2]).sort().join("\u0000");
+  // …in their order: "15 g 粉, 240 g 水" with the two changed round has the same numbers, and says something else
+  const inOrder = (s: string) => (s.match(NUM) ?? []).join("\u0000");
+  if (inOrder(bare(old)) !== inOrder(bare(neu))) why.push("数字");
+  const units = (s: string) => [...s.matchAll(UNIT)].map(m => unitOf(m[2])).sort().join("\u0000");
   if (units(old) !== units(neu)) why.push("单位");
   if (bag(old, FORMULA) !== bag(neu, FORMULA)) why.push("公式");
   if (bag(old, REF) !== bag(neu, REF)) why.push("引用");

@@ -45,5 +45,7 @@ export const earlierIn = (talks: Talks, talk: number, old: ReadonlySet<Source>, 
 export function taskPrompt(t: Task, texts: readonly Sent[], talks: Talks, settings: CoachSettings, old: ReadonlySet<Source> = new Set()): string {
   // What is said about the note is chosen now, by the settings as they are when it is really sent
   const prompt = withAbout(t.prompt, t.about ? aboutText(aboutFor(t.about, settings.aiContext)) : "");
-  return withBlock(withEarlier(prompt, earlierIn(talks, t.talk, old, { fresh: !!t.fresh, above: r => t.prompt.includes(`"""${r.answer}"""`), skip: r => !!t.fresh && r.request === t.asking && restsOnOld(r, old) }), talks.seenIn(t.talk)), citeBlock(t, texts));
+  // This very question goes again after AI said what it lacked: that round is said in the prompt already (「You said you lacked」)
+  const last = talks.get(t.talk)?.rounds.slice(-1)[0], lacked = last?.asked ? last : undefined;
+  return withBlock(withEarlier(prompt, earlierIn(talks, t.talk, old, { fresh: !!t.fresh, above: r => t.prompt.includes(`"""${r.answer}"""`), skip: r => r.request === t.asking && (r === lacked || (!!t.fresh && restsOnOld(r, old))) }), talks.seenIn(t.talk)), citeBlock(t, texts));
 }

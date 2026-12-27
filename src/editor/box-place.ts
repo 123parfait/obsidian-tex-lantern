@@ -18,7 +18,12 @@ const bottomOf = (area: Seen, winH: number) => Math.min(area.bottom, winH) - BOT
 /** How far the note has to go up so that something reaching from `top` to `bottom` is in sight (0 = it is, or it cannot go higher). */
 export const missing = (box: Seen, area: Seen, winH: number) => Math.max(0, Math.ceil(Math.min(box.bottom - bottomOf(area, winH), box.top - area.top - TOP_ROOM)));
 
-const measured = (view: EditorView, el: HTMLElement) => ({ box: el.getBoundingClientRect(), area: view.scrollDOM.getBoundingClientRect(), winH: el.win?.innerHeight ?? Infinity });
+/** What you see of the note, without its scroll bar: a box that ends under the bar makes the note scroll sideways. */
+function areaOf(view: EditorView) {
+  const s = view.scrollDOM, { top, bottom, left, right } = s.getBoundingClientRect();
+  return { top, bottom, left, right: Math.min(right, left + s.clientLeft + s.clientWidth) };
+}
+const measured = (view: EditorView, el: HTMLElement) => ({ box: el.getBoundingClientRect(), area: areaOf(view), winH: el.win?.innerHeight ?? Infinity });
 
 /**
  * Something was opened at your cursor (the request box, a discussion): the note goes up when it would end below what
@@ -44,6 +49,18 @@ export function followGrowth(view: EditorView, el: HTMLElement) {
 /** What each editor last moved up for: drawn again (you scrolled away and back), it does not move the note once more. */
 const moved = new WeakMap<EditorView, string>();
 
+/** The box each editor shows now, and how to place it again. One watcher for each editor, not one for each box. */
+const shown = new WeakMap<EditorView, { box: HTMLElement; again: () => void }>();
+/** The note got narrower or wider (window, side bar) while the box stays open: it gets its place and width once more. */
+function onResize(view: EditorView, box: HTMLElement, again: () => void) {
+  const first = !shown.has(view);
+  shown.set(view, { box, again });
+  if (first) new ResizeObserver(() => { const s = shown.get(view); if (s?.box.isConnected) s.again(); }).observe(view.scrollDOM);
+}
+
+/** The box is the same one, only the words before it are not: the note does not move, the box gets its place once more. */
+export function placeAgain(view: EditorView, wrap: HTMLElement) { const s = shown.get(view); if (s && wrap.contains(s.box)) s.again(); }
+
 /**
  * The box starts at the cursor; near the right edge of a narrow note (a phone) it moves left to stay inside,
  * and it is never taller or wider than the part of the note you can see below and right of it. `key` = it is worth
@@ -53,12 +70,12 @@ export function keepInside(view: EditorView, h: HTMLElement, key = "") {
   if (platform.touch) { keepInsidePhone(view, h); return; }
   const may = !!key && moved.get(view) !== key;
   if (key) moved.set(view, key);
-  const again = () => view.requestMeasure({
+  const again = (lift = may) => view.requestMeasure({
     key: h,
     read: () => ({ ...measured(view, h), need: h.scrollHeight + 2 }),
     write: ({ box, area, winH, need }) => {
       if (!h.isConnected || !box.width) return;
-      const up = may ? missing({ top: box.top, bottom: box.top + Math.min(need, winH * 0.7) }, area, winH) : 0;
+      const up = lift ? missing({ top: box.top, bottom: box.top + Math.min(need, winH * 0.7) }, area, winH) : 0;
       if (up) view.scrollDOM.scrollTop += up;
       // A long answer: the box ends above the bottom of what you see (and the status bar), so its drag corner
       // stays reachable; what does not fit scrolls inside the box
@@ -66,12 +83,13 @@ export function keepInside(view: EditorView, h: HTMLElement, key = "") {
     },
   });
   again();
+  onResize(view, h, () => again(false));
   if (!may) return;
   const watch = new ResizeObserver(() => { if (h.isConnected) again(); else watch.disconnect(); }); // its preview is drawn a moment later
   h.querySelectorAll(".tl-preview").forEach(p => watch.observe(p));
 }
 
-function place(h: HTMLElement, box: DOMRect, area: DOMRect, maxH: number) {
+function place(h: HTMLElement, box: DOMRect, area: Pick<DOMRect, "left" | "right">, maxH: number) {
   const left = box.left - (parseFloat(h.style.getPropertyValue("--tl-shift")) || 0), over = left + box.width - (area.right - 8);
   const shift = over > 0 ? -Math.min(over, Math.max(0, left - area.left - 4)) : 0;
   h.setCssProps({ "--tl-shift": shift ? `${Math.round(shift)}px` : "", "--tl-max-h": `${maxH}px`, "--tl-max-w": `${Math.max(160, Math.round(area.right - 8 - left - shift))}px` });
@@ -87,7 +105,7 @@ function keepInsidePhone(view: EditorView, h: HTMLElement) {
   const again = () => view.requestMeasure({
     key: h,
     read: () => {
-      return { box: h.getBoundingClientRect(), line: h.parentElement?.getBoundingClientRect(), need: h.scrollHeight + 2, area: view.scrollDOM.getBoundingClientRect(), bar: keysTop(h.ownerDocument), left: view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight - view.scrollDOM.scrollTop };
+      return { box: h.getBoundingClientRect(), line: h.parentElement?.getBoundingClientRect(), need: h.scrollHeight + 2, area: areaOf(view), bar: keysTop(h.ownerDocument), left: view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight - view.scrollDOM.scrollTop };
     },
     write: ({ box, line, need, area, bar, left }) => {
       if (!h.isConnected || !box.width || !line) return;

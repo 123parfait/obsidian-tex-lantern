@@ -23,9 +23,9 @@ const linesOf = (k: ReturnType<typeof setup>, e: ReturnType<ReturnType<typeof se
 
 const ALL: LampKind[] = ["think", "fresh", "kept", "read", "fail", "stop"];
 eq("setting: all shows every state", ALL.filter(k => lampShows(k, "all")), ALL);
-eq("setting: the default shows what is unfinished, unread or not used (12-25)", ALL.filter(k => lampShows(k, "open")), ["think", "fresh", "kept", "fail"]);
+eq("setting: still open = what is unfinished, unread or not used (12-25)", ALL.filter(k => lampShows(k, "open")), ["think", "fresh", "kept", "fail"]);
 eq("setting: off shows none", ALL.filter(k => lampShows(k, "off")), []);
-eq("setting: three choices, the default is still open", [LAMP_SHOWS, migrateSettings({}).lampShow, migrateSettings({ lampShow: "nonsense" }).lampShow, migrateSettings({ lampShow: "all" }).lampShow], [["all", "open", "off"], "open", "open", "all"]);
+eq("setting: three choices, the default is all (12-27: a used answer keeps its gray lantern)", [LAMP_SHOWS, migrateSettings({}).lampShow, migrateSettings({ lampShow: "nonsense" }).lampShow, migrateSettings({ lampShow: "open" }).lampShow], [["all", "open", "off"], "all", "all", "open"]);
 
 const kinds = (k: ReturnType<typeof setup>, e: { v: { state: Parameters<typeof lampsIn>[1] } }) => lampsIn(k.tasks, e.v.state).map(l => l.kind);
 

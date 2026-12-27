@@ -1,6 +1,7 @@
 // Pictures of the vault for a deep request: found by their link the way Obsidian finds them, read from disk, and
 // made smaller when a side is longer than LONG_SIDE (nothing is downloaded, nothing is written into the vault).
 // Also which AI can see pictures (found out by the Check button, or by a refusal) and what pictures cost with it.
+import type { AiPick } from "../ai/which";
 import { noteTrouble } from "../platform/trouble";
 import type { App, TFile } from "obsidian";
 import type { AskImage } from "../ai/provider";
@@ -74,7 +75,7 @@ export function pictureHost(getApp: () => App, settings: () => CoachSettings, sa
       return out;
     },
     seesPictures(): boolean | undefined { return settings().aiVision[visionKey(settings())]; },
-    cannotSee() { const s = settings(); s.aiVision[visionKey(s)] = false; saveSoon(); },
+    cannotSee(ai?: AiPick) { const s = settings(); s.aiVision[visionKey(ai ?? s)] = false; saveSoon(); },
     /** About how many tokens; null until the sizes are read (they are read now, for the next time it is asked). */
     pictureTokens(note: string, embeds: readonly Embed[]): number | null {
       const counts = countsFor(settings());

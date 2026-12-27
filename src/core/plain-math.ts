@@ -3,6 +3,7 @@
 // Only short, sure cases are done here. Long or messy ones ("三十除以12，除以16乘以300=200") are left to AI: without
 // AI there is no hint at all, never one that turns only the last part into a formula.
 import { fixZhTypos, nearestWord } from "./fuzzy";
+import { capitalsInSentence, namesWithSlash } from "./names";
 
 const GREEK = "alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|rho|sigma|tau|phi|varphi|omega|eta|xi|psi";
 const FUNCS = "sin|cos|tan|cot|log|ln|exp";
@@ -72,6 +73,7 @@ export function plainMath(raw: string): { start: number; tex: string; square: ""
   if (/:\/\/|www\./.test(before)) return null;                          // web addresses
   if (FILE_PATH.test((pre.match(/\S*$/)?.[0] ?? "") + src)) return null;  // file paths: D:\notes\draft.md, ~/notes/a.md
   if (/^[A-Za-z]{2,}_[A-Za-z]{2,}$/.test(src)) return null;             // snake_case names
+  if (namesWithSlash(src) || (src.length === 3 && capitalsInSentence(before))) return null; // and/or, TCP/IP, "检查 I/O"
   if (/^\d+[/-]\d+[/-]\d+$/.test(src)) return null;                     // dates 2026-12-13, 12/13/2026
   if (/^\d+(-\d+)+$/.test(src) && (/^\d{3,}-0/.test(src) || PHONE.test(pre))) return null; // phone numbers 138-0000-0000
   if (/^\d+(\.\d+)?\s*\/\s*\d+$/.test(src) && SCORE.test(pre)) return null;   // scores: 得分 70/100, rated 4/5

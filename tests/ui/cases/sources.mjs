@@ -1,8 +1,8 @@
 // What an answer rests on (0.5.3), on a computer: small numbers in a discussion's answer and one row for each sentence
-// under it, a press goes to that sentence; a note changed since says so. A quick answer has one short line. A number
+// under it, a press goes to that sentence; a note changed since says so. A quick answer says nothing when all is well. A number
 // found nowhere is orange, and goes into the note as [数字待查].
 // variants: zh en dark
-import { start } from "../kit.mjs";
+import { giveFound, start } from "../kit.mjs";
 const { page, L, sleep, eq, ok, EN, finish } = await start("plugin", { width: 860, height: 640 });
 await page.evaluate(() => {
   document.getElementById("ed").style.height = "610px";
@@ -19,24 +19,22 @@ const H = "手冲三次，萃取率 19.8%、20.1%、20.4%。", P = "法压壶四
 const vault = (h = H) => L("vault", [{ path: "手冲记录.md", text: "# 3 月测试\n\n" + h, headings: ["3 月测试"] }, { path: "法压壶记录.md", text: "# 4 月测试\n\n" + P, headings: ["4 月测试"] }]);
 await vault();
 const doc = "# 冲煮小结\n\n这个月试了两种方法。\n\n";
-const type = async (sign, q) => { await L("set", doc); await sleep(100); await page.keyboard.type(sign); await sleep(150); await page.keyboard.type(q); await sleep(900); await page.keyboard.press("Enter"); await sleep(500); };
+const type = async (sign, q) => { await L("set", doc); await sleep(100); await page.keyboard.type(sign); await sleep(150); await page.keyboard.type(q); await sleep(900); await giveFound(page); await page.keyboard.press("Enter"); await sleep(500); };
 /** The number AI was given for a note, in the newest prompt. */
 const nOf = async name => { const p = (await L("sentAll")).at(-1); return new RegExp(`\\[(\\d+)\\] the note "${name}"`).exec(p)?.[1]; };
 const texts = sel => L("q", sel);
 
-// ── ;; one short line under the preview
+// ── ;; the answer drawn at its place
 const TABLE = v => `| 方法 | 平均萃取率 |\n|---|---|\n| 手冲 | 20.1% |\n| 法压壶 | ${v} |`;
 await type(";;", "手冲 法压 萃取率 做成表");
 let a = await nOf("手冲记录"), b = await nOf("法压壶记录");
 ok("the notes have numbers in the prompt", !!a && !!b && a !== b, [a, b]);
 await L("ok", "做成表", `${TABLE("18.6%")}\n<src n="${a}">${H}</src><calc>(19.8% + 20.1% + 20.4%) / 3 = 20.1%</calc><src n="${b}">${P}</src>`); await sleep(400);
 await L("cur", await L("len")); await sleep(300);
-eq(";; one line: the same as in the notes, and which", (await texts(".tl-src-quick"))[0], EN ? "✓Same as in the notes《手冲记录》《法压壶记录》" : "✓和原文一致《手冲记录》《法压壶记录》");
+const keys = EN ? "Tabuse itEscleave it" : "Tab用Esc不要";
+eq(";; the table is drawn once, no box, only the keys under it", [(await texts(".tl-ans-under table")).length, await texts(".tl-hint, .tl-ghost"), await texts(".tl-ans-line")], [1, [], [keys]]);
 eq(";; none of AI's tags show", (await page.evaluate(() => document.body.textContent)).includes("<src"), false);
 await page.shot("1-quick");
-await page.mouse.click(...(await L("at", ".tl-src-quick .tl-src-name", 0))); await sleep(300);
-eq(";; a press on the note: opens it with that sentence lit", (await L("opened")).at(-1), "手冲记录.md → " + H);
-await L("cur", await L("len")); await sleep(200);
 await page.keyboard.press("Tab"); await sleep(200);
 // (one line below it at the end of a note: Obsidian would move a cursor at a table's end into its last cell, 12-25)
 eq(";; Tab: the table, nothing else", (await L("doc")).slice(doc.length), TABLE("18.6%") + "\n");
@@ -48,8 +46,8 @@ await L("ok", "列成表", `${TABLE("18.9%")}\n<src n="${a}">${H}</src><calc>(19
 eq("asked once more, only for that place", (await L("sentAll")).at(-1).includes("18.9% stands in none of the texts"), true);
 await L("ok", "18.9% stands in none of the texts", "好的"); await sleep(400);
 await L("cur", await L("len")); await sleep(300);
-eq(";; found nowhere: orange in the preview", await texts(".tl-preview .tl-num-bad"), ["18.9%"]);
-ok(";; …and the line says what will be written", new RegExp(EN ? "^!18.9%: in none of the notes" : "^!18.9% 在读过的笔记里找不到，用它时会写成「数字待查」").test((await texts(".tl-src-quick"))[0]), await texts(".tl-src-quick"));
+eq(";; found nowhere: what goes in, in orange", await texts(".tl-ans-under .tl-num-bad"), [EN ? "[number?]" : "[数字待查]"]);
+ok(";; …and why, beside the keys", (await texts(".tl-ans-line"))[0].includes(EN ? "AI wrote 18.9%: not in your notes" : "AI 写的 18.9% 在笔记里找不到"), await texts(".tl-ans-line"));
 await page.shot("2-quick-bad");
 await page.keyboard.press("Tab"); await sleep(200);
 eq(";; Tab: [数字待查] in the table", (await L("doc")).slice(doc.length), TABLE(EN ? "[number?]" : "[数字待查]") + "\n");
@@ -60,7 +58,8 @@ const ask = async (q, reply) => {
   const n = { a: await nOf("手冲记录"), b: await nOf("法压壶记录") };
   await L("ok", q, reply(n)); await sleep(400);
   const d = (await L("dots")).find(x => (x.say ?? "").includes(q.slice(-4))) ?? (await L("dots")).at(-1);
-  await page.mouse.click(...d.xy); await sleep(400);
+  if (!(await page.$(".tl-talk.is-open"))) await page.mouse.click(...d.xy); // it stays open while you wait
+  await sleep(400);
 };
 const ANSWER = ({ a, b }) => `**手冲**更高：平均 20.1%，法压壶 18.6%。<src n="${a}">${H}</src><calc>(19.8% + 20.1% + 20.4%) / 3 = 20.1%</calc><src n="${b}">${P}</src>\n\n差别可能来自水流：手冲一直有新水经过。<guess/>\n\n- 手冲三次的结果很接近。<src n="${a}">${H}</src>\n- 水温一般在 90 度以上。<known/>`;
 await ask("手冲 法压 萃取率 差在哪", ANSWER);
@@ -96,10 +95,10 @@ eq("put into the note: no number, no word of ours", [(await L("doc")).includes("
 // Asked again: what AI itself wrote in just now proves nothing
 await L("vault", [{ path: "手冲记录.md", text: "# 3 月测试\n\n" + H, headings: ["3 月测试"] }, { path: "a.md", text: await L("doc") }]);
 await L("cur", await L("len")); await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
-await page.keyboard.type(";;"); await sleep(150); await page.keyboard.type("手冲 水流"); await sleep(900); await page.keyboard.press("Enter"); await sleep(500);
+await page.keyboard.type(";;"); await sleep(150); await page.keyboard.type("手冲 水流"); await sleep(900); await giveFound(page); await page.keyboard.press("Enter"); await sleep(500);
 await L("ok", "手冲 水流", `水流一直有。<src n="1">差别可能来自水流：手冲一直有新水经过。</src>`); await sleep(400);
 await L("cur", await L("len")); await sleep(300);
-eq("AI's own words from before: not called the same as in the notes", (await texts(".tl-src-quick"))[0], EN ? "Rests on what AI wrote into the note before, not checked yet《a》" : "依据是 AI 之前写进笔记的话，还没核对过《a》");
+eq("AI's own words from before: the answer behind the cursor, its keys behind it", [await texts(".tl-ans"), await texts(".tl-ans-line")], [["水流一直有。"], [keys]]);
 await page.shot("6-by-ai");
 await page.keyboard.press("Escape"); await sleep(200);
 // Nothing of the notes in it: said once for the whole answer

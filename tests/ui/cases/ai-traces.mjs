@@ -42,4 +42,21 @@ await page.shot("4-used");
 const go = await page.evaluate(() => { const r = document.querySelector(".tl-talk-used .tl-talk-link").getBoundingClientRect(); return [r.x + 5, r.y + 5]; }); await page.mouse.click(...go); await sleep(200);
 
 eq("跳过去: the words it went in as are selected", await page.evaluate(() => getSelection().toString()), "总的来看，这个方法在");
+// One line for one insertion, and none once an undo took the words back (retest 12-27)
+{
+  const used = () => page.evaluate(() => document.querySelectorAll(".tl-talk-used").length), body = "# 第二章 冲煮\n\n粉 15 g。\n\n";
+  await L("set", body); await sleep(100);
+  await L("ask", body.length - 1, "说两段", true); await L("ok", "说两段", "第一段说粉。\n\n第二段说水。"); await sleep(200);
+  const open = async () => { if (!(await page.evaluate(() => !!document.querySelector(".tl-talk.is-open")))) { await page.mouse.click(...(await L("dots"))[0].xy); await sleep(300); } };
+  await open(); await page.mouse.click(...(await L("at", ".tl-talk.is-open .tl-talk-actions .mod-cta, .tl-talk.is-open .tl-talk-insert"))); await sleep(400);
+  await open();
+  const n = [await used()]; await page.shot("5-once");
+  await page.evaluate(() => document.querySelector(".cm-content").focus()); await page.keyboard.down("Control"); await page.keyboard.press("z"); await page.keyboard.up("Control"); await sleep(300);
+  eq("Ctrl+Z: the note is as it was", (await L("doc")).includes("第二段说水"), false);
+  await open(); n.push(await used());
+  await page.shot("6-undone");
+  await page.evaluate(() => document.querySelector(".cm-content").focus()); await page.keyboard.down("Control"); await page.keyboard.press("y"); await page.keyboard.up("Control"); await sleep(200);
+  await open(); await sleep(1700); n.push(await used());
+  eq("两段 put in: one line; undone: none; done again: back", [n, (await L("doc")).includes("第二段说水")], [[1, 0, 1], true]);
+}
 await finish();

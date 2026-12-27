@@ -8,19 +8,17 @@ const mod = async (k, ms = 150) => { await page.keyboard.down("Control"); await 
 const alt = async (k, ms = 200) => { await page.keyboard.down("Alt"); await page.keyboard.press(k); await page.keyboard.up("Alt"); await sleep(ms); };
 const n = sel => page.evaluate(s => document.querySelectorAll(s).length, sel);
 await fresh();
-// 1 the text is typed (so it is in the undo history), rewritten, reviewed, Ctrl+Z
+// 1 the text is typed (so it is in the undo history), rewritten, Ctrl+Z before Tab
 const a = EN ? "The ball is let go from rest and then it falls freely." : "小球在静止的状态下被释放，然后开始自由下落。", b = EN ? "Record ends." : "记录结束。";
 await L("set", ""); await page.keyboard.type(a); await page.keyboard.press("Enter"); await page.keyboard.type(b); await sleep(100);
 const typed = await L("doc");
 await L("rewrite", 0, a.length, "QQ"); await sleep(80);
 await L("ok", "QQ", EN ? "The ball is let go from rest, then falls freely." : "小球从静止释放，自由下落。"); await sleep(200);
 await L("cur", a.length); await sleep(120);
-eq("1 the gray text says Tab reviews", await page.evaluate(() => /按 Tab 查看修改|Tab to review the changes/.test(document.querySelector(".tl-hint")?.textContent ?? "")), true);
-await press("Tab", 250);
-eq("1 the bar: not written yet", await page.evaluate(() => /原文还没改|not written yet/.test(document.querySelector(".tl-rv-bar")?.textContent ?? "")), true);
+eq("1 its changes show in the text", [await n(".tl-rv-new") > 0, await L("doc") === typed], [true, true]);
 await shot("1-review");
 await mod("z");
-eq("1 Ctrl+Z: the review is gone, both lines are there", [await n(".tl-rv-bar"), await L("doc") === typed], [0, true]);
+eq("1 Ctrl+Z: the changes are gone, both lines are there", [await n(".tl-rv-new"), await L("doc") === typed], [0, true]);
 await mod("z");
 eq("1 a second Ctrl+Z is the note's own undo again", await L("doc") !== typed, true);
 await mod("y"); await mod("y");
@@ -30,18 +28,16 @@ await fresh(); await L("setting", "lanternTaught", false);
 await L("set", "# T\n\n"); await sleep(700);
 eq("5 the lantern with its first-time line on an empty line", [await n(".tl-lantern"), await n(".tl-lantern-hint")], [1, 1]);
 await alt("/");
-eq("5 Alt+/ there: the lantern menu, with the search in it", [await n(".tl-lmenu"), await n(".tl-lmenu-item[data-id=search]")], [1, 1]);
+eq("5 Alt+/ there: the lantern menu, with this note's discussions in it (user 12-27: the search is in the menu at the bottom right)", [await n(".tl-lmenu"), await n(".tl-lmenu-item[data-id=talks]")], [1, 1]);
 await shot("5-menu");
-for (let i = 0; i < 5; i++) await press("ArrowDown", 30);
-await press("Enter", 250);
-eq("5 搜索讨论 in the menu opens the search", [await n(".tl-lmenu"), await page.evaluate(() => !!document.querySelector(".modal-container, .prompt"))], [0, true]);
+await press("Escape", 100);
 await L("closeModal"); await fresh();
 await L("set", "words here"); await sleep(100); await alt("/");
 eq("5 Alt+/ on a line with text: the search as before", [await n(".tl-lmenu"), await page.evaluate(() => !!document.querySelector(".modal-container, .prompt"))], [0, true]);
 await fresh(); await L("setting", "lanternTaught", false);
 await L("set", "# T\n\n"); await L("ask", 5, "Q6", false); await sleep(700);
 await L("ok", "Q6", "Free fall: $s=\\frac{1}{2}gt^2$, from rest."); await sleep(700);
-eq("6 the answer as gray text: no lantern under it", [await n(".tl-hint") > 0, await n(".tl-lantern")], [true, 0]);
+eq("6 the answer in gray: no lantern under it", [await n(".tl-ans") > 0, await n(".tl-lantern")], [true, 0]);
 await shot("6-ghost");
 // 2 a table cell is an editor of its own
 await fresh(); await L("setting", "lanternTaught", false); await L("set", "text"); await L("cell"); await sleep(800);

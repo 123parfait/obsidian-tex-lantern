@@ -71,6 +71,15 @@ eq("slots in \\frac", slotOrder(detectSlots("\\frac{}{}"), 6), [8]);
   eq("closing $ is not in the preview", items[0].preview?.tex, "E=\\frac{1}{2}m");
 }
 
+// A } that Obsidian put after the cursor is written over by \begin{cases}: the preview has it once (it was shown as an error)
+{
+  const doc = "$\\begin{cases}$", at = doc.length - 2;
+  const state = EditorState.create({ doc, selection: { anchor: at } });
+  const items = [{ id: "env:cases", from: at, pos: at, to: at + 1, insert: "}\nx\n\\end{cases}", hint: "" }] as unknown as Suggestion[];
+  attachPreview(state, items);
+  eq("what a suggestion writes over is not in its preview", items[0].preview?.tex, "\\begin{cases}\nx\n\\end{cases}");
+}
+
 // Boxes from a template go away when their place is deleted (no dashed boxes left over below a table)
 {
   const doc = "| a |  |\n| --- | --- |\n|  |  |\nnext";

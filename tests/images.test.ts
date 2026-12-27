@@ -17,7 +17,7 @@ import { picturesLine } from "../src/editor/send-line";
 import { countsFor, toBase64, visionKey } from "../src/services/image-load";
 import { TEST_PICTURE, visionCheck } from "../src/services/vision-check";
 import { TaskPictures } from "../src/services/task-pictures";
-import { talkStatus } from "../src/editor/talk-block";
+import { talkStatus } from "../src/editor/talk-status";
 import { defaults } from "../src/settings/settings";
 const DEFAULT_SETTINGS = defaults();
 import { existsSync, readFileSync } from "node:fs";

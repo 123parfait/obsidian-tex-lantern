@@ -179,6 +179,8 @@ export function traceMarks(h: TraceHost): Extension {
     EditorState.transactionExtender.of(tr => {
       const w = tr.annotation(aiWrote);
       if (!w || !tr.docChanged || !h.may(tr.startState)) return null;
+      // Another part of the editor filtered this step (CodeMirror extends it again then): it has its anchor already
+      if (tr.effects.some(e => e.is(setAnchors) && e.value.some(a => a.id.startsWith(TRACE)))) return null;
       const parts: [number, number][] = [];
       if (w.parts) parts.push(...w.parts.filter(([a, b]) => b > a));
       else tr.changes.iterChangedRanges((_a, _b, from, to) => { if (to > from) parts.push(inBreaks(tr.newDoc, from, to)); });

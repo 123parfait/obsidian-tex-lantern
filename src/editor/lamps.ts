@@ -9,11 +9,12 @@
 //   read   light gray outline                      it went into the note, and nothing in it is new
 //   fail   orange outline with !                   it got no answer
 //   stop   gray, out (dim)                         you stopped its last round
-// Which of them show is a setting ("讨论标记（灯痕）"): all, only what is unfinished, unread or not used (default), none.
+// Which of them show is chosen in the menu of the light at the bottom right ("灯痕", ui/light-menu.ts): all (default, user 12-27), only what is unfinished, unread or not used, none.
 // Drawn by the plugin only, never written: copying, exporting, printing or reading view show none of it. A click
-// opens the discussion there; a second click folds it again (Esc folds it too; nothing of it is lost). Three or more
+// shows its answer there, or opens the discussion; a click on an answer that shows opens its discussion, and on an open one folds it again (Esc folds it too; nothing of it is lost). Three or more
 // on one line (user 12-20: five or six on one formula) are one lantern with a number; a click lists them.
-import { revealTab } from "./talk-tab-reg";
+import { openInTab, revealTab, tabsOn } from "./talk-tab-reg";
+import { askRemove, canRemove, removeWord } from "./talk-remove";
 import { Menu, setTooltip } from "obsidian";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import type { Range } from "@codemirror/state";
@@ -25,7 +26,7 @@ import { foldTalk, openTalk, talkUi } from "./talk-ui";
 import { closeTask, closedTask, markAt, openTask, taskChanged, taskMarks } from "./task-marks";
 
 export type LampKind = "think" | "fresh" | "kept" | "read" | "fail" | "stop";
-/** all = every discussion; open = what is at work, unread, not used or failed (default); off = none. */
+/** all = every discussion; open = what is at work, unread, not used or failed; off = none. */
 export type LampShow = "all" | "open" | "off";
 export const LAMP_SHOWS: readonly LampShow[] = ["all", "open", "off"];
 
@@ -47,6 +48,8 @@ export interface Lamp {
   tab?: true;
   /** An old request line in the note: its own line end says how far it is (no 灯痕 drawn for it). */
   line?: true;
+  /** Its box stands aside and says so itself: no words beside the mark. */
+  quiet?: true;
 }
 
 /** Whether a mark of this kind shows with this setting. */
@@ -97,24 +100,45 @@ const short = (s: string, n = 40) => (s.length > n ? s.slice(0, n) + "…" : s);
 
 class LampWidget extends WidgetType {
   constructor(readonly lamp: Lamp) { super(); }
-  eq(o: LampWidget) { const a = this.lamp, b = o.lamp; return a.talk === b.talk && a.kind === b.kind && a.to === b.to && a.at === b.at && a.task === b.task && a.request === b.request && a.box === b.box && a.tab === b.tab; }
+  eq(o: LampWidget) { const a = this.lamp, b = o.lamp; return a.talk === b.talk && a.kind === b.kind && a.to === b.to && a.at === b.at && a.task === b.task && a.request === b.request && a.box === b.box && a.tab === b.tab && a.quiet === b.quiet; }
   toDOM(view: EditorView) {
     const l = this.lamp, el = createSpan({ cls: "tl-lamp-at" });
     el.appendChild(lampDot(l.kind));
-    if (!l.tab && besideWord(l.kind)) el.createSpan({ cls: "tl-lamp-word", text: besideWord(l.kind) });
+    if (!l.tab && !l.quiet && besideWord(l.kind)) el.createSpan({ cls: "tl-lamp-word", text: besideWord(l.kind) });
     // Pointing at it says only what it is doing, in Obsidian's own small tooltip: 「正在想 · 改写第二段」 (T2: no
     // how-to words; the one in a tab says where it is, as a click goes there)
     setTooltip(el, `${lampWord(l.kind)} · ${short(l.request, 30)}` + (l.tab ? "\n" + T("已在标签页打开 · 点击切换", "Open in a tab · click to go there") : ""), { placement: "top" });
     el.setAttribute("role", "button");
     press(el, () => toggleLamp(view, l), platform.touch && inBox(l) ? undefined : view);
+    rightClick(el, menu => {
+      menu.addItem(i => i.setTitle(l.tab ? T("切到它的标签页", "Go to its tab") : showing(view, l) ? T("收起讨论", "Fold the discussion") : T("打开讨论", "Open the discussion")).setIcon("message-square").onClick(() => toggleLamp(view, l)));
+      if (tabsOn() && !l.tab) menu.addItem(i => i.setTitle(T("在标签页打开", "Open in a tab")).setIcon("panel-right").onClick(() => openInTab(l.talk)));
+      if (!canRemove()) return;
+      menu.addSeparator();
+      menu.addItem(i => i.setTitle(removeWord()).setIcon("trash-2").setWarning(true).onClick(() => askRemove({ talk: l.talk })));
+    });
     return el;
   }
   ignoreEvent() { return true; }
 }
 
+/** Our own menu on a lantern (user 12-26: how do I delete one?), instead of the note's. */
+function rightClick(el: HTMLElement, fill: (menu: Menu) => void) {
+  el.addEventListener("contextmenu", e => {
+    e.preventDefault(); e.stopPropagation();
+    const menu = new Menu();
+    fill(menu);
+    menu.showAtMouseEvent(e);
+  });
+}
+
+/** It stands aside with an answer you did not see: a click shows it. */
+const asideReady = (view: EditorView, l: Lamp) => l.kind !== "think" && view.state.field(talkUi, false)?.aside === l.talk;
+
 /** Is this discussion showing now (its box open, or the answer of its request under the cursor)? */
 function showing(view: EditorView, l: Lamp): boolean {
   const s = view.state;
+  if (asideReady(view, l)) return false;
   if (s.field(talkUi, false)?.open.includes(l.talk)) return true;
   // A discussion read in its box (a deep one): only its open box counts, never the cursor being at its place
   if (l.task === undefined || l.box) return false;
@@ -127,7 +151,9 @@ export function toggleLamp(view: EditorView, l: Lamp) {
   if (l.tab) { revealTab(l.talk); return; }
   // Phones and tablets: a discussion is read in its sheet or side panel; the cursor stays where it is
   if (platform.touch && inBox(l)) { view.dispatch({ effects: view.state.field(talkUi, false)?.open.includes(l.talk) ? foldTalk.of(l.talk) : openTalk.of(l.talk) }); return; }
-  if (showing(view, l)) {
+  // Its answer shows in the text (gray words, or its changes): the click goes on to the discussion
+  if (showing(view, l) && !view.state.field(talkUi, false)?.open.includes(l.talk) && l.kind !== "think") view.dispatch({ effects: openTalk.of(l.talk) });
+  else if (showing(view, l)) {
     view.dispatch({ effects: [foldTalk.of(l.talk), ...(l.task === undefined ? [] : [closeTask.of(l.task)])] });
   } else {
     const to = Math.min(l.to, view.state.doc.length);
@@ -171,8 +197,10 @@ class LampGroupWidget extends WidgetType {
     el.createEl("sup", { cls: "tl-lamp-n", text: String(this.lamps.length) });
     setTooltip(el, T(`这一行有 ${this.lamps.length} 段讨论`, `${this.lamps.length} discussions on this line`), { placement: "top" });
     el.setAttribute("role", "button");
+    if (canRemove()) rightClick(el, menu => { for (const l of this.lamps) menu.addItem(i => i.setTitle(T(`删除：${short(l.request, 30)}`, `Delete: ${short(l.request, 30)}`)).setIcon("trash-2").setWarning(true).onClick(() => askRemove({ talk: l.talk }))); });
     el.addEventListener("pointerdown", e => {
       e.preventDefault(); e.stopPropagation();
+      if (e.button) return;
       const menu = new Menu();
       for (const l of this.lamps) menu.addItem(i => i.setTitle(`${lampWord(l.kind)} · ${short(l.request, 30)}`).onClick(() => toggleLamp(view, l)));
       const r = el.getBoundingClientRect();
@@ -190,5 +218,5 @@ export function redrawLamps(views: Iterable<EditorView>) {
 
 /** What each setting is called. */
 export function lampShowLabel(show: LampShow): string {
-  return show === "all" ? T("全部显示", "Show all") : show === "open" ? T("只显示没完成、没读和没用的（默认）", "Only unfinished, unread and not used (default)") : T("全部隐藏", "Hide all");
+  return show === "all" ? T("全部", "All") : show === "open" ? T("没处理完的", "Still open") : T("不显示", "None");
 }

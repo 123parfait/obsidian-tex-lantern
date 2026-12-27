@@ -39,7 +39,11 @@ export interface AiUsage {
   times: number[];
   warm: number;
   cold: number;
+  /** Requests and tokens of each AI apart (ai/which.ts aiKey). What was sent before this was kept is in none of them. */
+  by: Record<string, AiShare>;
 }
+/** What one AI did today: requests, reported tokens, and the rough estimate for those without a report. */
+export interface AiShare { requests: number; tokens: number; rough: number }
 
 /** One day of the trend: how many suggestions were taken and how many of them needed AI. */
 export interface DayStat { day: string; accepted: number; acceptedAi: number; requests: number }
@@ -47,7 +51,7 @@ const KEEP_DAYS = 200;
 
 export const emptyUsage = (day = ""): AiUsage => ({
   day, requests: 0, auto: 0, failed: 0, cancelled: 0, modes: { quick: emptyMode(), deep: emptyMode() }, retries: 0, measured: 0, tokens: 0, cacheTokens: 0, rough: 0,
-  saved: { cache: 0, local: 0, memory: 0 }, kinds: {}, accepted: 0, acceptedAi: 0, times: [], warm: 0, cold: 0,
+  saved: { cache: 0, local: 0, memory: 0 }, kinds: {}, accepted: 0, acceptedAi: 0, times: [], warm: 0, cold: 0, by: {},
 });
 const KEEP_TIMES = 20;
 
@@ -62,6 +66,7 @@ export function readUsage(raw: unknown): AiUsage {
   const u: AiUsage = Object.assign(emptyUsage(), raw && typeof raw === "object" ? raw : {});
   u.saved = Object.assign({ cache: 0, local: 0, memory: 0 }, u.saved);
   u.kinds = Object.assign({}, u.kinds);
+  u.by = Object.assign({}, u.by);
   u.modes = { quick: Object.assign(emptyMode(), u.modes?.quick), deep: Object.assign(emptyMode(), u.modes?.deep) };
   if (typeof u.cancelled !== "number") u.cancelled = 0;
   u.times = Array.isArray(u.times) ? u.times.filter(t => typeof t === "number").slice(-KEEP_TIMES) : [];
@@ -140,10 +145,13 @@ export class UsageBook {
     if (days.length > KEEP_DAYS) days.splice(0, days.length - KEEP_DAYS);
   }
 
-  /** A request is about to be sent. */
-  sent(kind: AiKind, auto: boolean, retry = false) {
+  private share(ai: string): AiShare { return (this.today().by[ai] ??= { requests: 0, tokens: 0, rough: 0 }); }
+
+  /** A request is about to be sent. ai = which one it goes to (ai/which.ts). */
+  sent(kind: AiKind, auto: boolean, retry = false, ai = "") {
     const u = this.today();
     u.requests++;
+    if (ai) this.share(ai).requests++;
     if (auto) u.auto++;
     if (retry) u.retries++;
     if (kind !== "test" && !retry) (u.kinds[kind] ??= { asked: 0, accepted: 0 }).asked++;
@@ -152,8 +160,9 @@ export class UsageBook {
   }
 
   /** The provider refused before sending (busy with the previous one): take the count back. */
-  notSent(kind: AiKind, auto: boolean) {
+  notSent(kind: AiKind, auto: boolean, ai = "") {
     const u = this.today();
+    if (ai) { const s = this.share(ai); s.requests = Math.max(0, s.requests - 1); }
     u.requests = Math.max(0, u.requests - 1);
     if (auto) u.auto = Math.max(0, u.auto - 1);
     const k = u.kinds[kind];
@@ -166,15 +175,17 @@ export class UsageBook {
    * Tokens of a request: the program's own numbers, or a rough estimate when it reported none. Also for a request
    * that failed or was cancelled after the program had used some. kind = which AI task it was, if one.
    */
-  answered(usage: TokenUsage | null, prompt: string, reply: string, kind?: AiKind) {
+  answered(usage: TokenUsage | null, prompt: string, reply: string, kind?: AiKind, ai = "") {
     const u = this.today();
     if (usage) {
       const all = usage.input + usage.output + usage.cache;
       u.measured++; u.tokens += all; u.cacheTokens += usage.cache;
+      if (ai) this.share(ai).tokens += all;
       if (isTask(kind)) u.modes[kind].tokens += all;
     } else {
       const rough = roughTokens(prompt) + roughTokens(reply);
       u.rough += rough;
+      if (ai) this.share(ai).rough += rough;
       if (isTask(kind)) u.modes[kind].rough += rough;
     }
     this.changed();

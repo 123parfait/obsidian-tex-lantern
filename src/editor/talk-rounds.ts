@@ -4,9 +4,12 @@
 // Keys, once the cursor is in here (↑ from the line to ask in): the light goes through the chosen answer item by
 // item (editor/talk-pick.ts) and on into the rounds before and after it, then to the follow-ups that were not sent.
 // Nothing here moves by itself or waits for an animation.
+import { heldKeys } from "./key-table";
 import { needCard } from "./talk-need";
+import { otherHint } from "./talk-pick-keys";
 import type { EditorView } from "@codemirror/view";
 import { T } from "../i18n";
+import { lineIcon } from "./line-icon";
 import { answerBar, rewriteLine } from "./answer-bar";
 import { allIgnored, ignoreTouched } from "./talk-draft";
 import { platform } from "../platform";
@@ -90,7 +93,7 @@ function drawRound(c: Ctx, i: number, r: Round, last: boolean, full: boolean) {
   if (!tab && !(open && first)) {
     const q = row.createDiv({ cls: "tl-talk-q" });
     if (!first) q.createSpan({ cls: "tl-talk-asks", text: "↳ " + (open ? r.request || T("（接着写）", "(go on writing)") : oneLine(r.request || T("（接着写）", "(go on writing)"), 40)) });
-    if (!open) q.createSpan({ cls: "tl-talk-peek", text: (r.asked ? "💬 " : "") + peek(r.answer) });
+    if (!open) { const p = q.createSpan({ cls: "tl-talk-peek", text: peek(r.answer) }); if (r.asked) p.prepend(lineIcon("message-circle")); }
     const n = open ? 0 : keptCount(c.talk, r.answer);
     if (n) q.createSpan({ cls: "tl-talk-tag is-kept", text: T(`留了 ${n} 项`, `${n} kept`) });
     if (r.taken) q.createSpan({ cls: "tl-talk-tag", text: T("已在正文", "in the note") });
@@ -99,17 +102,18 @@ function drawRound(c: Ctx, i: number, r: Round, last: boolean, full: boolean) {
   if (r.quote) row.createDiv({ cls: "tl-talk-quoted", text: "❝ " + oneLine(r.quote, 120) });
   const a = row.createDiv({ cls: "tl-talk-a" });
   // A question of AI's is plain words, never something to put into the note
-  if (r.asked) { a.addClass("tl-talk-asked"); a.setText("💬 " + r.answer); if (last) needCard(c.host, c.talk, row); return; }
+  if (r.asked) { a.addClass("tl-talk-asked"); a.setText(r.answer); a.prepend(lineIcon("message-circle")); if (last) needCard(c.host, c.talk, row, c.dom); return; }
   const { items, drawn } = drawItems(a, r.answer, c.talk), marks = () => markAnswer(a, items, r, s => c.host.sources?.open(s));
   marks();
   if (r.marks) void drawn.then(marks);
-  sourceRows(row, r, c.host.sources);
+  // One line about the whole answer shares the row of the buttons (user 12-26); on a touch screen those have a row of their own
+  row.toggleClass("says-one", sourceRows(row, r, c.host.sources) && !platform.touch);
   const mark = actions(c, row.createDiv({ cls: "tl-talk-actions" }), a, i, r);
   mark();
   // where this round went into notes, one line each (found from what AI wrote in, never kept twice)
-  for (const u of c.host.used?.(c.view, c.talk, i) ?? []) {
+  for (const u of c.host.used?.(c.view.state, c.talk, i) ?? []) {
     const line = row.createDiv({ cls: "tl-talk-used", text: T("已插入 · ", "Put in · ") + u.where });
-    tap(line.createSpan({ cls: "tl-talk-link", text: T("跳过去", "Go there") }), () => u.go());
+    tap(line.createSpan({ cls: "tl-talk-link", text: T("跳过去", "Go there") }), () => u.go(c.view));
   }
   // The buttons follow what is selected (mouse, or a long press on a phone) and what is kept (Space)
   for (const on of ["mouseup", "touchend", "pointerup"]) a.addEventListener(on, () => window.setTimeout(() => { mousePicked(a, c.talk, r.answer); mark(); if (!platform.touch) selBar(c, row, a, i); }, 0)); // (a phone shows its own menu over selected words: ours is the row under the answer)
@@ -143,7 +147,7 @@ function drawHeld(c: Ctx) {
 }
 
 const KEYS_ROUND = () => T("↑↓ 选一轮 · Esc 回输入行", "↑↓ choose a round · Esc back to the line");
-const KEYS_HELD = () => T("Enter 重试 · E 编辑 · Delete 不问了 · Esc 回输入行", "Enter try again · E edit · Delete drop it · Esc back to the line");
+const KEYS_HELD = () => T("Enter 再问一次 · Delete 不问了 · ? 全部按键", "Enter try again · Delete drop it · ? all keys");
 
 function draw(dom: HTMLElement, body: HTMLElement, view: EditorView, talk: number, v: TalkView, host: TalkBlockHost, atEnd = false) {
   const c: Ctx = { dom, body, view, talk, v, host }, full = openInTab(c, atEnd);
@@ -163,9 +167,9 @@ function draw(dom: HTMLElement, body: HTMLElement, view: EditorView, talk: numbe
   }
   const keys = dom.querySelector<HTMLElement>(".tl-talk-roundkeys"), shown = v.rounds.find(r => r.shown);
   if (!keys || platform.touch) return;
-  if (onHeld.has(talk)) { keys.removeClass("is-all"); keys.setText(KEYS_HELD()); }
+  if (onHeld.has(talk)) otherHint(keys, KEYS_HELD(), heldKeys());
   else if (shown && !shown.asked) { const a = openAnswer(body); if (a) showHint(pickCtx(c, a, v.rounds.indexOf(shown))); }
-  else { keys.removeClass("is-all"); keys.setText(KEYS_ROUND()); }
+  else otherHint(keys, KEYS_ROUND());
   // What was looked at (Tab) belongs to the answer as it was drawn before
   dom.querySelector(".tl-talk-basket")?.remove();
 }

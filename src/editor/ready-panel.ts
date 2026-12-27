@@ -9,12 +9,12 @@ import { EditorView, Panel, ViewPlugin, ViewUpdate, showPanel } from "@codemirro
 import { T } from "../i18n";
 import { platform } from "../platform";
 import { PanelAct, ReadyItem, splitLine, toldLine, placeWords } from "./panel-dom";
-import { drawPanel } from "./panel-draw";
+import { listBar, drawPanel } from "./panel-draw";
 import { PanelHeight, clearStatusBar } from "./panel-height";
 import { EMPTY_PANEL, PanelState, bring, closePanel, labelOf, openPanel, syncReady } from "./panel-state";
 import { TalkBlockHost } from "./talk-block";
 import { PastList, type PastTab, pastHostOf } from "./past-panel";
-import { panelPinned, pinTalk } from "./panel-pin"; import { panelAct, panelKey } from "./panel-keys"; import type { Lamp } from "./lamps";
+import { panelPinned, pinTalk } from "./panel-pin"; import { help, panelAct, panelKey } from "./panel-keys"; import type { Lamp } from "./lamps";
 import { openTalk, talkBlocks, talkUi } from "./talk-ui";
 import { openTask, taskRev } from "./task-marks";
 const changed = (u: ViewUpdate, f: StateField<unknown>) => u.startState.field(f, false) !== u.state.field(f, false);
@@ -130,17 +130,19 @@ export class PanelCtl {
   /** The list on the tab that says the most: what waits for you, what is at work, else the earlier ones. */
   toList(t?: PastTab) { this.listOn = true; this.tab = t ?? this.firstTab(); this.list?.show(this.tab); }
   firstTab(noFresh = false): PastTab { const rows = this.view.state.facet(pastHostOf)?.rows(this.view) ?? [], has = (k: string[]) => rows.some(r => k.includes(r.kind)); return !noFresh && has(["fresh"]) ? "fresh" : has(["think", "fail"]) ? "think" : "past"; }
+  /** Something to show in a column: ready, and not open at its place already (then nothing in the panel could have the keys: the list does). */
+  private cols() { return this.items.some(i => !this.inline.includes(i.talk)); }
   /** A tab in the top row (or Tab in the list): 好了 brings the columns back when there are any. */
   showTab(t: PastTab) {
     const was = this.visible();
     this.tab = t;
-    if (t === "fresh" && this.items.length) { this.state = openPanel(this.state, this.inline); this.listOn = false; }
-    else { this.listOn = true; this.list?.show(t); }
+    if (t === "fresh" && this.cols()) { this.state = openPanel(this.state, this.inline); this.listOn = false; }
+    else { if (t === "fresh") this.state = closePanel(this.state); this.listOn = true; this.list?.show(t); }
     if (was !== this.visible()) this.show(this.visible()); else this.draw();
     window.setTimeout(() => { if (this.inList()) this.list?.focusSoon(); else this.focusActive(); }, 0);
   }
   /** The command, the right-click menu: up on the columns when something is ready, else on the list. */
-  openAll() { this.read(); if (this.items.length && !phoneSized(this.view)) { this.tab = "fresh"; this.open(); } else { const was = this.visible(); this.toList(); if (!was) this.show(true); else this.draw(); window.setTimeout(() => this.list?.focusSoon(), 0); } }
+  openAll() { this.read(); if (this.cols() && !phoneSized(this.view)) { this.tab = "fresh"; this.open(); } else { const was = this.visible(); this.state = closePanel(this.state); this.toList(); if (!was) this.show(true); else this.draw(); window.setTimeout(() => this.list?.focusSoon(), 0); } }
   private show(on: boolean) { window.setTimeout(() => { try { this.view.dispatch({ effects: showIt.of(on) }); if (on) this.clearBar(); } catch { /* closing */ } }, 0); }
 
   /** The bubble offers the panel now (then the AI key opens it); all the keys are shown (? shows and hides them, Esc hides them first). */
@@ -180,6 +182,7 @@ export class PanelCtl {
     const root = createDiv({ cls: "tl-panel" + (platform.touch ? " is-touch" : "") });
     this.root = root;
     root.addEventListener("keydown", this.key, true);
+    root.addEventListener("tl-keys", () => help(this, !this.help));
     this.height.edge(root.createDiv({ cls: "tl-panel-edge", attr: { "aria-label": T("拖动调高度，双击回到默认", "Drag to change the height, double-click for the default") } }), () => this.draw(), () => this.hide());
     // In the panel (reading, picking, the preview): it may take more of the editor; out of it, back to a quarter
     root.addEventListener("focusin", e => {
@@ -195,7 +198,7 @@ export class PanelCtl {
     const cols = root.createDiv({ cls: "tl-panel-cols" });
     splitLine(cols.createDiv({ cls: "tl-panel-split", attr: { "aria-label": T("拖动调两栏宽窄，双击回到一半一半", "Drag to change the two widths, double-click for half and half") } }), cols, () => this.root);
     const host = this.view.state.facet(pastHostOf), list = root.createDiv({ cls: "tl-past-list", attr: { tabindex: "0", role: "listbox", "aria-label": T("这篇笔记的讨论", "Discussions of this note") } });
-    this.list = host ? new PastList(this.view, host, list, { close: () => this.hide(), tab: t => this.showTab(t) }) : null;
+    this.list = host ? new PastList(this.view, host, list, { close: () => this.hide(), tab: t => this.showTab(t), changed: () => listBar(this) }) : null;
     if (this.listOn) this.list?.show(this.tab);
     root.createDiv({ cls: "tl-panel-keys" });
     root.createDiv({ cls: "tl-past-foot" }); // where they are kept: host.where(), when the list is drawn
@@ -209,7 +212,9 @@ export class PanelCtl {
   showing = "";
   height = new PanelHeight(this.view, () => this.root);
 
-  draw() { drawPanel(this); }
+  /** Drawing gives the keys back to a box that is built again: that is not you going into its column. */
+  drawing = false;
+  draw() { this.drawing = true; try { drawPanel(this); } finally { this.drawing = false; } }
 
   destroy() { ctls.delete(this.view); }
 }

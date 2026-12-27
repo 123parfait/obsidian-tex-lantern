@@ -8,7 +8,7 @@ import { selectionSuggestions } from "../features/intents";
 import { Ghost, setEffect, suggestOpen } from "./state";
 import { mayTakeSelectionKey } from "./guard";
 import { barOpen } from "./sel-bar";
-import { askBoxField } from "./ask-box";
+import { askingHere } from "./ask-box";
 
 const PAUSE = 700;
 
@@ -24,7 +24,7 @@ export function makeSelectionWatcher(plugin: SettingsCtx, field: StateField<Ghos
       this.timer = window.setTimeout(() => {
         this.timer = null;
         const st = this.view.state, now = st.selection.main;
-        if (now.from !== sel.from || now.to !== sel.to || st.field(field, false) || suggestOpen() || barOpen(st) || st.field(askBoxField, false)) return; // the toolbar says it, or a request is being written
+        if (now.from !== sel.from || now.to !== sel.to || st.field(field, false) || suggestOpen() || barOpen(st) || askingHere(st)) return; // the toolbar says it, or a request is being written
         if (!mayTakeSelectionKey(this.view, now.from, now.to)) return;
         if (contextAt(st.doc, now.from).zone !== "text") return; // not inside formulas or code
         const line = st.doc.lineAt(now.from);

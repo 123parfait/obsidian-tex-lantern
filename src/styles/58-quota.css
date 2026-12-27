@@ -1,0 +1,56 @@
+/* The 「额度」 card above the light: after the pictures the user agreed to (12-27) */
+.tl-quota {
+  position: fixed; z-index: var(--layer-menu, 65); width: 336px; max-width: calc(100vw - 16px); padding: 16px 18px; overflow-y: auto;
+  box-sizing: border-box; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.12); color: var(--text-normal); font-size: 14px; line-height: 1.5; outline: none;
+  --tl-quota-in: var(--background-secondary); --tl-quota-track: var(--background-modifier-border);
+  --tl-quota-low: color-mix(in srgb, var(--color-orange, #e08a2c) 78%, black);
+}
+.theme-dark .tl-quota { background: var(--background-secondary); --tl-quota-in: var(--background-primary); --tl-quota-low: var(--color-orange, #e9973f); }
+.tl-quota.is-sheet { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); margin: 0 auto; max-height: 80vh; }
+.tl-quota-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.tl-quota-name { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-quota-tag { font-size: 12px; color: var(--text-accent); background: color-mix(in srgb, var(--interactive-accent) 13%, transparent); padding: 1px 7px; border-radius: 5px; white-space: nowrap; }
+.tl-quota-gap { flex: 1; }
+.tl-quota-gray { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.tl-quota :is(.tl-quota-gray.is-under, .tl-quota-part > .tl-quota-gray) { white-space: normal; }
+.tl-quota-gray.is-under { margin-top: 3px; }
+.tl-quota-gray.is-title { margin-bottom: 5px; }
+.tl-quota-act { cursor: pointer; border-radius: 6px; }
+.tl-quota-again { display: inline-flex; color: var(--text-muted); padding: 3px; margin: -3px; }
+.tl-quota :is(.tl-quota-again, .tl-quota-chevron, .tl-quota-out) svg { width: 14px; height: 14px; stroke-width: 1.75px; }
+.tl-quota-again.is-busy svg { animation: tl-spin 1s linear infinite; }
+.tl-quota-again:is(.is-active, :hover) { color: var(--text-accent); }
+.tl-quota-window + .tl-quota-window { margin-top: 14px; }
+.tl-quota-line { display: flex; justify-content: space-between; align-items: baseline; }
+.tl-quota-left { font-weight: 700; }
+.tl-quota-left.is-low { color: var(--tl-quota-low); }
+.tl-quota-left.is-plain { font-weight: inherit; }
+.tl-quota-bar { height: 6px; border-radius: 3px; background: var(--tl-quota-track); margin: 6px 0 5px; overflow: hidden; }
+.tl-quota-fill { height: 100%; border-radius: 3px; background: var(--interactive-accent); }
+.tl-quota-fill.is-low { background: var(--color-orange, #e08a2c); }
+.tl-quota-bar.is-small { width: 56px; height: 5px; margin: 0; flex: none; }
+.tl-quota-big { font-size: 28px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.tl-quota-big + .tl-quota-bar { margin-top: 8px; }
+/* Two windows, or one amount: what usually comes */
+.tl-quota-wait { min-height: 126px; color: var(--text-muted); font-size: 12px; }
+.tl-quota-wait.is-short { min-height: 53px; }
+.tl-quota-part { border-top: 1px solid var(--background-modifier-border); margin-top: 16px; padding-top: 12px; }
+.tl-quota-part.is-tight { padding-top: 6px; }
+.tl-quota-row { display: flex; align-items: center; gap: 9px; padding: 6px 8px; margin: 0 -8px; white-space: nowrap; }
+.tl-quota-chevron { display: inline-flex; color: var(--text-muted); }
+.tl-quota-row:is(.is-active, :hover) { background: var(--background-modifier-hover); }
+.tl-quota-inner { background: var(--tl-quota-in); border-radius: 9px; padding: 12px 13px; margin: 4px 0 2px; }
+.tl-quota-switch { margin-top: 13px; padding: 5px; text-align: center; font-weight: 500; border: 1px solid var(--background-modifier-border); background: var(--background-primary); border-radius: 7px; }
+.theme-dark .tl-quota-switch { background: var(--background-secondary); }
+.tl-quota-switch:is(.is-active, :hover) { border-color: var(--interactive-accent); color: var(--text-accent); }
+.tl-quota-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; font-size: 13px; color: var(--text-accent); }
+.tl-quota-link:is(.is-active, :hover) { text-decoration: underline; }
+.tl-quota-out { display: inline-flex; }
+.tl-quota-use { display: grid; grid-template-columns: 1fr auto 104px; gap: 10px; align-items: baseline; font-size: 13px; padding: 2px 0; }
+.tl-quota-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .tl-quota-again.is-busy svg { animation: none; } }
+/* Fingers need more room */
+.tl-quota.is-sheet .tl-quota-row { padding-block: 10px; }
+.tl-quota.is-sheet .tl-quota-switch { padding: 9px; }
+.tl-quota.is-sheet .tl-quota-again { padding: 9px; margin: -9px; }

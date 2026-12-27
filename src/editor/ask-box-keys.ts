@@ -1,7 +1,7 @@
 // Typing in the request box (ask-box-dom.ts): one more sign, an input method, and what the keys do.
 import { closeBox, modeEffect } from "./ask-box";
-import type { Live } from "./ask-box-dom";
-import { draftOf, onlySigns, setDraft } from "./ask-drafts";
+import { type Live, keepDraft } from "./ask-box-dom";
+import { draftOf } from "./ask-drafts";
 import { signsOf } from "./ask-sign";
 import { imeKey } from "./ime";
 
@@ -43,7 +43,7 @@ function typing({ view, host, c, cur, fit }: Live) {
     else if (allSigns && cur()?.deep && v.length <= 3) input.value = "";
     fit();
     say.setText("");
-    if (!onlySigns(input.value)) setDraft(c.note, input.value);
+    keepDraft(c, cur()?.deep);
     c.found?.update(input.value, c.scope);
     c.row?.redraw();
   };
@@ -76,9 +76,14 @@ function keydown({ view, c, cur, peek }: Live, { send, useDraft }: KeyActs) {
       if (b.quiet) return; // opened by the ✦ button: nothing typed to take back
       if (b.deep) view.dispatch({ effects: modeEffect.of({ id: b.id, deep: false, typed: b.typed.slice(0, -1) }) });
       else closeBox(view, "one");
-    } else if (e.key === "ArrowUp" && !mod && input.value === "" && draftOf(c.note)) {
+    } else if (e.key === "ArrowUp" && !mod && input.value === "" && draftOf(c.note, c.id)) {
       e.preventDefault();
       useDraft();
+    } else if (e.key === "ArrowDown" && !mod && !e.shiftKey && input.selectionStart === input.selectionEnd) {
+      // ↓ at the end of the question, or where it cannot move the cursor any more: onto the notes that could go along
+      const at = input.selectionStart;
+      if (at === input.value.length) { if (c.row?.toNotes?.()) e.preventDefault(); return; }
+      window.setTimeout(() => { if (input.selectionStart === at && input.ownerDocument.activeElement === input) c.row?.toNotes?.(); }, 0);
     }
   });
 }

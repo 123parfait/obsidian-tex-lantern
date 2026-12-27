@@ -60,7 +60,7 @@ export const sentFiles = (files: readonly Attached[] | undefined): Sent[] => (fi
 export function sentEarlier(sources: readonly Source[], now: readonly Sent[], note: string): Sent[] {
   const by = new Map<string, Source[]>();
   for (const s of sources) {
-    if (s.check !== "same" || !s.quote || now.some(x => x.path === s.path && x.text.includes(s.quote))) continue;
+    if ((s.check !== "same" && s.check !== "found") || !s.quote || now.some(x => x.path === s.path && x.text.includes(s.quote))) continue;
     const key = s.path + "\n" + (s.heading ?? ""), list = by.get(key) ?? [];
     if (!list.some(x => x.quote === s.quote)) list.push(s);
     by.set(key, list);

@@ -1,6 +1,7 @@
 // "Recent discussions" (command palette): the deep discussions kept on this device, newest first, searched by what
 // was asked and what came back. Choosing one opens its note at its place: its request line (the discussion box opens),
 // or the answer you took from it. Nothing is sent.
+import { roundCount } from "../discuss/round-count";
 import { App, MarkdownView, SuggestModal, TFile } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import type { KeptTalk } from "../discuss/history";
@@ -8,7 +9,7 @@ import { openTask } from "../editor/task-marks";
 import { openTalk } from "../editor/talk-ui";
 import type { TaskService } from "../services/task-service";
 import { T } from "../i18n";
-import { FREE_NOTE } from "../discuss/free-note";
+import { FREE_NOTE, noPlaceWords } from "../discuss/free-note";
 
 /** Opens a kept discussion in its tab (set by ui/talk-tab-open.ts): for those with no place to go to. */
 let keptOpener: ((key: string) => void) | null = null;
@@ -29,9 +30,9 @@ export function ago(ms: number, now = Date.now()): string {
 
 /** The second line of an entry: its note, when, how many rounds, and whether an answer waits. */
 export function aboutKept(t: KeptTalk, now = Date.now()): string {
-  const name = t.note.startsWith(FREE_NOTE) ? T("没有关联笔记", "no note") : t.note.replace(/^.*\//, "").replace(/\.md$/i, "") + (t.lost ? T("（原文位置已失效）", " (place gone)") : "");
+  const name = t.note.startsWith(FREE_NOTE) ? T("没有关联笔记", "no note") : t.note.replace(/^.*\//, "").replace(/\.md$/i, "") + (t.lost ? T(`（${noPlaceWords(t)}）`, ` (${noPlaceWords(t)})`) : "");
   const answers = t.rounds.filter(r => !r.asked), waits = answers.length > 0 && !answers[answers.length - 1].taken;
-  return [name, ago(t.usedAt, now), T(`${t.rounds.length} 轮`, t.rounds.length === 1 ? "1 round" : `${t.rounds.length} rounds`), waits ? T("答案在等你", "answer waiting") : T("已放进正文", "in the note")].join(" · ");
+  return [name, ago(t.usedAt, now), T(`${roundCount(t.rounds)} 轮`, roundCount(t.rounds) === 1 ? "1 round" : `${roundCount(t.rounds)} rounds`), waits ? T("答案在等你", "answer waiting") : T("已放进正文", "in the note")].join(" · ");
 }
 
 export class RecentTalksModal extends SuggestModal<KeptTalk> {

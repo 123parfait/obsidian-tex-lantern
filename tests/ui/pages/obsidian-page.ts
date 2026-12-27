@@ -43,8 +43,12 @@ export class Plugin {
   registerView(type: string, make: (leaf: any) => any) { ((window as any).__viewMakers ??= {})[type] = make; }
 }
 // The few pictures our touch buttons use, drawn like Obsidian's (Lucide); any other name draws nothing
-const SHAPES: Record<string, string> = { ellipsis: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', "arrow-up": '<path d="m5 12 7-7 7 7M12 19V5"/>',
+const SHAPES: Record<string, string> = { "trash-2": '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>', ellipsis: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', "arrow-up": '<path d="m5 12 7-7 7 7M12 19V5"/>',
   square: '<rect width="14" height="14" x="5" y="5" rx="2"/>', "panel-right": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>', "panel-bottom": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>',
+  pin: '<path d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+  "file-text": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v5h6M16 13H8M16 17H8M10 9H8"/>', "message-circle": '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  gauge: '<path d="m12 14 4-4M3.34 19a10 10 0 1 1 17.32 0"/>', "refresh-cw": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/>',
+  "chevron-right": '<path d="m9 18 6-6-6-6"/>', "chevron-down": '<path d="m6 9 6 6 6-6"/>', "arrow-up-right": '<path d="M7 7h10v10M7 17 17 7"/>',
   paperclip: '<path d="m16 6-8.4 8.6a2 2 0 0 0 2.8 2.8l8.4-8.6a4 4 0 1 0-5.6-5.6l-8.4 8.5a6 6 0 1 0 8.5 8.5l8.4-8.5"/>' };
 export const setIcon = (el: HTMLElement, name: string) => { if (SHAPES[name]) el.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SHAPES[name]}</svg>`; };
 export const normalizePath = (p: string) => p;
@@ -109,7 +113,7 @@ export class Menu {
     else return;
     e.preventDefault(); e.stopPropagation();
   };
-  addItem(f: (i: any) => void) { const it: any = { title: "", cb: () => {}, checked: false }; const api: any = { setTitle: (t: string) => { it.title = t; return api; }, setIcon: () => api, setChecked: (c: boolean) => { it.checked = !!c; return api; }, setSection: () => api, setDisabled: (d: boolean) => { it.off = d; return api; }, onClick: (cb: () => void) => { it.cb = cb; return api; } }; f(api); this.items.push(it); return this; }
+  addItem(f: (i: any) => void) { const it: any = { title: "", cb: () => {}, checked: false }; const api: any = { setTitle: (t: string) => { it.title = t; return api; }, setIcon: () => api, setChecked: (c: boolean) => { it.checked = !!c; return api; }, setSection: () => api, setWarning: () => api, setDisabled: (d: boolean) => { it.off = d; return api; }, onClick: (cb: () => void) => { it.cb = cb; return api; } }; f(api); this.items.push(it); return this; }
   addSeparator() { this.items.push({ title: "—", cb: () => {}, checked: false }); return this; }
   onHide(f: () => void) { this.hides.push(f); return this; }
   draw() { if (!this.el) return; this.el.querySelectorAll(".menu-item").forEach((d, i) => d.classList.toggle("selected", i === this.at)); }

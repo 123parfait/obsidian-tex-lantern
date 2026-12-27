@@ -28,6 +28,12 @@ eq("increase → decrease", importantOf("the error increases", "the error decrea
 eq("plain wording: nothing to check", importantOf("这个方法很好", "这种方法不错"), []);
 eq("three Chinese numerals", importantOf("用了三次", "用了五次"), ["数字"]);
 
+const whyOf = (o: string, n: string) => changesOf(o, n).changes.map(x => x.why);
+eq("only the unit of a number changed, in a whole sentence (12-26: it was not said)", [["粉 15 克，热水 240 毫升，一共冲了两次。", "粉 15 毫升，热水 240 毫升，一共冲了两次。"], ["电流 10 A，电压 5 V，正常工作。", "电流 10 mA，电压 5 V，正常工作。"], ["水温 92 ℃，很好喝，下次再来。", "水温 92 ℉，很好喝，下次再来。"], ["浓度 10 g/L，正常，可以继续用。", "浓度 10 mg/L，正常，可以继续用。"]].map(([a, b]) => whyOf(a, b)), Array(4).fill([["单位"]]));
+eq("a Chinese number with its unit", whyOf("用了三克糖，味道还可以，比较甜。", "用了五克糖，味道还可以，比较甜。"), [["数字"]]);
+eq("two numbers changed places", importantOf("粉 15 g，水 240 g", "粉 240 g，水 15 g"), ["数字"]);
+eq("a word beside a number changed: nothing to check", whyOf("粉 15 g 刚好，水温也合适，很好喝。", "粉 15 g 正好，水温也合适，很好喝。"), [[]]);
+
 // a long rewrite never hangs or eats memory: past the budget it is one change for the whole
 {
   const words = (k: number) => Array.from({ length: 6000 }, (_, i) => `w${(i * k) % 997}`).join(" ");
@@ -39,10 +45,13 @@ eq("three Chinese numerals", importantOf("用了三次", "用了五次"), ["数�
   eq("a long text with one change: the same start and end are skipped, one change", [one.whole, one.changes.length, one.changes[0]?.insert], [false, 1, "WORD"]);
 }
 
-// 看对照: the sentence of the change, before and after
+// The digits stay, but they are said of something else now (testing 12-27, t-patch 0115: two Tabs and it was in)
 {
-  const { sentenceOf } = await import("../src/editor/review-bar");
-  const text = "第一句。实验表明准确率为 94.2%，高于基线。最后一句。";
-  const at = text.indexOf("94.2%");
-  eq("看对照: only the sentence of the change, old and new", sentenceOf(text, at, at + 5, "95.2%"), { before: ["实验表明准确率为 ", "94.2%", "，高于基线。"], after: ["实验表明准确率为 ", "95.2%", "，高于基线。"] });
+  const why = (o: string, n: string) => changesOf(o, n).changes.some(x => x.why.length);
+  eq("每公斤 → 每斤, 每小时 60 km → 一共 60 km, a 每杯 dropped, 每天 and 每周 changed round: to be looked at", [["苹果每公斤 10 元，很新鲜。", "苹果每斤 10 元，很新鲜。"], ["车速每小时 60 km，平稳。", "一共 60 km，平稳。"], ["每杯 15 g，喝了 2 杯。", "15 g，喝了 2 杯。"], ["每天跑 5 km，每周骑 20 km。", "每周跑 5 km，每天骑 20 km。"], ["每天跑 5 km，感觉不错。", "跑 5 km，感觉不错。"], ["| 每天 | 5 km |", "| 每周 | 5 km |"]].filter(([o, n]) => !why(o, n)), []);
+  eq("the same said in other words: an ordinary change", [["苹果每公斤 10 元，很新鲜。", "苹果每公斤 10 元，特别新鲜。"], ["每天跑 5 km，很累。", "每天跑 5 km，有点累。"], ["每星期跑 5 km，很累。", "每周跑 5 km，很累。"]].filter(([o, n]) => why(o, n)), []);
+  const long = "每天跑 5 km，每周骑 20 km。\n".repeat(400), t = performance.now(), x = changesOf(long, long.replace("每天跑", "每周跑")).changes, took = performance.now() - t;
+  console.log(`  (12,000 characters: ${Math.round(took)} ms)`);
+  fast("a long text is looked at line by line", took < 1500);
+  eq("…and found there too", x.map(c => c.why), [["数字"]]);
 }

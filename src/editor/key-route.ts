@@ -18,8 +18,10 @@
 //   Enter     1 word confirmed · 2 picking an answer: take it; a sentence being edited: back to picking; the
 //             request box / ask line: send; a menu: choose · 3, 4, 5 Obsidian: Enter never takes gray text
 //   lantern   1 nothing · 2 the box's own · 3 nothing · then by what is there: text selected → the selection
-//   key       toolbar; at a discussion → into it; a ready discussion offered → the panel; nothing selected →
+//   key       toolbar; a question not sent yet → back into it; at a discussion → into it; a ready discussion offered → the panel; nothing selected →
 //             the lantern menu (the same as the lantern on an empty line). It never asks AI by itself.
+//   Boxes, lists and windows of TeX Lantern share four keys (user 12-26: no extra ones): the arrows move, Enter does
+//   it, Esc goes back, Delete takes away (a discussion: asked first). key-table.ts lists them where you are.
 import type { EditorView } from "@codemirror/view";
 
 export type KeyOwner = "ime" | "box" | "edit" | "ghost" | "native";

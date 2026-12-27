@@ -45,7 +45,7 @@ function escKeys(plugin: TaskKeysCtx) {
       view.dispatch({ effects: [clearEffect.of(null), closeTask.of(id), ...(talk === undefined ? [] : [foldTalk.of(talk)])] });
       return true;
     }
-    if (gentle) return false;
+    if (gentle || (s.id === "task-run" && m?.point)) return false; // (being written: only its lantern shows, nothing here to close; 停止 is in its box)
     // A change being typed on an answer: the change goes, the answer shows again
     if ((s.id === "task-change" || s.id === "task-change-go") && m && m.base !== undefined) { view.dispatch({ changes: { from: m.base, to: m.to }, userEvent: "delete" }); return true; }
     // Waiting, working or failed: cancelled. A change to an answer only stops that change
@@ -56,12 +56,16 @@ function escKeys(plugin: TaskKeysCtx) {
     return true;
   };
 
-  /** Esc once more on an answer you closed: you are done with it. */
+  /**
+   * Esc once more on an answer you closed: you are done looking at it. One asked from the box stays all the same, with
+   * its 灯痕 and in the list (Esc goes back, only 删除 removes, and that asks first). The text it was about is not selected again: the next key would replace it.
+   */
   const escClosed = (view: EditorView): boolean => {
     const id = view.state.field(closedTask, false);
     if (id === null || id === undefined || !mayTakeKey(view)) return false;
     const m = markOf(view, id);
     if (!m) return false;
+    if (m.point && plugin.tasks.board.get(id)?.versions.length) return false;
     plugin.tasks.cancel(id);
     if (m.sel !== undefined) exitRequest(view, m.sel, m.from, m.to); // the text you selected is back as it was
     return true;
@@ -78,10 +82,11 @@ function openBoxKeys(plugin: TaskKeysCtx) {
   const openBox = (view: EditorView): number | undefined => {
     if (!view.state.selection.main.empty || !mayTakeKey(view)) return undefined;
     const talk = talkAt(view.state, id => plugin.tasks.board.get(id)?.talk, t => plugin.tasks.desk.view(t));
-    return talk !== undefined && view.state.field(talkUi, false)?.open.includes(talk) ? talk : undefined;
+    const ui = view.state.field(talkUi, false);
+    return talk !== undefined && ui?.open.includes(talk) && ui.aside !== talk ? talk : undefined;
   };
   const foldOpen = (view: EditorView): boolean => {
-    const talk = openBox(view);
+    const talk = openBox(view) ?? (mayTakeKey(view) ? view.state.field(talkUi, false)?.aside : undefined); // (one standing aside: from anywhere in the note)
     if (talk === undefined) return false;
     view.dispatch({ effects: foldTalk.of(talk) });
     return true;

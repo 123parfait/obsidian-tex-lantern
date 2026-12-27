@@ -4,7 +4,7 @@
 // message of its own (try again, edit, drop): the line you are typing is never overwritten. All notes are made up.
 import { eq } from "./harness";
 import { setup, tick } from "./task-kit";
-import { talkStatus } from "../src/editor/talk-block";
+import { talkStatus } from "../src/editor/talk-status";
 import { talkBlocks } from "../src/editor/talk-ui";
 import { lampsIn, talkBlockHost } from "../src/services/task-hosts";
 import { joinQuotes, QUOTES_MAX } from "../src/context/quotes";
@@ -48,6 +48,33 @@ await (async () => {
     eq("put over: the discussion is reached from the new answer, only that round says it is in the note", [e.anchors.length, e.doc.slice(e.anchors[0].from, e.anchors[0].to), tasks.desk.view(talk).rounds.map(r => r.taken)], [1, "Red apples.", [false, false, true]]);
     e.undo();
     eq("put over: one undo gives the old answer back, and the discussion is still there", [e.doc === taken, e.anchors.map(a => e.doc.slice(a.from, a.to))], [true, ["Apples are red."]]);
+    await tick();
+    const inNote = () => tasks.desk.view(talk).rounds.map(r => r.taken);
+    eq("put over, undone: the old round is the one in the note again; done again: the new one", [inNote(), e.redo(), await tick(), inNote()], [[true, false, false], true, undefined, [false, false, true]]);
+  }
+
+  // Put in, asked again, the new round put in too (12-26: that second time was not written down, so after a restart
+  // the discussion came back as an answer still waiting)
+  for (const how of ["over", "below"] as const) {
+    const k = setup(), e = k.editor("Fruit.\n\nafter", 6);
+    await k.tasks.loadHistory();
+    k.tasks.sendAt(e.view, 6, "one line", true);
+    const box = talkBlockHost(k.tasks), talk = k.tasks.board.list()[0].talk;
+    k.sent[0].ok("Apples are red."); await tick();
+    box.insert(e.view, talk); await tick();
+    if (how === "below") e.v.dispatch({ changes: { from: e.doc.indexOf("Apples are"), to: e.doc.indexOf("Apples are") + 10, insert: "Apples seem" }, userEvent: "input.type" });
+    box.followUp(e.view, talk, "shorter"); await tick();
+    k.sent[1].ok("Red apples."); await tick(); await tick();
+    eq(`second time (${how}): it goes in`, [box.insert(e.view, talk), e.doc.includes("Red apples."), e.doc.includes("Apples ")], [true, true, how === "below"]);
+    await tick(); await k.tasks.history.flush();
+    const note = e.doc, two = setup();
+    two.hist.text = k.hist.text;
+    k.tasks.stop();
+    await two.tasks.loadHistory();
+    const back = two.editor(note, 0); await tick();
+    const t = two.tasks.talks.list()[0];
+    eq(`second time (${how}): after a restart both rounds are as they were, nothing waits`, [t?.rounds.map(r => r.taken), back.anchors.length, two.tasks.board.list().map(x => x.state)], [how === "over" ? [false, true] : [true, true], 1, []]);
+    two.tasks.stop();
   }
 
   // A follow-up that fails stays in the discussion as a message of its own; the line you are typing is never touched

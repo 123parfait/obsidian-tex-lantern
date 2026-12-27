@@ -4,6 +4,7 @@ import type { PanelAct } from "./panel-dom";
 import { PANEL_KEYS, bring, closeOne, minimize, talkOfNum, toggleZoom } from "./panel-state";
 import type { PanelCtl } from "./ready-panel";
 import { pastHostOf } from "./past-panel";
+import { isHelp, typedKey } from "./ime";
 
 /**
  * The panel's own keys, before the box's (digits, letters and Alt+↑↓ only while you pick in it: never while you
@@ -11,21 +12,22 @@ import { pastHostOf } from "./past-panel";
  * the answers → the panel closes.
  */
 export function panelKey(c: PanelCtl, e: KeyboardEvent) {
-  if (e.isComposing || e.key === "Process" || c.inList()) return; // the list has keys of its own (editor/past-panel.ts)
+  if (e.isComposing || e.key === "Process" && !isHelp(typedKey(e)) || c.inList()) return; // the list has keys of its own (editor/past-panel.ts)
   const el = e.target as HTMLElement | null, typing = !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.isContentEditable);
   const stop = () => { e.preventDefault(); e.stopPropagation(); };
+  if (c.help && e.key === "Escape") { stop(); help(c, false); return; }
   if (typing) {
     if (e.key === "Escape" && el?.hasClass("tl-talk-input")) { stop(); el.closest(".tl-talk")?.querySelector<HTMLElement>(".tl-talk-body")?.focus({ preventScroll: true }); }
     return;
   }
-  if (e.ctrlKey || e.metaKey) return;
+  if (e.ctrlKey || e.metaKey || el?.closest(".tl-talk-need")) return; // what AI asks for has keys of its own (talk-need.ts)
   const p = c.state, t = p.active, inl = c.inline;
   if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { stop(); c.height.resize(e.key === "ArrowUp" ? 1 : -1, c.help); return; }
   if (e.altKey || e.shiftKey && e.key.length > 1) return;
   if (e.key.toLowerCase() === "l") { stop(); c.showTab(c.firstTab(true)); return; }
   const n = /^[1-9]$/.test(e.key) ? Number(e.key) : /^Digit[1-9]$/.test(e.code) && !e.shiftKey ? Number(e.code.slice(5)) : 0;
   if (n && n <= PANEL_KEYS) { const talk = talkOfNum(p, n); stop(); if (talk !== undefined) { if (inl.includes(talk)) c.jump(talk); else { c.set(bring(p, talk, inl)); c.focusActive(); } } return; }
-  if (e.key === "?" || e.key === "Escape" && c.help) { stop(); c.help = e.key === "?" && !c.help; c.height.forget(); c.draw(); return; }
+  if (isHelp(typedKey(e))) { stop(); help(c, !c.help); return; }
   if (t === null) return;
   const k = e.key.toLowerCase();
   if (k === "f") { stop(); c.set(toggleZoom(p, t)); c.focusActive(); }
@@ -38,6 +40,9 @@ export function panelKey(c: PanelCtl, e: KeyboardEvent) {
     stop(); c.hide();
   }
 }
+
+/** The table of all its keys, up or away (?, also in an empty line to ask in; user 12-26: one table, as wide as the panel). */
+export function help(c: PanelCtl, on: boolean) { c.help = on; c.height.forget(); c.draw(); }
 
 /** A click in the panel. */
 export function panelAct(c: PanelCtl, a: PanelAct) {

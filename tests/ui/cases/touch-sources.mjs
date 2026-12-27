@@ -1,8 +1,8 @@
 // What an answer rests on (0.5.3), on a phone: each source is a row of its own with its sentence under it, and a tap
 // goes there; the small number in a sentence has its own tap (the sentence itself is picked by one); a finger that
-// starts on a row still scrolls. A quick answer has its line above the keyboard's bar.
+// starts on a row still scrolls. A quick answer stands above the keyboard's bar.
 // variants: zh en dark
-import { start } from "../kit.mjs";
+import { giveFound, start } from "../kit.mjs";
 import { touchScreen } from "../touch.mjs";
 const kit = await start("plugin", { width: 390, height: 780, isMobile: true, hasTouch: true });
 const { page, L, sleep, eq, ok, EN, cdp, finish } = kit;
@@ -12,7 +12,7 @@ await L("aiOn");
 const H = "手冲三次，萃取率 19.8%、20.1%、20.4%。", P = "法压壶四分钟，萃取率 18.6%。";
 await L("vault", [{ path: "手冲记录.md", text: "# 3 月测试\n\n" + H, headings: ["3 月测试"] }, { path: "法压壶记录.md", text: "# 4 月测试\n\n" + P, headings: ["4 月测试"] }]);
 const doc = "冲煮小结\n\n这个月试了两种方法。\n\n";
-const type = async (sign, q) => { await L("set", doc); await sleep(100); await page.focus(".cm-content"); await L("cur", await L("len")); await page.keyboard.type(sign); await sleep(250); await page.keyboard.type(q); await sleep(900); await S.tap(".tl-comp-go"); await sleep(500); };
+const type = async (sign, q) => { await L("set", doc); await sleep(100); await page.focus(".cm-content"); await L("cur", await L("len")); await page.keyboard.type(sign); await sleep(250); await page.keyboard.type(q); await sleep(900); await giveFound(page); await S.tap(".tl-comp-go"); await sleep(500); };
 const nOf = async name => new RegExp(`\\[(\\d+)\\] the note "${name}"`).exec((await L("sentAll")).at(-1))?.[1];
 const swipe = async (x, y, by) => { const p = y => [{ x, y }]; await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: p(y) }); for (let i = 1; i <= 6; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: p(y + by * i / 6) }); await sleep(16); } await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(400); };
 
@@ -20,12 +20,10 @@ await type(";;", "手冲 法压 萃取率 做成表");
 let a = await nOf("手冲记录"), b = await nOf("法压壶记录");
 await L("ok", "做成表", `| 方法 | 萃取率 |\n|---|---|\n| 手冲 | 20.1% |\n| 法压壶 | 18.6% |\n<src n="${a}">${H}</src><calc>(19.8% + 20.1% + 20.4%) / 3 = 20.1%</calc><src n="${b}">${P}</src>`); await sleep(400);
 await page.focus(".cm-content"); await L("cur", await L("len")); await sleep(400);
-eq(";; the line under the preview", (await L("q", ".tl-src-quick"))[0], EN ? "✓Same as in the notes《手冲记录》《法压壶记录》" : "✓和原文一致《手冲记录》《法压壶记录》");
-const line = await S.rect(".tl-src-quick"), bar = await S.rect(".tl-bar");
-ok("…all of it above the bar", !!line && !!bar && line.b <= bar.t + 1 && line.l >= 0 && line.r <= 390, [line, bar]);
+eq(";; the table is drawn once, nothing said when all is well", [await S.count(".tl-ans-under table"), (await L("q", ".tl-ans-line, .tl-hint")).filter(Boolean)], [1, []]);
+const drawn = await S.rect(".tl-ans-under"), bar = await S.rect(".tl-bar");
+ok("…it stands above the bar", !!drawn && !!bar && drawn.b <= bar.t + 1 && drawn.l >= 0 && drawn.r <= 390, [drawn, bar]);
 await page.shot("1-quick");
-await S.tap(".tl-src-quick .tl-src-name", "法压壶"); await sleep(300);
-eq("…a tap on a note goes to the sentence", (await L("opened")).at(-1), "法压壶记录.md → " + P);
 
 await type(";;;", "手冲 法压 萃取率 差在哪");
 a = await nOf("手冲记录"); b = await nOf("法压壶记录");

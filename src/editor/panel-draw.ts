@@ -1,9 +1,12 @@
 // What the panel of discussions shows (editor/ready-panel.ts keeps its state): the top row, the columns with their
 // titles, or the list. Drawn again in place: a column that stays is never made anew, what you typed in it stays put.
+import { roundCount } from "../discuss/round-count";
 import { T } from "../i18n";
+import { platform } from "../platform";
 import { PANEL_SPLIT_KEY, clampSplit, colStatus, colsCss, drawBar, drawOneLine, drawColHead, keysLine } from "./panel-dom";
 import { columns } from "./panel-state";
-import { boxFor, talkStatus } from "./talk-block";
+import { boxFor } from "./talk-block";
+import { talkStatus } from "./talk-status";
 import { pastHostOf } from "./past-panel";
 import { panelPinned } from "./panel-pin"; import { toggleLamp } from "./lamps";
 import type { PanelCtl } from "./ready-panel";
@@ -14,12 +17,13 @@ const NARROW = 660; // under this width of the editor only one column is shown
 const doingOf = (c: PanelCtl, talk: number): { status: string; say: string; busy: boolean; running: boolean } => {
   const v = c.host.view(talk), l = v.live, busy = !!l && (l.state === "running" || l.state === "queued");
   const doing = l && l.state !== "ready" ? talkStatus(v) : v.asks || l?.asked ? T("AI 在问你", "AI asks you") : "";
-  return { status: colStatus(v.rounds.length, doing, busy), say: busy ? doing : "", busy, running: l?.state === "running" };
+  return { status: colStatus(roundCount(v.rounds), doing, busy), say: busy ? doing : "", busy, running: l?.state === "running" };
 };
 
 /** What the top row says: the tab, how many in each, pinned. */
 function topRow(c: PanelCtl, cols: boolean) {
-  const l = c.list, ready = c.items.filter(i => !i.live).length; l?.refresh(false);
+  // (each one is counted once: while the list shows, by the tab it stands in there; with the columns, what they hold is 好了)
+  const l = c.list, ready = cols ? c.items.filter(i => !i.live).length : 0; l?.refresh(false);
   return { tab: cols ? "fresh" as const : c.tab, cols, pinned: panelPinned(), exp: !!c.view.state.facet(pastHostOf)?.exportAll,
     counts: { think: l?.count("think") ?? 0, fresh: Math.max(ready, l?.count("fresh") ?? 0), past: l?.count("past", cols ? new Set(c.items.filter(i => !i.live).map(i => i.talk)) : undefined) ?? 0 } };
 }
@@ -36,15 +40,20 @@ function heads(c: PanelCtl) {
   }
 }
 
+/** The top row while the list shows (also after a discussion went: how many there are in each tab). */
+export function listBar(c: PanelCtl) {
+  const bar = c.root?.querySelector<HTMLElement>(".tl-panel-bar");
+  if (bar && c.inList()) drawBar(bar, c.state, c.items, [], c.inline, a => c.act(a), topRow(c, false));
+}
+
 /** The whole panel again: the list, one line, or the columns. */
 export function drawPanel(c: PanelCtl) {
   const root = c.root;
   if (!root) return;
   root.toggleClass("is-list", c.inList()); if (c.inList()) root.removeClass("is-oneline");
   if (c.inList()) {
-    root.addClass("is-single"); root.removeClass("is-zoom"); const bar = root.querySelector<HTMLElement>(".tl-panel-bar");
-    if (bar) drawBar(bar, c.state, c.items, [], c.inline, a => c.act(a), topRow(c, false));
-    const host = c.view.state.facet(pastHostOf); if (host?.where) root.querySelector(".tl-past-foot")?.setText(host.where()); host?.opened?.(); c.list?.draw(); c.clearBar(); return;
+    root.addClass("is-single"); root.removeClass("is-zoom"); listBar(c);
+    const host = c.view.state.facet(pastHostOf); const foot = root.querySelector<HTMLElement>(".tl-past-foot"); if (foot) { foot.setText(host?.where?.() ?? ""); if (!platform.touch) foot.createSpan({ cls: "tl-past-keys", text: T("Enter 打开 · → 更多", "Enter open · → more") }); } host?.opened?.(); c.list?.draw(); c.clearBar(); return;
   }
   // Too narrow for two (a column under ~320 px): only the active one; the others stay chips, digits and chips switch
   const p = c.state, all = columns(p, c.inline), narrow = c.view.dom.clientWidth > 0 && c.view.dom.clientWidth < NARROW;
@@ -81,7 +90,7 @@ export function drawPanel(c: PanelCtl) {
       col.appendChild(box.dom);
       c.boxes.set(talk, box);
       // Only after the click has put the keys where it meant to (redrawing first took the line you clicked away)
-      for (const on of ["focusin", "pointerdown"]) col.addEventListener(on, () => window.setTimeout(() => c.act({ do: "focus", talk }), 0));
+      for (const on of ["focusin", "pointerdown"]) col.addEventListener(on, () => c.drawing || window.setTimeout(() => c.act({ do: "focus", talk }), 0));
     }
     // (after the line between the columns, which is always the first child)
     if (colsEl.children[i + 1] !== col) colsEl.insertBefore(col, colsEl.children[i + 1] ?? null);

@@ -7,16 +7,19 @@ import { run } from "../../platform/shared";
 import { AcpAgent, splitCommand } from "../cli/acp-client";
 import { WarmPool } from "../cli/warm-pool";
 import type { AiProvider, ModelChoice, ToolState } from "../provider";
+import { claudeQuota, codexQuota, copilotQuota } from "../quota/programs";
+import { trouble } from "../quota/quota";
+import { programIn } from "../which";
 
 /** The ACP programs offered by name: the command they are started with, and how to install them (official packages). */
-export const ACP_AGENTS: { id: string; name: string; exe: string; args: string[]; install: string; login: string }[] = [
+export const ACP_AGENTS: { id: string; name: string; exe: string; args: string[]; install: string; login: string; usage?: string }[] = [
   { id: "gemini", name: "Gemini CLI", exe: "gemini", args: ["--acp"], install: "npm install -g @google/gemini-cli", login: "gemini" },
-  { id: "copilot", name: "GitHub Copilot CLI", exe: "copilot", args: ["--acp"], install: "npm install -g @github/copilot", login: "copilot" },
+  { id: "copilot", name: "GitHub Copilot CLI", exe: "copilot", args: ["--acp"], install: "npm install -g @github/copilot", login: "copilot", usage: "https://github.com/settings/billing" },
   { id: "qwen", name: "Qwen Code", exe: "qwen", args: ["--acp"], install: "npm install -g @qwen-code/qwen-code", login: "qwen" },
   { id: "opencode", name: "OpenCode", exe: "opencode", args: ["acp"], install: "npm install -g opencode-ai", login: "opencode auth login" },
   { id: "kimi", name: "Kimi CLI", exe: "kimi", args: ["acp"], install: "uv tool install kimi-cli", login: "kimi" },
-  { id: "claude-agent-acp", name: "Claude Agent (ACP)", exe: "claude-agent-acp", args: [], install: "npm install -g @agentclientprotocol/claude-agent-acp", login: "claude" },
-  { id: "codex-acp", name: "Codex (ACP)", exe: "codex-acp", args: [], install: "npm install -g @agentclientprotocol/codex-acp", login: "codex login" },
+  { id: "claude-agent-acp", name: "Claude Agent (ACP)", exe: "claude-agent-acp", args: [], install: "npm install -g @agentclientprotocol/claude-agent-acp", login: "claude", usage: "https://claude.ai/settings/usage" },
+  { id: "codex-acp", name: "Codex (ACP)", exe: "codex-acp", args: [], install: "npm install -g @agentclientprotocol/codex-acp", login: "codex login", usage: "https://chatgpt.com/settings/usage" },
 ];
 const agentOf = (id: string) => ACP_AGENTS.find(a => a.id === id) ?? ACP_AGENTS[0];
 
@@ -71,4 +74,20 @@ export const acp: AiProvider = {
   warmUp() { /* started with the first request: starting one costs nothing, but it is not known yet which one */ },
   sweep() { return pool.sweep(); },
   stop() { pool.stop(); },
+  about(which) {
+    const a = ACP_AGENTS.find(x => x.id === which || x.exe === which);
+    return { title: a ? a.name.replace("Copilot CLI", "Copilot") : which, page: a?.usage ?? null };
+  },
+  // ACP itself has no such question. Copilot has a channel of its own; the two bridges use the account of the program
+  // they stand for, which is asked when it is there. The others keep it to themselves
+  async quota({ command, model, timeoutMs }) {
+    const own = programIn(command), id = ACP_AGENTS.find(a => (own ? a.exe === own : a.id === model))?.id;
+    if (id === "copilot") {
+      const l = await launch(command, model);
+      if (!l.found) throw trouble("NOT_INSTALLED");
+      return copilotQuota(l.found, timeoutMs);
+    }
+    const ask = id === "claude-agent-acp" ? claudeQuota : id === "codex-acp" ? codexQuota : null;
+    return ask ? ask({ command: "", model: "", timeoutMs }).catch((e: Error) => { if (e.message === "NOT_INSTALLED") return null; throw e; }) : null;
+  },
 };

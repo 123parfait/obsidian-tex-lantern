@@ -47,6 +47,23 @@ await (async () => {
   eq("box quick: back there, its answer shows in gray; Tab puts it in", [back.answer, back.tab(), back.doc], ["Quick answer.", true, "Added later.\nA first paragraph.\n\nQuick answer.end"]);
 })();
 await (async () => {
+  // Seen in real Obsidian 12-27: AI only said what it lacks; closed and opened again, the lantern was gone
+  const one = setup();
+  await one.tasks.loadHistory();
+  const e = one.editor("A first paragraph.\n\nend", 20, "n.md");
+  one.tasks.sendAt(e.view, 20, "which is stronger", true);
+  await tick(); one.sent[0].ok("<need>the other recipe</need>"); await tick(); await tick();
+  one.tasks.stop(); await tick();
+  const two = setup();
+  two.hist.text = one.hist.text;
+  await two.tasks.loadHistory();
+  const back = two.editor("A first paragraph.\n\nend", 0, "n.md"); await tick();
+  const t = two.tasks.board.list()[0], v = t && two.tasks.desk.view(t.talk);
+  eq("only asked back so far: it waits at its place again, with what AI asked, nothing sent", [back.marks.map(m => m.from), v?.rounds.map(r => [r.request, !!r.asked]), !!t?.asked, two.sent.length, back.answer ?? ""], [[20], [["which is stronger", true]], true, 0, ""]);
+  two.tasks.stop(); await tick();
+  eq("…and it is not kept as lost", saved(two.hist.text).map(x => !!x.lost), [false]);
+})();
+await (async () => {
   // a request about selected text
   const one = setup();
   await one.tasks.loadHistory();
@@ -60,7 +77,7 @@ await (async () => {
   await two.tasks.loadHistory();
   const back = two.editor("Say hello wrld here", 0, "n.md"); await tick();
   back.moveTo(14);
-  eq("selection: reopened, Tab still changes only that text", [back.tab() && back.tab(), back.doc], [true, "Say hello world here"]);
+  eq("selection: reopened, Tab still changes only that text", [back.tab(), back.doc], [true, "Say hello world here"]);
 })();
 
 // ---- the place follows your edits, without counting as used ---------------------------------------------------

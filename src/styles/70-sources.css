@@ -27,7 +27,7 @@
 .tl-src-under { margin-top: 2px; }
 .tl-src-under > :first-child { margin-left: 0; }
 .tl-num-bad { padding: 0 3px; border-radius: 3px; font-weight: 600; color: var(--tl-warn); background: color-mix(in srgb, var(--color-orange, #ec7500) 20%, transparent); }
-.tl-srcs, .tl-src-quick, .tl-src-chip, .tl-num-bad { --tl-warn: color-mix(in srgb, var(--color-orange, #ec7500) 72%, var(--text-normal)); }
+.tl-srcs, .tl-src-chip, .tl-num-bad { --tl-warn: color-mix(in srgb, var(--color-orange, #ec7500) 72%, var(--text-normal)); }
 
 /* The list: a sign, the note, the sentence; one line each on a computer */
 .tl-srcs { margin: 6px 0 2px; padding-top: 6px; border-top: 1px solid var(--background-modifier-border); font-size: 0.88em; line-height: 1.7; color: var(--text-muted); }
@@ -47,18 +47,12 @@
 .tl-src-row.is-quiet .tl-talk-link { color: var(--text-muted); }
 .tl-src-row.is-quiet .tl-talk-link:hover { color: var(--text-accent); }
 
-/* A quick answer: one short line under it */
-.tl-src-quick { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--background-modifier-border); white-space: normal; color: var(--text-muted); pointer-events: auto; }
-.tl-src-say { display: flex; gap: 5px; min-width: 0; }
-.tl-src-say .tl-src-sign { width: auto; }
-.tl-src-say.is-ok { color: var(--color-green, #15803d); }
-.tl-src-say.is-warn, .tl-src-say.is-warn .tl-src-sign { color: var(--tl-warn); }
-.tl-src-quick .tl-src-name { max-width: 100%; cursor: pointer; }
-.tl-src-quick .tl-src-name:hover { text-decoration: underline; }
-
-/* 「展开聊」 after 「按 Tab 用它」: the same discussion, opened to go on asking */
-.tl-hint-talk { margin-left: 1em; color: var(--text-accent); cursor: pointer; pointer-events: auto; }
-.tl-hint-talk:hover { text-decoration: underline; }
+/* Only one line about the whole answer: on the row of the buttons, above them where there is no room for both */
+.tl-talk-round.says-one { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1em; }
+.tl-talk-round.says-one > * { flex: 1 0 100%; min-width: 0; }
+.tl-talk-round.says-one > .tl-talk-a { flex: 1 0 100%; box-sizing: border-box; padding-bottom: 6px; border-bottom: 1px solid var(--background-modifier-border); }
+.tl-talk-round.says-one > .tl-srcs { flex: 0 1 auto; margin: 4px 0 0; padding: 0; border: none; }
+.tl-talk-round.says-one > .tl-talk-actions { flex: 0 0 auto; margin: 4px 0 0 auto; }
 
 /* On a phone: the note on one line, its sentence under it, room for a finger */
 .tl-dock .tl-srcs { padding-top: 0; font-size: 14px; line-height: 1.5; }
@@ -71,7 +65,6 @@
 .tl-dock .tl-src-n { position: relative; margin-left: 3px; padding: 0 2px; font-size: 0.75em; }
 /* (what a finger may hit is larger than the number) */
 .tl-dock .tl-src-n::after { content: ""; position: absolute; inset: -10px -5px; }
-.is-mobile .tl-src-quick { font-size: 13px; }
 
 /* 原文改过了 (ui/stale-modal.ts): what stood there when the answer was written */
 .tl-stale-sub { margin-top: 0; }
@@ -81,3 +74,9 @@
 .tl-stale-row .tl-src-name { display: block; max-width: none; }
 .tl-stale-q, .tl-stale-more, .tl-stale-note { color: var(--text-muted); font-size: var(--font-ui-small); }
 .tl-stale-note { margin-bottom: 0; text-align: right; }
+
+/* 改写里的数字和原文不一样 (ui/numbers-modal.ts) */
+.tl-numbers-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 8px 10px; border-radius: var(--radius-s); background: var(--background-secondary); }
+.tl-numbers-row .tl-stale-q { flex: 1 0 100%; }
+.tl-numbers-row .tl-stale-q:last-child { flex: 1; }
+.tl-numbers-n { padding: 0 6px; border-radius: 4px; color: var(--tl-warn, var(--text-normal)); background: color-mix(in srgb, var(--color-orange, #ec7500) 14%, transparent); }

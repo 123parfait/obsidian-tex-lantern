@@ -14,7 +14,7 @@
 @keyframes tl-lantern-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .tl-lantern { animation: none; } }
 
-/* Its menu: what to make here, then "ask the lantern"; the card beside it teaches the typed way */
+/* Its menu: "ask the lantern", what to make here, this note's discussions; the card beside it teaches the typed way */
 .tl-lmenu {
   position: fixed; z-index: var(--layer-menu, 65); min-width: 200px; padding: 6px;
   background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 8px;
@@ -25,7 +25,11 @@
 .tl-lmenu-item.is-active { background: color-mix(in srgb, var(--interactive-accent) 14%, transparent); color: var(--text-accent); }
 .tl-lmenu-sep { border-top: 1px solid var(--background-modifier-border); margin: 6px 2px; }
 .tl-lmenu-item.is-ask { color: var(--text-accent); }
-.tl-lmenu-mark { margin-right: 6px; }
+.tl-lmenu-item:is(.is-ask, [data-id="talks"]) { display: flex; align-items: center; }
+.tl-lmenu-mark { display: inline-flex; width: 1.2em; height: 1.2em; margin-right: 7px; }
+.tl-lmenu-mark svg { width: 100%; height: 100%; }
+/* What you type for it, or how many there are */
+.tl-lmenu-extra { margin-left: auto; padding-left: 2em; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .tl-lmenu-card {
   position: fixed; z-index: var(--layer-menu, 65); max-width: 240px; padding: 8px 10px; pointer-events: none;
   background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 8px;
