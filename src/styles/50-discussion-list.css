@@ -51,7 +51,7 @@ body.is-mobile button.tl-talk-remove.tl-talk-remove { padding: 8px; }
 .tl-import-clash::before { background: var(--color-orange); }
 .tl-import-safe { color: var(--text-muted); font-size: var(--font-ui-smaller); margin-bottom: 4px; }
 .tl-import-list { max-height: 50vh; overflow: auto; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
-.tl-import-row { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 6px; }
+.tl-import-row { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 6px; }
 .tl-import-ask { grid-column: 1; font-weight: 500; overflow-wrap: anywhere; }
 .tl-import-side { grid-column: 1; color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .tl-import-pick { grid-column: 2; grid-row: 1 / span 4; align-self: center; }

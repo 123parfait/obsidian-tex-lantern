@@ -1,7 +1,7 @@
 {
   "id": "tex-lantern",
   "name": "TeX Lantern",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "minAppVersion": "1.8.7",
   "description": "A typing and thinking helper for focused writing: write Markdown and LaTeX in plain words, gray suggestions appear as you type, Tab accepts. The basics work offline; AI is optional and only used when you ask.",
   "author": "123parfait",

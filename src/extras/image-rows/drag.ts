@@ -94,7 +94,7 @@ function placeBar(dom: HTMLElement) {
   const show = (p: Place) => {
     const kind = `${p.goal.line} ${"side" in p.goal ? p.goal.side : "in"}`;
     if (kind !== last) hide();
-    if (!bar) { bar = page.createElement("div"); bar.appendChild(page.createElement("span")); page.body.appendChild(bar); }
+    if (!bar) { bar = page.body.createDiv(); bar.createSpan(); }
     last = kind;
     bar.className = "tl-ir-bar" + ("side" in p.goal ? " is-line" : "") + (p.full ? " is-full" : "") + (p.bar.y < dom.getBoundingClientRect().top + 28 ? " is-low" : "");
     Object.assign(bar.style, { transform: `translate(${p.bar.x}px, ${p.bar.y}px)`, width: `${p.bar.w}px`, height: `${p.bar.h}px` });

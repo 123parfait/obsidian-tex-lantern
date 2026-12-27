@@ -42,9 +42,8 @@ export class RowWidget extends WidgetType {
     share(row, Array.from(row.querySelectorAll<HTMLElement>(".tl-ir-item")), this.pics.map(p => p.width));
   }
   toDOM(view: EditorView) {
-    const doc = view.dom.ownerDocument, root = doc.createElement("div");
-    const make = (parent: HTMLElement, tag: string, cls: string) => { const e = doc.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
-    root.className = "tl-ir";
+    const root = createDiv({ cls: "tl-ir" });
+    const make = (parent: HTMLElement, tag: keyof HTMLElementTagNameMap, cls: string): HTMLElement => parent.createEl(tag, cls ? { cls } : {});
     root.contentEditable = "false";
     drawn.set(root, this);
     const row = make(root, "div", "tl-ir-row");

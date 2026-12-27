@@ -15,7 +15,7 @@ interface Carried {
 
 function carry(img: HTMLImageElement, x: number, y: number): Carried {
   const page = img.ownerDocument, win = page.defaultView ?? window, box = img.getBoundingClientRect();
-  const outer = page.createElement("div"), inner = outer.appendChild(img.cloneNode() as HTMLImageElement);
+  const outer = page.body.createDiv(), inner = outer.appendChild(img.cloneNode() as HTMLImageElement);
   const k = Math.min(1, HELD_WIDTH / box.width, HELD_HEIGHT / box.height);
   outer.className = "tl-ir-held";
   inner.removeAttribute("width"); inner.removeAttribute("height"); inner.removeAttribute("style"); inner.className = "";
@@ -26,7 +26,6 @@ function carry(img: HTMLImageElement, x: number, y: number): Carried {
   let at = { x: box.left, y: box.top }, landed = false;
   const place = () => { outer.style.transform = `translate(${at.x}px, ${at.y}px)`; };
   place();
-  page.body.appendChild(outer);
   void inner.offsetWidth; // the size it starts from
   inner.style.transform = `scale(${k})`;
   outer.classList.add("is-up");
@@ -68,10 +67,9 @@ function carry(img: HTMLImageElement, x: number, y: number): Carried {
 
 /** The browser's own drag picture is an empty one: the picture in the hand is drawn by carry.ts. */
 function noDragPicture(page: Document, data: DataTransfer) {
-  const c = page.createElement("canvas");
+  const c = page.body.createEl("canvas");
   c.width = c.height = 1;
   c.className = "tl-ir-ghost";
-  page.body.appendChild(c);
   data.setDragImage(c, 0, 0);
   (page.defaultView ?? window).setTimeout(() => c.remove(), 0);
 }
