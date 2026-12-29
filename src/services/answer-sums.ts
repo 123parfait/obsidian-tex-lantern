@@ -4,15 +4,17 @@
 // is worked out too, and shown. A number of the text may go in in another unit (0.5 kg as 500 g): shown as well. So may
 // the way there ("3*60+5 = 185 秒"): the factors are the units' own, no numbers made up. Pure.
 import type { Tag } from "../context/cite";
-import { type Num, numbersIn, sameNumber, turnedInto } from "../core/numbers";
+import { type Num, bareNumbers, numbersIn, sameNumber, turnedInto } from "../core/numbers";
 import type { Quotient } from "../core/ratio";
 import { checkSum } from "../core/sum-check";
 import { turnsIn } from "../core/turn-sum";
-import { convert, isHowMany, powers, writtenOf } from "../core/units";
+import { convert, isCount, isHowMany, powers, writtenOf } from "../core/units";
 import type { Texts } from "./answer-texts";
 
-export interface Worked { shown: string[]; /** What it came to (and what that may also be called). */ derived: Num[]; /** What went in. */ used: Num[]; quotients: Quotient[]; /** The numbers of the texts it all goes back to, also through other sums. */ roots: Num[] }
-export type Sums = ReadonlyMap<Tag, Worked | { bad: "form" | "from" | "value" }>;
+export interface Worked { shown: string[]; /** What it came to (and what that may also be called). */ derived: Num[]; /** What went in. */ used: Num[]; /** The same numbers, each with the unit it was read with. */ as: Num[]; /** Those that were read without one: how many there are, of nothing one place could be shown for. */ bare: Num[]; quotients: Quotient[]; /** The numbers of the texts it all goes back to, also through other sums. */ roots: Num[] }
+/** It does not hold: right = what it really comes to. */
+export interface Bad { bad: "form" | "from" | "value"; right?: { shown: string; text: string } }
+export type Sums = ReadonlyMap<Tag, Worked | Bad>;
 
 /** The number of the texts this one is, in another unit if need be; `turned` = "0.5 kg = 500 g". */
 function inTexts(n: Num, texts: Texts): { num: Num; turned?: string } | undefined {
@@ -34,11 +36,26 @@ function wholeTimes(n: Num, sizes: readonly Num[], amounts: readonly Num[]): { s
   return undefined;
 }
 
-function one(t: Tag, texts: Texts, came: ReadonlyMap<Num, Num[]>, amounts: readonly Num[]): Worked | { bad: "form" | "from" | "value" } {
-  const before = [...came.keys()], rootsOf = (nums: readonly Num[]) => [...new Set(nums.flatMap(n => (inTexts(n, texts) ? [n] : came.get(before.find(x => sameNumber(n, x)) ?? n) ?? [n])))];
+/**
+ * Whose unit a number of a sum has that is written without one ("7.5*15.6 = 117"): the one it has in the sentence the sum
+ * stands behind, or in what AI quoted for it, or in what another sum came to, or elsewhere in the answer; else only the
+ * one all the texts agree on. (The first 3 of the texts may be 3 mm of something else: "2 × 2 × 5 × 3" samples were
+ * read as h·h·N·mm, trial of 12-28.)
+ */
+function meant(n: Num, near: Near, before: readonly Num[], texts: Texts): Num | undefined {
+  const got = texts.find(n)?.num, mine = (l: readonly Num[]) => { const all = l.filter(x => x.unit && !x.ratio && x.value === n.value); return all.every(x => x.unit === all[0].unit) ? all[0] : undefined; };
+  if (got?.unit && !isCount(got.unit) && near.counts.includes(n.value)) return n;
+  if (!got || texts.agreed(n)) return got;
+  return mine(near.here) ?? before.find(x => sameNumber(n, x)) ?? mine(near.all) ?? n;
+}
+interface Near { here: readonly Num[]; /** Said there to be how many of something ("5 根"). */ counts: readonly number[]; all: readonly Num[] }
+
+function one(t: Tag, texts: Texts, came: ReadonlyMap<Num, Num[]>, amounts: readonly Num[], near?: Near): Worked | Bad {
+  const as = new Map<Num, Num>(), before = [...came.keys()], rootsOf = (nums: readonly Num[]) => [...new Set(nums.flatMap(n => (inTexts(n, texts) ? [n] : came.get(before.find(x => sameNumber(n, x)) ?? n) ?? [n])))];
   const times = new Map<Num, ReturnType<typeof wholeTimes>>(), own = numbersIn(t.text), sizes = own.filter(n => n.unit && inTexts(n, texts));
   const sum = checkSum(t.text, n => {
-    const got = texts.find(n)?.num ?? before.find(x => sameNumber(n, x));
+    const got = (near && !n.unit && !n.of ? meant(n, near, before, texts) : texts.find(n)?.num) ?? before.find(x => sameNumber(n, x));
+    if (got && near) as.set(n, got);
     if (got) return got;
     const w = wholeTimes(n, sizes, amounts);
     if (w) times.set(n, w);
@@ -50,7 +67,7 @@ function one(t: Tag, texts: Texts, came: ReadonlyMap<Num, Num[]>, amounts: reado
     const [from, to] = own, only = own.length === 2 && /^\s*[=＝]\s*$/.test(t.text.slice(from.to, to.from)) && !t.text.slice(0, from.from).trim() && !t.text.slice(to.to).trim();
     if (!only) return sum;
     if (!inTexts(from, texts)) return { bad: "from" };
-    return turnedInto(to, from) || sameNumber(to, from) ? { shown: [`${from.text} = ${to.text}`], derived: [to], used: [from], quotients: [], roots: rootsOf([from]) } : { bad: "value" };
+    return turnedInto(to, from) || sameNumber(to, from) ? { shown: [`${from.text} = ${to.text}`], derived: [to], used: [from], as: [from], bare: [], quotients: [], roots: rootsOf([from]) } : { bad: "value" };
   }
   const { result, quotient } = sum, parts = [...times.values()].flatMap(w => w ?? []), quotients = parts.map(w => w.quotient), derived = [result];
   if (quotient !== undefined) {
@@ -65,26 +82,39 @@ function one(t: Tag, texts: Texts, came: ReadonlyMap<Num, Num[]>, amounts: reado
   // Between two shares: said in percentage points
   if (result.unit === "%" && !/[÷×]/.test(sum.shown)) derived.push({ ...result, unit: "百分点" });
   const turned = [...parts.flatMap(w => w.quotient.used), ...sum.used].flatMap(n => (before.some(x => sameNumber(n, x)) ? [] : inTexts(n, texts)?.turned ?? []));
-  return { shown: [...new Set([...turned, ...parts.map(w => w.shown), sum.shown])], derived, used: sum.used.filter(n => !times.has(n)), quotients, roots: rootsOf([...sum.used.filter(n => !times.has(n)), ...parts.flatMap(w => w.quotient.used)]) };
+  const used = sum.used.filter(n => !times.has(n));
+  return { shown: [...new Set([...turned, ...parts.map(w => w.shown), sum.shown])], derived, used, as: used.map(n => as.get(n) ?? n), bare: used.filter(n => as.has(n) && !as.get(n)!.unit), quotients, roots: rootsOf([...sum.used.filter(n => !times.has(n)), ...parts.flatMap(w => w.quotient.used)]) };
 }
 
+/** A sum of bare numbers: "7.5*15.6 = 117", "(990-840)/840 = 17.9%". */
+const NO_UNITS = /^[\d\s.,+\-−*×/÷()（）]+[=≈][^=≈+*×/÷]*$/;
+
 /** One sum; one that does not hold as it is written is read again with its changes of unit taken as such (core/turn-sum.ts). */
-function read(t: Tag, beside: readonly Num[], texts: Texts, before: ReadonlyMap<Num, Num[]>, amounts: readonly Num[]): Worked | { bad: "form" | "from" | "value" } {
-  const got = one(t, texts, before, amounts);
-  if (!("bad" in got)) return got;
+function read(t: Tag, beside: readonly Num[], texts: Texts, before: ReadonlyMap<Num, Num[]>, amounts: readonly Num[], near: Near): Worked | Bad {
+  const got = one(t, texts, before, amounts), ok = (x: Worked | Bad): x is Worked => !("bad" in x);
+  if (NO_UNITS.test(t.text) && bareNumbers(t.text.split(/[=≈]/)[0]).some(n => texts.find(n) && (!texts.agreed(n) || near.counts.includes(n.value)))) {
+    // Which reading is meant: the one that comes to a number of its sentence. No such number there ("一共 64 个"): the careful one
+    const said = beside.filter(n => n.unit && !n.ratio), fits = (x: Worked | Bad) => ok(x) && said.some(n => x.derived.some(y => sameNumber(n, y) || turnedInto(n, y)));
+    if (!fits(got)) {
+      const want = Number(/=\s*(-?[\d.]+)\s*%?\s*$/.exec(t.text)?.[1]), as = said.find(n => n.value === want && !isCount(n.unit)), text = as && !/[^\d\s]\s*$/.test(t.text) ? `${t.text.trim()} ${as.unit}` : t.text;
+      for (const x of [one({ ...t, text }, texts, before, amounts, near), one(t, texts, before, amounts, near)]) if (ok(x) && (fits(x) || !said.length || !ok(got))) return x;
+    }
+  }
+  if (ok(got)) return got;
   for (const text of turnsIn(t.text, [...texts.given(), ...before.keys()], beside)) { const turned = one({ ...t, text }, texts, before, amounts); if (!("bad" in turned)) return turned; }
   return got;
 }
 
 /** Every sum of the answer. One that needs what another came to is tried again after it. */
 export function workOut(pieces: readonly { src: string; tags: readonly Tag[] }[], texts: Texts): Sums {
-  const beside = new Map(pieces.flatMap(p => p.tags.filter(t => t.kind === "calc").map(t => [t, numbersIn(p.src)] as const))), tags = [...beside.keys()], out = new Map<Tag, Worked | { bad: "form" | "from" | "value" }>(), known = new Map<Num, Num[]>();
+  const beside = new Map(pieces.flatMap(p => p.tags.filter(t => t.kind === "calc").map(t => [t, numbersIn(p.src)] as const))), tags = [...beside.keys()], out = new Map<Tag, Worked | Bad>(), known = new Map<Num, Num[]>();
   if (!tags.length) return out;
+  const inAnswer = pieces.flatMap(p => numbersIn(p.src)), nearOf = (t: Tag, here: readonly Num[]): Near => ({ here: [...here, ...pieces.filter(p => p.tags.includes(t)).flatMap(p => p.tags.filter(x => x.kind === "src").flatMap(x => numbersIn(x.text, { words: true })))], counts: pieces.filter(p => p.tags.includes(t)).flatMap(p => { const own = numbersIn(p.src); return bareNumbers(p.src).filter(n => n.of && !n.unit && !own.some(x => x.from < n.to && n.from < x.to)).map(n => n.value); }), all: inAnswer });
   const amounts = [...pieces.map(p => p.src), ...tags.map(t => t.text), texts.c.typed ?? ""].flatMap(s => numbersIn(s)).filter(n => n.unit && inTexts(n, texts));
   for (let left = tags, more = true; more && left.length;) {
     more = false;
     for (const t of left) {
-      const got = read(t, beside.get(t)!, texts, known, amounts);
+      const got = read(t, beside.get(t)!, texts, known, amounts, nearOf(t, beside.get(t)!));
       out.set(t, got);
       if (!("bad" in got)) { for (const n of got.derived) known.set(n, got.roots); more = true; }
     }

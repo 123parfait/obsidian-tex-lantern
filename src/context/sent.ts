@@ -48,6 +48,8 @@ export function inNote(s: Sent, from: number, to: number): { from: number; to: n
   return null;
 }
 
+/** A document as it is spoken of: the name of its text (「Smith 2022 原文」) without what says that it is the text. */
+export const docName = (name: string) => name.replace(/(?: 原文|, the document)$/, "");
 export const noteName = (path: string) => path.replace(/^.*\//, "").replace(/\.(md|markdown|txt)$/i, "");
 
 /** This note, as it goes along with a request. */

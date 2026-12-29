@@ -55,7 +55,7 @@ export function webRows(tab: RowsHost, provider: AiProvider): Row[] {
 
 /** Exactly what a web service (or a model on this computer) is sent, and where (under 高级). */
 export function whatSentRow(local: boolean): Row {
-  const zh = "每次提问，这一整篇笔记（代码块也在内；很长的笔记发提问处前 9000 字、后 3000 字）、你的问题和「会读」列出的段落，会从这台设备直接发到你填的地址；选中文字提问时只发选中的那一段。停顿后自动猜公式只发光标前最多 300 字。";
+  const zh = "每次提问，这一整篇笔记（代码块也在内；很长的笔记发提问处前 9000 字、后 3000 字）、你的问题和「笔记范围」列出的段落，会从这台设备直接发到你填的地址；选中文字提问时只发选中的那一段。停顿后自动猜公式只发光标前最多 300 字。";
   const en = "A request sends this whole note (code blocks too; of a very long note, 9,000 characters before and 3,000 after the place you ask at), your question and the passages listed under “Reads”, straight from this device to the address you set; about selected text, only that text. A formula guessed by itself after a pause sends at most 300 characters before the cursor. ";
   return { name: T("发出去的是什么", "What is sent"), cls: "tl-usage", desc: local
     ? T(zh + "这个地址就是你自己的电脑或局域网，不按次数收费。", en + "That address is your own computer or network; nothing is billed.")

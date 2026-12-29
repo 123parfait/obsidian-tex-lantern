@@ -70,7 +70,7 @@
 /* Second things show on hover or keyboard focus only (user 12-20): the way there, the window buttons, Stop, and in
    the box 复制 / 引用 / 📎. 插入正文 (the main action) and what you selected stay. A phone has no hover: all show there */
 body:not(.is-mobile) .tl-panel-col:not(:hover):not(:focus-within) :is(.tl-panel-go, .tl-win, .tl-panel-stop) { opacity: 0; }
-body:not(.is-mobile) .tl-talk-round:not(:hover):not(:focus-within) .tl-talk-actions:not(.has-sel) :is(.tl-talk-copy, .tl-talk-quote) { opacity: 0; }
+body:not(.is-mobile) .tl-talk-round:not(:hover):not(:focus-within) .tl-talk-actions:not(.has-sel) :is(.tl-talk-copy, .tl-talk-quote, .tl-talk-keep:not(.is-on)) { opacity: 0; }
 body:not(.is-mobile) .tl-talk-ask:not(:hover):not(:focus-within) :is(.tl-talk-clip, .tl-talk-send:not(.has-text)) { opacity: 0; }
 :is(.tl-panel-go, .tl-win, .tl-panel-stop, .tl-talk-copy, .tl-talk-quote, .tl-talk-clip, .tl-talk-send) { transition: opacity 0.12s; }
 .tl-panel-col .tl-talk.in-panel { flex: 1; min-height: 0; width: auto; min-width: 0; margin: 0; display: flex; flex-direction: column; }

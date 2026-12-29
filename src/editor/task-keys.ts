@@ -7,6 +7,7 @@
 import type { StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { Suggestion } from "../core";
+import { splitAsk } from "../context/ask-options";
 import type { AiCtx, GhostCtx } from "../plugin-context";
 import { mayTakeKey } from "./guard";
 import { exitRequest } from "./sel-guard";
@@ -148,6 +149,9 @@ export function makeTaskKeys(plugin: TaskKeysCtx, field: StateField<Ghost | null
     return true;
   };
 
+  /** Tab at AI's question: with answers to choose from its box opens, a number chooses one there. */
+  const askTab = (view: EditorView, s: Suggestion): boolean => splitAsk((s.task === undefined ? undefined : plugin.tasks.board.get(s.task)?.asked) ?? "").options.length ? foldTab(view, s) : true;
+
   /**
    * 「展开聊」 at the answer of a ";;" (0.5.3): the same discussion opens as a box with the cursor in its line to ask
    * in. Nothing is sent; what you say there is asked like ";;;". Folded again, the answer waits as it did.
@@ -161,5 +165,5 @@ export function makeTaskKeys(plugin: TaskKeysCtx, field: StateField<Ghost | null
     return true;
   };
   const run = (view: EditorView, what: TaskDo): boolean => (what === "talk" ? talkOn(view) : step(view, what === "prev" ? -1 : 1));
-  return { step, boxTab, foldTab, run, ...escKeys(plugin), ...openBoxKeys(plugin) };
+  return { step, boxTab, foldTab, askTab, run, ...escKeys(plugin), ...openBoxKeys(plugin) };
 }

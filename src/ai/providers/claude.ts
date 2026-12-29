@@ -11,14 +11,14 @@ const pool = new WarmPool((command, model, level, variant) => new WarmClaude(com
 export const claude: AiProvider = {
   id: "claude",
   name: "Claude Code",
-  defaultModel: "haiku",
-  modelHint: { zh: "建议 haiku，最快最省；想更准可以填 sonnet", en: "haiku is fastest and cheapest; sonnet is more accurate" },
+  defaultModel: "sonnet",
+  modelHint: { zh: "建议 sonnet，答得更全；想更快可以填 haiku", en: "sonnet answers more completely; haiku is faster" },
   installCommand: OFFICIAL.claude.install,
   // Claude Code has no command that lists models; these aliases always point at the newest of each
   // (code.claude.com/docs/en/model-config). For a full id, pick "Other…" in the settings.
   models: async () => [
-    { id: "haiku", label: { zh: "haiku（推荐：最快最省）", en: "haiku (recommended: fastest, cheapest)" } },
-    { id: "sonnet", label: { zh: "sonnet（更准，稍慢）", en: "sonnet (more accurate, slower)" } },
+    { id: "sonnet", label: { zh: "sonnet（推荐：答得更全）", en: "sonnet (recommended: more complete answers)" } },
+    { id: "haiku", label: { zh: "haiku（最快）", en: "haiku (fastest)" } },
     { id: "opus", label: { zh: "opus（最强，最慢、最费额度）", en: "opus (strongest, slowest, most quota)" } },
     { id: "default", label: { zh: "default（跟 Claude Code 自己的设置一样）", en: "default (same as Claude Code's own setting)" } },
   ],

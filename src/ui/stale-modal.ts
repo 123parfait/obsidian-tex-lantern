@@ -2,7 +2,7 @@
 // asks AI again, 仍插入旧答案 puts it in as it is, Esc does neither. Nothing was written yet, and nothing is asked of AI
 // before you press the button.
 import { type App, Modal } from "obsidian";
-import { shownQuote } from "../context/plain-note";
+import { quoteToRead } from "../context/plain-note";
 import { T } from "../i18n";
 import { buttonKeys } from "./button-keys";
 import type { StaleAsk } from "../services/fresh-gate";
@@ -25,7 +25,7 @@ export class StaleModal extends Modal {
       const row = list.createEl("button", { cls: "tl-stale-row", attr: { type: "button", "aria-label": T("去看原文", "Go to the note") } });
       row.createSpan({ cls: "tl-src-name", text: `《${s.name}》` + (s.heading ? `› ${s.heading}` : "") });
       row.createSpan({ cls: "tl-stale-q", text: is === "gone" ? T("这篇笔记已经不在了，当时写的是：", "This note does not exist any more; it said: ") : T("当时写的是：", "It said: ") });
-      row.appendText(shownQuote(s.quote));
+      row.appendText(quoteToRead(s.quote));
       row.addEventListener("click", () => this.go(() => a.open(s)));
     }
     if (a.changed.length > SHOWN) list.createDiv({ cls: "tl-stale-more", text: T(`还有 ${a.changed.length - SHOWN} 句也改过`, `${a.changed.length - SHOWN} more were changed`) });

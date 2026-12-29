@@ -1,6 +1,6 @@
 // What an answer rests on (0.5.3), on a computer: small numbers in a discussion's answer and one row for each sentence
 // under it, a press goes to that sentence; a note changed since says so. A quick answer says nothing when all is well. A number
-// found nowhere is orange, and goes into the note as [数字待查].
+// found nowhere is orange, and goes into the note with 〔待查〕 after it.
 // variants: zh en dark
 import { giveFound, start } from "../kit.mjs";
 const { page, L, sleep, eq, ok, EN, finish } = await start("plugin", { width: 860, height: 640 });
@@ -39,18 +39,17 @@ await page.keyboard.press("Tab"); await sleep(200);
 // (one line below it at the end of a note: Obsidian would move a cursor at a table's end into its last cell, 12-25)
 eq(";; Tab: the table, nothing else", (await L("doc")).slice(doc.length), TABLE("18.6%") + "\n");
 
-// a number found nowhere (asked once more, still there)
+// a number found nowhere: shown as it came, never asked again by itself (user 12-28)
 await type(";;", "手冲 法压 萃取率 列成表");
 a = await nOf("手冲记录"); b = await nOf("法压壶记录");
 await L("ok", "列成表", `${TABLE("18.9%")}\n<src n="${a}">${H}</src><calc>(19.8% + 20.1% + 20.4%) / 3 = 20.1%</calc>`); await sleep(400);
-eq("asked once more, only for that place", (await L("sentAll")).at(-1).includes("18.9% stands in none of the texts"), true);
-await L("ok", "18.9% stands in none of the texts", "好的"); await sleep(400);
+eq("not asked once more by itself", (await L("sentAll")).some(p => p.includes("18.9% stands in none of the texts")), false);
 await L("cur", await L("len")); await sleep(300);
-eq(";; found nowhere: what goes in, in orange", await texts(".tl-ans-under .tl-num-bad"), [EN ? "[number?]" : "[数字待查]"]);
-ok(";; …and why, beside the keys", (await texts(".tl-ans-line"))[0].includes(EN ? "AI wrote 18.9%: not in your notes" : "AI 写的 18.9% 在笔记里找不到"), await texts(".tl-ans-line"));
+eq(";; found nowhere: what goes in, in orange", await texts(".tl-ans-under .tl-num-bad"), ["18.9%" + (EN ? "〔unverified〕" : "〔待查〕")]);
+ok(";; …and why, beside the keys", (await texts(".tl-ans-line"))[0].includes(EN ? "18.9%: in none of the notes that were read" : "读过的笔记里没找到 18.9%"), await texts(".tl-ans-line"));
 await page.shot("2-quick-bad");
 await page.keyboard.press("Tab"); await sleep(200);
-eq(";; Tab: [数字待查] in the table", (await L("doc")).slice(doc.length), TABLE(EN ? "[number?]" : "[数字待查]") + "\n");
+eq(";; Tab: 〔待查〕 in the table", (await L("doc")).slice(doc.length), TABLE("18.9%" + (EN ? "〔unverified〕" : "〔待查〕")) + "\n");
 
 // ── ;;; numbers after a sentence, a row for each source
 const ask = async (q, reply) => {
@@ -66,7 +65,7 @@ await ask("手冲 法压 萃取率 差在哪", ANSWER);
 eq(";;; small numbers after the sentences", await page.evaluate(() => [...document.querySelectorAll(".tl-talk-a .tl-src-n")].map(e => [e.textContent, e.previousElementSibling?.className.includes("tl-src-n") ? "" : e.previousSibling?.textContent.slice(-3) ?? ""])), [["1", "6%。"], ["2", ""], ["1", "接近。"]]);
 eq(";;; what AI says itself: 推断, 常识", await texts(".tl-src-chip"), EN ? ["inferred", "common knowledge, not compared"] : ["推断", "常识，没对照"]);
 eq(";;; under it: a row for each sentence, and the sum", await page.evaluate(() => [...document.querySelectorAll(".tl-src-row")].map(e => [...e.children].map(x => x.textContent))),
-  [["✓", "1《手冲记录》› 3 月测试", H], ["✓", "2《法压壶记录》› 4 月测试", P], ["=", `(19.8% + 20.1% + 20.4%) ÷ 3 = 20.1%${EN ? ", worked out by the plugin" : "，插件算的"}`]]);
+  [["", "1《手冲记录》› 3 月测试", H], ["", "2《法压壶记录》› 4 月测试", P], ["=", `(19.8% + 20.1% + 20.4%) ÷ 3 = 20.1%${EN ? ", worked out by the plugin" : "，插件算的"}`]]);
 await page.shot("3-talk");
 const n0 = (await L("opened")).length;
 await page.mouse.click(...(await L("at", ".tl-src-n", 1))); await sleep(200);

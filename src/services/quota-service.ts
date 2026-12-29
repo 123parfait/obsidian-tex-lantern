@@ -41,6 +41,10 @@ export class QuotaService {
   private stopped = false;
   /** Something came in: the open card draws itself again. */
   changed: () => void = () => {};
+  private watching = new Set<() => void>();
+  /** The same for a line in another window; what it gives back ends it. */
+  watch(f: () => void): () => void { this.watching.add(f); return () => { this.watching.delete(f); }; }
+  private say() { this.changed(); this.watching.forEach(f => f()); }
   constructor(private host: QuotaHost) {}
   private now() { return this.host.now?.() ?? Date.now(); }
   /** What it was asked with: another key or another path is another question. */
@@ -58,16 +62,16 @@ export class QuotaService {
   /** What is known of the AI in use, without asking (the menu, and pointing at the light). */
   known(): QuotaRow | null { const r = this.rows()[0]; return r?.inUse && r.quota ? r : null; }
 
-  /** Ask all of them that are due. force = you pressed ⟳. False = too soon, nothing was asked. */
-  look(force = false): boolean {
+  /** Ask all of them that are due (or only the one in use). force = you pressed ⟳. False = too soon, nothing was asked. */
+  look(force = false, one = false): boolean {
     let asked = false;
-    for (const r of this.rows()) {
+    for (const r of this.rows().filter(x => !one || x.inUse)) {
       const k = this.kept.get(r.key), same = k?.as === this.as(r.pick), age = this.now() - (k?.tried ?? 0);
       if (this.stopped || (same && (k?.busy || age < (force || k?.failed ? GAP : FRESH)))) continue;
       asked = true;
       void this.ask(r.key, r.pick);
     }
-    if (asked) this.changed();
+    if (asked) this.say();
     return asked;
   }
 
@@ -88,8 +92,8 @@ export class QuotaService {
     if (this.stopped || this.kept.get(key) !== mine) return;
     // An old number is not left standing where a new one could not be had
     this.kept.set(key, { ...(failed ? {} : { quota }), at: this.now(), failed, busy: false, tried: mine.tried, as });
-    this.changed();
+    this.say();
   }
 
-  stop() { this.stopped = true; this.changed = () => {}; stopAsking(); }
+  stop() { this.stopped = true; this.changed = () => {}; this.watching.clear(); stopAsking(); }
 }

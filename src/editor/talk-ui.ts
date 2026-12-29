@@ -13,6 +13,7 @@ import { platform } from "../platform";
 import type { Extension, Text } from "@codemirror/state";
 import type { TalkView } from "../services/task-talks";
 import { TalkAnchor, talkAnchors } from "./talk-anchors";
+import { afterThing, thingIn } from "./thing";
 import { TaskMark, markAt, taskMarks } from "./task-marks";
 
 /** You opened a discussion box (a click on its line, the AI key, a deep request just sent). */
@@ -57,7 +58,7 @@ export interface TalkPlaceHost {
 }
 
 /** One discussion in the note: its box goes under `at`; the cursor is "at it" from `from` to `to`. */
-export interface TalkPlace { talk: number; at: number; from: number; to: number; marked: boolean; point?: boolean }
+export interface TalkPlace { talk: number; at: number; from: number; to: number; marked: boolean; point?: boolean; /** Beside a table or a drawing: the cursor may also stand on the line after it. */ reach?: number }
 
 function placesIn(doc: Text, marks: readonly TaskMark[], anchors: readonly TalkAnchor[], talkOf: (task: number) => number | undefined): TalkPlace[] {
   const out: TalkPlace[] = [], done = new Set<number>(), len = doc.length;
@@ -65,14 +66,14 @@ function placesIn(doc: Text, marks: readonly TaskMark[], anchors: readonly TalkA
     const talk = talkOf(m.id);
     if (talk === undefined || done.has(talk) || m.to > len) continue;
     done.add(talk);
-    const end = doc.lineAt(m.to);
-    out.push({ talk, at: end.to, from: doc.lineAt(Math.min(m.sel ?? m.from, m.to)).from, to: end.to, marked: true, ...(m.point ? { point: true } : {}) });
+    const end = doc.lineAt(m.to), thing = m.sel === undefined ? null : thingIn(doc, Math.min(m.sel, m.to), m.to);
+    out.push({ talk, at: end.to, from: doc.lineAt(Math.min(m.sel ?? m.from, m.to)).from, to: end.to, marked: true, ...(thing ? { reach: afterThing(doc, thing) } : {}), ...(m.point ? { point: true } : {}) });
   }
   for (const a of anchors) {
     if (done.has(a.talk) || a.to > len) continue;
     done.add(a.talk);
-    const end = doc.lineAt(a.to);
-    out.push({ talk: a.talk, at: end.to, from: doc.lineAt(a.from).from, to: end.to, marked: false });
+    const thing = thingIn(doc, a.from, a.to), end = Math.max(doc.lineAt(a.to).to, thing?.to ?? 0);
+    out.push({ talk: a.talk, at: end, from: doc.lineAt(a.from).from, to: end, marked: false, ...(thing ? { reach: Math.max(end, afterThing(doc, thing)) } : {}) });
   }
   return out;
 }
@@ -94,7 +95,7 @@ export function talkAt(state: EditorState, talkOf: (task: number) => number | un
   const head = state.selection.main.head;
   const here = talkPlaces(state, talkOf).filter(p => { if (head < p.from || head > p.to) return false; const v = view(p.talk); return v.rounds.length > 0 || !!v.live; }).map(p => p.talk);
   if (here.length < 2) return here[0];
-  const open = state.field(talkUi, false)?.open ?? [], at = markAt(state.field(taskMarks, false) ?? [], head), mine = at ? talkOf(at.id) : undefined;
+  const open = state.field(talkUi, false)?.open ?? [], at = markAt(state.field(taskMarks, false) ?? [], head, state.doc), mine = at ? talkOf(at.id) : undefined;
   return [...open].reverse().find(t => here.includes(t)) ?? here.find(t => t === mine) ?? here[0];
 }
 
@@ -107,11 +108,10 @@ export function talkBlocks(state: EditorState, host: TalkPlaceHost): BlockSpec[]
   if (!places.length) return [];
   const ui = state.field(talkUi, false) ?? { open: [] }, head = state.selection.main.head, out: BlockSpec[] = [];
   for (const p of places) {
-    const v = host.view(p.talk), near = head >= p.from && head <= p.to;
+    const v = host.view(p.talk), open = !platform.touch && ui.open.includes(p.talk), near = head >= p.from && head <= (open ? p.reach ?? p.to : p.to);
     if (!v.rounds.length && !v.live) continue;
     if (p.talk === ui.aside && !platform.touch) { out.push({ talk: p.talk, at: p.at, open: true, aside: true }); continue; }
     if (!near) continue; // away from it, its 灯痕 says how it is (stage 3)
-    const open = !platform.touch && ui.open.includes(p.talk);
     // A request from the box and an answer you took: only the open box, never a folded line (the 灯痕 says it, user
     // 12-20: one thing said in one place). An old ";;;" line in the note keeps its folded line
     const more = !!v.live?.loose || v.unread || holds(v);
@@ -134,7 +134,7 @@ export function talkUiExt(talkOf: (task: number) => number | undefined): Extensi
     const marks = (tr.startState.field(taskMarks, false) ?? []).map(m => ({ ...m, from: ch.mapPos(m.from, 1), to: ch.mapPos(m.to, -1), ...(m.sel === undefined ? {} : { sel: ch.mapPos(m.sel, 1) }) }));
     const anchors = (tr.startState.field(talkAnchors, false) ?? []).map(a => ({ talk: a.talk, from: ch.mapPos(a.from, 1), to: ch.mapPos(a.to, -1) }));
     const places = placesIn(tr.newDoc, marks, anchors, talkOf);
-    const left = ui.open.filter(talk => !places.some(p => p.talk === talk && head >= p.from && head <= p.to));
+    const left = ui.open.filter(talk => !places.some(p => p.talk === talk && head >= p.from && head <= (p.reach ?? p.to)));
     return left.length ? { effects: left.filter(t => t !== ui.aside).map(talk => (talk === ui.waits ? asideTalk : foldTalk).of(talk)) } : null;
   })];
 }

@@ -1,11 +1,11 @@
 /* Pictures side by side (extras/image-rows) */
 .tl-ir { position: relative; padding: 4px 0; container-type: inline-size; cursor: text; }
-.tl-ir-row { break-inside: avoid; display: flex; align-items: flex-start; gap: 10px; width: 100%; }
+.tl-ir-row { page-break-inside: avoid; display: flex; align-items: flex-start; gap: 10px; width: 100%; }
 .tl-ir-read { display: block; margin: 4px 0; container-type: inline-size; }
 .tl-ir-item { position: relative; min-width: 0; display: block; flex: var(--tl-ir-share, 1) 1 0px; }
 .tl-ir .tl-ir-item { cursor: grab; border-radius: 3px; }
-/* (!important: Obsidian writes the width you dragged a picture to into the picture itself) */
-.tl-ir-item img, .tl-ir-item .internal-embed, .tl-ir-item .image-wrapper { display: block; width: 100% !important; max-width: 100%; height: auto !important; margin: 0; }
+/* The width you dragged a picture to stands in the picture as an attribute (width="300"): these rules win over it */
+.tl-ir-item img, .tl-ir-item .internal-embed, .tl-ir-item .image-wrapper { display: block; width: 100%; max-width: 100%; height: auto; margin: 0; }
 .tl-ir-item.is-picked { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
 .tl-ir-item { transition: opacity 0.15s; }
 .tl-ir-item.tl-ir-dragging, .image-embed.tl-ir-dragging { opacity: 0.3; }

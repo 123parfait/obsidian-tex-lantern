@@ -41,19 +41,26 @@ export function linkTarget(link: string): string {
   return (wiki ? wiki[1] : s).trim();
 }
 
+/** The file a link, a path or an address from a drag points at. */
+function fileOf(app: App, link: string, from: string): TFile | null {
+  const target = linkTarget(link);
+  if (!target) return null;
+  const direct = app.vault.getAbstractFileByPath(target) ?? app.vault.getAbstractFileByPath(target + ".md");
+  return direct instanceof TFile ? direct : app.metadataCache.getFirstLinkpathDest(target, from);
+}
+/** The same as the shortest link from this note, ready to stand in a question. */
+export function linkOf(app: App, address: string, from: string): string | null {
+  const f = fileOf(app, address, from);
+  return f && `[[${app.metadataCache.fileToLinktext(f, from)}]]`;
+}
+
 export function notesHost(app: App, aiOff: () => readonly string[]): NotesHost {
   const read = async (f: TFile): Promise<Attached | string> => {
     if (aiOff().length && aiOffFor(f.path, aiOff())) return T("这篇笔记所在的文件夹关了 AI，不能带", "AI is off in this note's folder: it cannot go");
     if (fileKind(f.name) !== "text") return T("只能带笔记和文字文件（PDF、Word 还不能带）", "Only notes and text files can go (not PDF or Word yet)");
     return attachText(f.name, await app.vault.cachedRead(f), f.path);
   };
-  const find = (link: string, from: string): TFile | null => {
-    const target = linkTarget(link);
-    if (!target) return null;
-    const direct = app.vault.getAbstractFileByPath(target) ?? app.vault.getAbstractFileByPath(target + ".md");
-    if (direct instanceof TFile) return direct;
-    return app.metadataCache.getFirstLinkpathDest(target, from);
-  };
+  const find = (link: string, from: string) => fileOf(app, link, from);
   const pickNote = (done: (a: Attached | string) => void) => new NotePicker(app, f => { void read(f).then(done); }).open();
   return {
     pickNote,

@@ -26,7 +26,7 @@ export class NumbersModal extends Modal {
     };
     if (gone.length) row(T("原文有，改写里没有了", "In your text, not in the rewrite"), gone);
     if (came.length) row(T("原文没有，改写里多出来", "In the rewrite, not in your text"), came);
-    if (unsure.length) row(T("AI 改成了这些，但没有依据，会写成「数字待查」", "AI wrote these with nothing behind them: they go in as “number?”"), unsure);
+    if (unsure.length) row(T("AI 改成了这些，但没有依据，后面会带〔待查〕", "AI wrote these with nothing behind them: they go in with 〔unverified〕 after them"), unsure);
     if (moved) row(T("有数字换了位置，请看看是不是还对得上", "Some numbers stand in another place: check that they still fit"), []);
     const buttons = el.createDiv({ cls: "modal-button-container" });
     buttonKeys(buttons);

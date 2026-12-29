@@ -1,6 +1,7 @@
 // What an answer rests on, checked by the plugin (user 12-24: nothing made up; sentences and numbers must be true):
 //   a quoted sentence   has to stand word for word in the very text AI names (core/quote-check.ts)
 //   a sum               is worked out again, from numbers those texts have (core/sum-check.ts)
+//   a number without    (「得分 0.92」) has to stand somewhere in all that (answer-bare.ts)
 //   a number with unit  has to be in a text that was sent, in your own words, or be such a sum (a table cell without
 //                       a unit: its value has to stand there, with or without a unit)
 //   a sentence AI quoted for a number has to have that number. It stands somewhere else (the morning's 92 ℃, said of
@@ -11,63 +12,53 @@
 // can be asked again once (services/task-check.ts) and is marked if it still does not. Nothing here changes the answer.
 // Pure: no Obsidian, no editor, nothing is sent.
 import { type Tag, lettersIn } from "../context/cite";
-import { type Num, numbersIn, sameNumber, turnedInto } from "../core/numbers";
+import { numbersInDrawings } from "../core/drawing-numbers";
+import { type Replaced, calledOld, replacedBy } from "../core/old-values";
+import { type Num, numbersIn, sameNumber } from "../core/numbers";
 import { unitSlip } from "../core/number-changes";
 import { unitsNamed } from "../core/named-units";
-import { yourWords } from "../core/your-words";
-import { saysEnough } from "../core/quote-check";
-import { ratioHolds, timesHold } from "../core/ratio";
+import { oneKind } from "../core/owner";
+import { wordsBefore } from "../core/value-names";
+import { withoutUnchecked } from "../core/unchecked";
 import { saidOf } from "../core/spans";
 import { type Mark, OF_NUMBER } from "../core/source";
-import { isCount } from "../core/units";
+import { isCount, isHowMany } from "../core/units";
 import { pickItems } from "../tasks/pick";
-import { type Sums, type Worked, workOut } from "./answer-sums";
-import { type CheckWith, type Cited, Texts, same, typedNumbers } from "./answer-texts";
-export type { CheckWith, Cited } from "./answer-texts";
-
-/** A part of an answer that is checked as one: a sentence, a list item, a table, with the tags that came after it. */
-export interface Piece { src: string; whole: boolean; para: number; tags: Tag[] }
+import { nowhere } from "./answer-bare";
+import { workOut } from "./answer-sums";
+import { type CheckWith, type Cited, Texts, same } from "./answer-texts";
+import { assumed, roundly, simpleSum } from "./answer-ease";
+import { correctedBy, correctedIn, ofEach, whyNot } from "./answer-why";
+import { countThere, wrongCounts } from "./answer-counts";
+import { meansOf, spreadHolds } from "./answer-spread";
+import { type Basis, type Piece, type Wrong, accounted, basisOf, coverBefore, handBack, isBlock, sameSentence } from "./answer-basis";
+export { type CheckWith, type Cited, typedNumbers } from "./answer-texts";
+export { type Piece, type Wrong, isBlock } from "./answer-basis";
 
 /** The answer cut into its parts, each with its tags (a tag past the end of an answer that was cut short is dropped). */
 export function piecesWithTags(answer: string, tags: readonly Tag[]): Piece[] {
   const out: Piece[] = pickItems(answer).map(i => ({ ...i, tags: [] })), ends: number[] = [];
   let n = 0;
   for (const p of out) ends.push(n += lettersIn(p.src));
-  for (const t of tags) { const k = ends.findIndex(e => e >= Math.max(1, t.at)); if (k >= 0) out[k].tags.push(t); }
+  for (const t of tags) {
+    let k = ends.findIndex(e => e >= Math.max(1, t.at));
+    // 「…不显著。（[[论文，第 5 页]]）<src>」: what names the place after the full stop belongs to the sentence before it, and so does its tag
+    while (k > 0 && out[k - 1].para === out[k].para && !out[k - 1].whole && ONLY_PLACE.test(upTo(out[k].src, t.at - ends[k - 1]))) k--;
+    if (k >= 0) out[k].tags.push(t);
+  }
   return out;
+}
+/** Only links and brackets: no words of its own. */
+const ONLY_PLACE = /^[\s（(]*(?:(?:见|参见|出自|来自|see)?\s*!?\[\[[^\]\n]*\]\][\s、，,；;]*)+[\s）)。.]*$/i;
+/** The beginning of a text with so many letters and digits. */
+function upTo(s: string, letters: number): string {
+  let i = 0;
+  for (let n = 0; i < s.length && (n < letters || !lettersIn(s[i])); i++) if (lettersIn(s[i])) n++;
+  return s.slice(0, i);
 }
 export const textOf = (pieces: readonly Piece[]) => pieces.map(p => p.src).join("");
 
-/** Something that did not match: which part of the answer, what kind of thing, and what is wrong (told to AI when it is asked again). */
-export interface Wrong { piece: number; what: "quote" | "words" | "sum" | "number" | "other"; why: string }
-export interface Checked { cited: Cited[]; marks: Mark[]; wrong: Wrong[]; /** Numbers nothing went along for: neither right nor wrong here, and no basis later. */ loose: [number, number][] }
-
-const isBlock = (src: string) => /^\s*(?:`{3,}|~{3,}|\$\$)/.test(src);
-/**
- * All the numbers of an answer (not how many of something) are ones you typed in this discussion ("yours"), or that and
- * ones compared before ("before"). No number in it: words of yours, with what you typed (`said`).
- */
-export function saidBefore(answer: string, c: CheckWith): Pick<Mark, "is" | "said"> | undefined {
-  const all = numbersIn(answer).filter(n => !isCount(n.unit)), typed = c.typed ?? "", yours = numbersIn(typed, { words: true }), bare = typedNumbers(typed), checked = numbersIn(c.checked ?? "", { words: true });
-  const mine = (n: Num) => yours.some(x => sameNumber(n, x)) || bare.some(x => sameNumber({ ...n, unit: undefined }, x));
-  if (!all.length) { const said = yourWords(answer, typed); return said.length ? { is: "yours", said: said.slice(0, 2) } : undefined; }
-  if (!all.every(n => mine(n) || checked.some(x => sameNumber(n, x)))) return undefined;
-  return { is: all.every(mine) ? "yours" : "before" };
-}
-
-/** Parts AI gave nothing for, between others it did, that only say again what you typed. */
-export function yourParts(pieces: readonly Piece[], marks: readonly Mark[], c: CheckWith): Mark[] {
-  let at = 0;
-  return pieces.flatMap(p => {
-    const from = at, to = at += p.src.length;
-    if (isBlock(p.src) || marks.some(m => m.from < to && m.to > from)) return [];
-    const said = yourWords(p.src, c.typed ?? "", true);
-    return said.length ? [{ from, to, is: "yours", said }] : [];
-  });
-}
-
-/** What one part of the answer rests on. */
-interface Basis { /** All of them; quoted = those AI pointed at itself. */ cited: Cited[]; quoted: Cited[]; sums: string[]; /** Its own sums. */ made: Worked[]; is?: "guess" | "known"; lost?: "quote" | "words" }
+export interface Checked { cited: Cited[]; marks: Mark[]; wrong: Wrong[]; /** Numbers nothing went along for: neither right nor wrong here, and no basis later. */ loose: [number, number][]; /** Values you gave twice, differently: to be looked at, neither right nor wrong. */ maybe: Mark[] }
 
 /** The numbers of part `k` that hold: nothing is said against them. */
 export function holding(pieces: readonly Piece[], k: number, got: Checked): Num[] {
@@ -75,171 +66,119 @@ export function holding(pieces: readonly Piece[], k: number, got: Checked): Num[
   return isBlock(pieces[k].src) ? [] : numbersIn(pieces[k].src).filter(n => !isCount(n.unit) && !got.marks.some(m => OF_NUMBER.has(m.is) && m.from < at + n.to && at + n.from < m.to));
 }
 
+/** The words that say what a number is of. */
+const before = (src: string, n: Num) => wordsBefore(src, n.from, numbersIn(src, { words: true }).filter(x => x.to <= n.from).pop()?.to);
+
+/** "±0.21" of values that spread by 0.57: said with what is right. */
+function notSpread(x: { shown: string; right: string; there?: true }, n: Num, at: number, piece: number, c: CheckWith, bad: Mark[], wrong: Wrong[]): void {
+  bad.push({ from: at + n.from, to: at + n.to, is: c.rewriting ? "new" : "number", ...(c.rewriting ? {} : { why: { is: x.there ? "each" : "sum", text: x.shown, right: [x.right] } }) });
+  wrong.push({ piece, what: "number", why: `${n.text} is not how far these values spread: ${x.shown}` });
+}
+
+/** "7 个样品" where the quoted sentence has 5 of them. */
+function countsOf(p: Piece, piece: number, at: number, b: Basis, bad: Mark[], wrong: Wrong[]): void {
+  for (const x of wrongCounts(p.src, b.quoted.map(q => q.quote), v => b.made.some(w => [...w.derived, ...w.used].some(y => y.value === v)))) {
+    if (bad.some(m => m.from < at + x.to && at + x.from < m.to)) continue;
+    bad.push({ from: at + x.from, to: at + x.to, is: "other" });
+    wrong.push({ piece, what: "other", why: `"${x.text}" is not what you quoted for it: that says ${x.there.join(", ")}. Put the right number, or quote the sentence that has this one` });
+  }
+}
+/** Numbers without a unit that stand nowhere. */
+function bareOf(piece: number, at: number, lost: readonly Num[], bad: Mark[], wrong: Wrong[]): void {
+  for (const n of lost) {
+    if (bad.some(m => m.from < at + n.to && at + n.from < m.to)) continue;
+    bad.push({ from: at + n.from, to: at + n.to, is: "number" });
+    wrong.push({ piece, what: "number", why: `${n.text} stands in none of the texts and was not worked out from them` });
+  }
+}
+/** "61 人" for "(n = 61)", "2518 名" for a table's 2518: how many there are, with a word only the answer has. */
+const countHolds = (n: Num, b: Basis, texts: Texts): boolean => isHowMany(n.unit) && (countThere(n.value, b.quoted.map(x => x.quote)) || (!b.quoted.length && n.value >= 100 && !!texts.find({ ...n, unit: undefined })));
+/** "95% 置信区间": which interval it is, said once in a paper and not again beside each number. */
+const isInterval = (src: string, n: Num, texts: Texts): boolean => n.unit === "%" && /^\s*(?:的?\s*置信|CI\b|confidence)/i.test(src.slice(n.to)) && !!texts.find(n);
+
+/** The mark of a whole part: what it rests on, or what AI calls it. */
+function restsOn(b: Basis, ids: number[], from: number, to: number, marks: Mark[]): void {
+  const sums = b.sums.length ? { sums: b.sums } : {};
+  if (b.is === "guess") marks.push({ from, to, is: "guess", ...(ids.length ? { ids } : {}), ...sums });
+  else if (ids.length) marks.push({ from, to, is: "source", ids, ...sums });
+  else if (b.sums.length) marks.push({ from, to, is: "sum", ...sums });
+  else if (b.is) marks.push({ from, to, is: b.is === "none" ? "absent" : b.is });
+  if (b.lost === "words" || (b.lost && !b.quoted.length)) marks.push({ from, to, is: "lost" });
+}
+
 /** Check every part of an answer. */
 export function checkAnswer(pieces: readonly Piece[], c: CheckWith): Checked {
-  const texts = new Texts(c), cited: Cited[] = [], marks: Mark[] = [], wrong: Wrong[] = [], loose: [number, number][] = [], claimed = numbersIn(c.claimed ?? "", { words: true });
-  const sums = workOut(pieces, texts), plain = pieces.some(p => p.tags.some(t => t.kind === "plain"));
+  const texts = new Texts(c), cited: Cited[] = [], marks: Mark[] = [], wrong: Wrong[] = [], loose: [number, number][] = [], maybe: Mark[] = [], claimed = numbersIn(c.claimed ?? "", { words: true });
+  const ifs = pieces.map(p => (isBlock(p.src) ? [] : assumed(p.src))), noted = correctedIn(texts.plain);
+  texts.assume(ifs.flat().flatMap(x => x.nums));
+  const sums = workOut(pieces, texts), means = meansOf(sums), plain = pieces.some(p => p.tags.some(t => t.kind === "plain"));
   const basis: Basis[] = pieces.map((p, k) => basisOf(p, k, texts, sums, wrong));
   coverBefore(pieces, basis);
   handBack(pieces, basis, texts);
   sameSentence(pieces, basis, texts);
+  texts.point(basis.flatMap(b => b.quoted));
   const idOf = (x: Cited) => { let i = cited.findIndex(y => same(x, y)); if (i < 0) i = cited.push(basis.some(b => b.quoted.some(y => same(x, y))) || x.seen ? x : { ...x, found: true }) - 1; return i + 1; };
   const made = basis.flatMap(b => b.made), named = unitsNamed(c.typed ?? "");
   let at = 0;
   pieces.forEach((p, k) => {
     const b = basis[k], from = at + p.src.length - p.src.trimStart().length, to = at + p.src.trimEnd().length, bad: Mark[] = [];
     b.quoted.forEach(idOf); // (these have the first numbers)
-    const nums = isBlock(p.src) ? [] : numbersIn(p.src);
+    // A value you changed since: said to be the old one it may stand, else it is marked, whatever AI says it rests on
+    const old = (n: Num): boolean => {
+      const note = correctedBy(n, before(p.src, n), noted), g: (Replaced & { round?: string; note?: true }) | undefined = note ?? (c.gone?.length ? texts.gone(n, before(p.src, n)) : undefined);
+      if (!g || (!note && texts.sends(n)) || (g.calc && basis.some(x => x.made.some(w => [...w.derived, ...w.used].some(y => sameNumber(n, y)))))) return false;
+      if (calledOld(p.src, g)) return true;
+      bad.push({ from: at + n.from, to: at + n.to, is: "number", was: { now: g.now, ...(g.round ? { round: g.round } : {}), ...(g.calc ? { calc: g.calc } : {}), ...(g.note ? { note: true } : {}) } });
+      wrong.push({ piece: k, what: "number", why: g.calc ? `${n.text} was worked out from ${g.calc}, and the user changed that to ${g.now} since. Work it out again from the new value and show it with <calc>` : `${n.text} is an old value: ${g.note ? `the note itself corrects it to ${g.now}` : `the user changed it to ${g.now} later in the discussion`}. Use the new value, or say plainly that this is the old one` });
+      return true;
+    };
+    // In a drawing only its words and its data are compared. Not asked again: a fixed sentence can be put in, not a piece of code
+    const drawn = isBlock(p.src), nums = drawn ? numbersInDrawings(p.src) : numbersIn(p.src);
     for (const n of nums) {
-      if (!c.sent.length && b.is !== "known" && !accounted(n, nums, b, made, texts)) loose.push([at + n.from, at + n.to]);
-      if (b.is === "known" || !c.sent.length || (isCount(n.unit) && (b.is || plain || /^\s*#/.test(p.src)))) continue;
-      const from = accounted(n, nums, b, made, texts);
-      if (from === true) continue;
-      if (from === "unsure") { bad.push({ from: at + n.from, to: at + n.to, is: c.rewriting ? "new" : "number" }); continue; }
-      if (from) {
+      if (old(n) || ifs[k].some(x => x.nums.some(y => sameNumber(n, y)))) continue;
+      const m = !drawn && c.maybe?.length && !texts.sends(n) ? replacedBy(n, before(p.src, n), c.maybe) : undefined;
+      if (m && !numbersIn(p.src, { words: true }).some(x => sameNumber(x, m.nowNum))) maybe.push({ from: at + n.from, to: at + n.to, is: "maybe", was: { now: m.now, ...(m.round ? { round: m.round } : {}) } });
+      const known = b.is === "known";
+      if (!drawn && !c.sent.length && b.is !== "known" && !accounted(n, nums, b, made, texts)) loose.push([at + n.from, at + n.to]);
+      if (known || !c.sent.length || (isCount(n.unit) && (b.is || plain || /^\s*#/.test(p.src)))) continue;
+      if (countHolds(n, b, texts) || isInterval(p.src, n, texts)) continue;
+      const from = accounted(n, nums, b, made, texts), came = made.flatMap(w => w.derived), near = b.quoted.length ? b.quoted : b.cited, quotes = near.map(x => withoutUnchecked(x.quote)), cells = texts.cells(near), asIs = drawn || c.rewriting !== undefined;
+      const spread = drawn ? undefined : spreadHolds(p.src, n, means, texts.plain, from === true);
+      if (from === true && !spread) continue;
+      if (spread) { if (!spread.is) notSpread(spread, n, at, k, c, bad, wrong); continue; }
+      if (!asIs && from !== "unsure" && roundly(p.src, n, quotes, cells, came, texts.plain)) continue;
+      // (AI wrote a sum for such a number here: that one counts, no other is looked for)
+      const sum = asIs || from === "unsure" || [...b.made.flatMap(w => w.derived), ...b.right.flatMap(x => numbersIn(x.text))].some(y => oneKind(y, n)) ? undefined : simpleSum(p.src, n, quotes, cells);
+      if (sum?.is === "yes") continue;
+      if (from === "unsure" || sum) {
+        const y = sum?.result ?? came.find(x => sameNumber(n, x) && saidOf(n, x) === "unsure")!, by = basis.flatMap(x => x.made).find(w => w.derived.includes(y)), made1 = sum?.shown ?? by?.shown[0];
+        const got = ofEach(p.src, n, y, sum?.used ?? by?.used ?? [], texts, b.cited.map(x => x.quote), ifs.slice(0, k + 1).flatMap((l, j) => (pieces[j].para === p.para ? l : [])));
+        if (got === "assumed") continue;
+        bad.push("words" in got && !c.rewriting ? { from: at + got.words[0], to: at + got.words[1], is: "soft", why: got.why, ...(made1 ? { sums: [made1] } : {}) } : { from: at + n.from, to: at + n.to, is: c.rewriting ? "new" : "number", ...("why" in got && got.why ? { why: got.why } : {}) });
+        continue;
+      }
+      const why = drawn ? undefined : whyNot(p.src, n, b.right, came, texts);
+      if (from && from !== true) {
         bad.push({ from: at + n.from, to: at + n.to, is: "other", ...(from.length ? { ids: from.map(idOf) } : {}) });
-        wrong.push({ piece: k, what: "other", why: `${n.text} neither stands in what you quoted for it nor comes from it${from.length ? `, but from text [${from[0].sent + 1}]: "${from[0].quote}"` : ""}. Is it the wrong number for this sentence, put the right one; is it right, quote the sentence that has it too` });
+        if (!drawn) wrong.push({ piece: k, what: "other", why: `${n.text} neither stands in what you quoted for it nor comes from it${from.length ? `, but from text [${from[0].sent + 1}]: "${from[0].quote}"` : ""}. Is it the wrong number for this sentence, put the right one; is it right, quote the sentence that has it too` });
         continue;
       }
       const slip = unitSlip(n, texts.kept), wanted = slip && n.unit && named.has(n.unit);
       // In a rewrite of your own text you see every change before it goes in: such a number is pointed out, not kept out
-      bad.push({ from: at + n.from, to: at + n.to, is: wanted ? "unit" : c.rewriting ? "new" : "number", ...(slip ? { said: slip } : {}) });
+      bad.push({ from: at + n.from, to: at + n.to, is: wanted ? "unit" : c.rewriting ? "new" : "number", ...(slip ? { said: slip } : {}), ...(why && !c.rewriting ? { why } : {}) });
       if (wanted) continue;
-      wrong.push({ piece: k, what: "number", why: `${n.text} stands in none of the texts and was not worked out from them${n.ratio || n.unit === "倍" ? " (show it with <calc>: the one number divided by the other)" : ""}${claimed.some(x => sameNumber(n, x)) ? "; an earlier answer of yours is no source for it: if it is general knowledge, put <known/> after it" : ""}` });
+      if (!drawn) wrong.push({ piece: k, what: "number", why: `${n.text} stands in none of the texts and was not worked out from them${n.ratio || n.unit === "倍" ? " (show it with <calc>: the one number divided by the other)" : ""}${claimed.some(x => sameNumber(n, x)) ? "; an earlier answer of yours is no source for it: if it is general knowledge, put <known/> after it" : ""}` });
     }
-    const ids = [...new Set(b.cited.map(idOf))];
-    if (ids.length) marks.push({ from, to, is: "source", ids, ...(b.sums.length ? { sums: b.sums } : {}) });
-    else if (b.sums.length) marks.push({ from, to, is: "sum", sums: b.sums });
-    else if (b.is) marks.push({ from, to, is: b.is });
-    if (b.lost === "words" || (b.lost && !b.quoted.length)) marks.push({ from, to, is: "lost" });
+    if (!drawn && c.rewriting === undefined && c.sent.length && b.is !== "known") bareOf(k, at, nowhere(p.src, texts, [...made.flatMap(w => [...w.derived, ...w.used]), ...ifs[k].flatMap(x => x.nums)], b.quoted.map(x => x.quote)), bad, wrong);
+    if (!drawn && c.rewriting === undefined && !b.is && !plain && !/^\s*#/.test(p.src)) countsOf(p, k, at, b, bad, wrong);
+    // What AI calls its own conclusion is never one that a source says: a sentence it quoted for it is still named, one the plugin found by a number is not
+    const ids = [...new Set((b.is === "guess" || b.is === "none" ? b.quoted : b.cited).map(idOf))];
+    restsOn(b, ids, from, to, marks);
     marks.push(...bad);
     at += p.src.length;
   });
   if (plain && !marks.some(m => !OF_NUMBER.has(m.is))) marks.unshift({ from: 0, to: at, is: "plain" });
   // A quotation that was not copied well is let go where another one holds
-  return { cited, marks, loose, wrong: wrong.filter(w => w.what !== "quote" || !basis[w.piece].quoted.length) };
+  return { cited, marks, loose, maybe, wrong: wrong.filter(w => w.what !== "quote" || !basis[w.piece].quoted.length) };
 }
 
-/** What AI said a part rests on, as far as it holds. */
-function basisOf(p: Piece, k: number, texts: Texts, sums: Sums, wrong: Wrong[]): Basis {
-  const b: Basis = { cited: [], quoted: [], sums: [], made: [] };
-  for (const t of p.tags) {
-    if (t.kind === "guess" || t.kind === "known") b.is ??= t.kind;
-    if (t.kind !== "src") continue;
-    const got = texts.quoted(t.n, t.text);
-    // "粉 15 g" is short, but it stands there once, and it has the number of this part: that is what AI pointed at
-    if ("why" in got && got.near && numbersIn(p.src).some(n => texts.inside(n, [got.near!]))) b.quoted.push(got.near);
-    else if ("why" in got) { b.lost ??= "quote"; wrong.push({ piece: k, what: "quote", why: got.why }); } else b.quoted.push(got);
-  }
-  b.cited.push(...b.quoted);
-  for (const t of p.tags) {
-    if (t.kind !== "calc") continue;
-    const sum = sums.get(t)!;
-    if ("bad" in sum) { wrong.push({ piece: k, what: "sum", why: sum.bad === "from" ? `the sum "${t.text}" uses a number that stands in none of the texts (a change of unit is written without its factor: 2 km = 2000 m)` : sum.bad === "value" ? `the sum "${t.text}" does not come to that` : `the sum "${t.text}" cannot be read: only + - * / and brackets, with "= result"` }); continue; }
-    b.sums.push(...sum.shown.filter(s => !b.sums.includes(s)));
-    b.made.push(sum);
-    for (const n of sum.used) { const c = (texts.find(n) ?? texts.find(n, turnedInto))?.cite; if (c && !b.cited.some(x => same(x, c))) b.cited.push(c); }
-  }
-  // Words between quotation marks in a sentence that comes from a text are said to be that text's own
-  if (b.cited.length || b.lost) for (const m of p.src.matchAll(/[“「『]([^”」』\n]+)[”」』]/g)) {
-    if (!saysEnough(m[1]) || texts.has(m[1])) continue;
-    b.lost = "words";
-    wrong.push({ piece: k, what: "words", why: `"${m[1]}" is between quotation marks but stands in none of the texts like that` });
-  }
-  return b;
-}
-
-/** <guess/> and <known/> also stand for the sentences right before them in the same paragraph that have nothing. */
-function coverBefore(pieces: readonly Piece[], basis: Basis[]) {
-  for (let k = pieces.length - 1; k > 0; k--) {
-    const b = basis[k], a = basis[k - 1];
-    if (b.is && pieces[k - 1].para === pieces[k].para && !pieces[k - 1].tags.length && !isBlock(pieces[k - 1].src)) a.is ??= b.is;
-  }
-}
-
-/**
- * "早上 15 g；下午 18 g。" with both sentences named at the end: the morning's belongs to the part before. A sentence that
- * has no number of this part, but all those of one before it in the paragraph, is what that one rests on.
- */
-function handBack(pieces: readonly Piece[], basis: Basis[], texts: Texts) {
-  const nums = pieces.map(p => (isBlock(p.src) ? [] : numbersIn(p.src).filter(n => !isCount(n.unit)))), has = (n: Num, x: Cited) => !!(texts.inside(n, [x]) ?? texts.inside(n, [x], turnedInto));
-  basis.forEach((b, k) => {
-    if (b.quoted.length < 2 || !nums[k].length) return;
-    for (const x of [...b.quoted]) {
-      if (b.quoted.length < 2 || nums[k].some(n => has(n, x))) continue;
-      for (let j = k - 1; j >= 0 && pieces[j].para === pieces[k].para; j--) {
-        const to = basis[j], there = to.quoted.some(y => same(x, y));
-        if (!nums[j].length || (!there && pieces[j].tags.length) || !nums[j].every(n => has(n, x))) continue;
-        if (!there) { to.quoted.push(x); to.cited.push(x); }
-        b.quoted = b.quoted.filter(y => y !== x);
-        b.cited = b.cited.filter(y => y !== x);
-        break;
-      }
-    }
-  });
-}
-
-/**
- * "水温低 4 ℃；用时多 35 秒。" and then the tag: AI names what the sentence rests on at its end, it was only cut at the
- * semicolon. The parts before belong to it too, unless they have a number that is neither there nor in its sums.
- */
-function sameSentence(pieces: readonly Piece[], basis: Basis[], texts: Texts) {
-  for (let k = pieces.length - 1; k > 0; k--) {
-    const b = basis[k], a = basis[k - 1], p = pieces[k - 1];
-    if (!b.quoted.length || a.cited.length || a.is || p.tags.length || p.para !== pieces[k].para || !/[；;]\s*$/.test(p.src)) continue;
-    const nums = numbersIn(p.src).filter(n => !isCount(n.unit)), sums = b.made.flatMap(w => w.derived);
-    if (!nums.every(n => texts.inside(n, b.quoted) ?? sums.some(y => sameNumber(n, y)))) continue;
-    a.cited.push(...b.quoted.filter(x => !nums.length || nums.some(n => texts.inside(n, [x]))));
-  }
-}
-
-/**
- * Was all of this worked out from numbers of somewhere else, where the sentences AI quoted have others of the same kind
- * ("早上的粉是 18000 mg", from the afternoon's 18 g, with the morning's sentence quoted)? One number of theirs in it is
- * enough: a difference or a share of two sentences is no mistake.
- */
-function elsewhere(w: Worked, all: readonly Num[], b: Basis, texts: Texts): boolean {
-  if (!b.quoted.length || !w.roots.length) return false;
-  return w.roots.every(n => {
-    if (texts.inside(n, b.quoted) ?? texts.inside(n, b.quoted, turnedInto)) return false;
-    const x = n.unit || n.ratio ? n : texts.find(n)?.num, rival = x && texts.rival(x, b.quoted);
-    return !!rival && !(texts.yours(n) && all.some(m => sameNumber(m, rival)));
-  });
-}
-
-/** "20*240/15" with your 20 g in it: a number of the sum without a unit is the one of the texts it was read as. */
-function readAs(n: Num, y: Num, texts: Texts): boolean { const got = texts.find(y)?.num; return !!got?.unit && sameNumber(n, got); }
-
-/**
- * Where a number of the answer comes from; what is found for it is added to what its part rests on. A list = AI quoted
- * something for this part, and it is not in there: the places it stands in instead (none = in your own words).
- */
-function accounted(n: Num, all: readonly Num[], b: Basis, made: readonly Worked[], texts: Texts): boolean | Cited[] | "unsure" {
-  const got = basisFor(n, all, b, made, texts);
-  // A right sum, only the answer says it of a time that sum has nothing of ("每周 40 小时" from 8 小时 × 5 天): you look, AI is not asked to take it back
-  return got === false && made.some(w => w.derived.some(y => sameNumber(n, y) && saidOf(n, y) === "unsure")) ? "unsure" : got;
-}
-function basisFor(n: Num, all: readonly Num[], b: Basis, made: readonly Worked[], texts: Texts): boolean | Cited[] {
-  const right = made.filter(w => !elsewhere(w, all, b, texts)), derived = right.flatMap(w => w.derived), quotients = right.flatMap(w => w.quotients);
-  if (texts.inside(n, b.quoted) || derived.some(y => sameNumber(n, y) && saidOf(n, y) === "yes") || right.some(w => b.made.includes(w) && w.used.some(y => sameNumber(n, y) || (y.unit === undefined && readAs(n, y, texts))))) return true;
-  const turn = (from: Num) => { const say = `${from.text} = ${n.text}`; if (!b.sums.includes(say)) b.sums.push(say); return true; }, came = derived.find(r => turnedInto(n, r) && saidOf(n, r) === "yes"), there = texts.inside(n, b.quoted, turnedInto);
-  if (there) return turn(there);
-  if (timesHold(n, quotients) || ratioHolds(n, quotients, b.quoted.map(x => numbersIn(x.quote, { words: true })))) return true;
-  const add = (c?: Cited) => { if (c && !b.cited.some(x => same(x, c))) b.cited.push(c); return true; }, got = texts.find(n);
-  if (!b.quoted.length || got?.cite?.seen) {
-    if (got) return add(got.cite);
-    const turned = texts.find(n, turnedInto);
-    return turned ? turn(turned.num) && add(turned.cite) : !!came && turn(came);
-  }
-  if (came) return turn(came);
-  // Your own number next to what a note says is fine; in place of what the quoted sentence says it is not
-  const yours = texts.yours(n), rival = yours && texts.rival(n, b.quoted);
-  if (yours && (!rival || all.some(m => m !== n && sameNumber(m, rival)))) return true;
-  const places = texts.places(n);
-  if (places.length || got) return places;
-  const turned = texts.places(n, turnedInto);
-  if (turned.length) return turned;
-  // Worked out rightly, only not from what AI quoted: where its numbers stand
-  const from = made.find(w => !right.includes(w) && (w.derived.some(y => sameNumber(n, y) || turnedInto(n, y)) || timesHold(n, w.quotients) || ratioHolds(n, w.quotients, [])));
-  return !!from && from.roots.flatMap(x => { const at = texts.places(x); return at.length ? at : texts.places(x, turnedInto); }).filter((x, i, l) => l.findIndex(y => same(x, y)) === i).slice(0, 2);
-}

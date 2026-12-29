@@ -40,7 +40,10 @@ eq("asked for again: still up (the menu opens it, it does not switch it)", await
 await page.keyboard.press("Escape"); await sleep(150);
 await page.click(".tl-light"); await sleep(150); await press("ArrowDown", "Enter"); await sleep(250);
 eq("搜索讨论", await page.evaluate(() => !!document.querySelector(".modal .tl-find, .modal input")), true);
-await L("closeModal"); await sleep(100);
+eq("…with a way back at its top left", await lit(".modal .tl-back"), EN ? "Back" : "返回");
+await page.click(".modal .tl-back"); await sleep(250);
+eq("返回: the window is closed, the menu it came from is open", [await page.evaluate(() => document.querySelectorAll(".modal").length), (await items(".menu-item")).length], [0, 6]);
+await press("Escape"); await sleep(100);
 await page.click(".tl-light"); await sleep(150); await press("ArrowDown", "ArrowDown", "Enter"); await sleep(100);
 eq("灯痕: three choices, the current one ticked", await page.evaluate(() => [...document.querySelectorAll(".menu-item")].map(e => e.classList.contains("mod-checked"))), [true, false, false]);
 await press("ArrowDown", "ArrowDown", "Enter"); await sleep(200);

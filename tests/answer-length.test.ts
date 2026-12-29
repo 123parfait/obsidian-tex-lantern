@@ -101,7 +101,7 @@ await (async () => {
   eq("about the text above: a long translation comes back whole", [e.ghost?.insert.length === answer.length, /太长/.test(e.ghost?.hint ?? "")], [true, false]);
   e.tab();
   e.type("\n;;再口语化一点"); e.tab(); await tick(); await tick();
-  eq("going on with a discussion: the wide limit too, and the whole text is asked back", [sent[1].how.maxTokens, sent[1].prompt.includes("return the whole of it, however long")], [4000, true]);
+  eq("going on with a discussion: the wide limit too, and the whole text is asked back", [sent[1].how.maxTokens, sent[1].prompt.includes("return the whole of it, however long")], [6400, true]);
   sent[1].ok(answer); await tick();
   eq("going on with a discussion: not cut", e.ghost?.insert.length === answer.length, true);
   const n = editor(";;三阶单位矩阵", undefined, "b.md");

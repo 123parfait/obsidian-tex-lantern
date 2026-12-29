@@ -1,4 +1,4 @@
-// 「会读：…▾」 (user 12-22): menu of four ranges, passages found on this computer listed under the request (×), what
+// 「笔记范围：…▾」 (user 12-22): menu of four ranges, passages found on this computer listed under the request (×), what
 // goes in 发送预览 and in the prompt, and 「读了：…」 under the answer.
 // variants: zh en dark
 import { start } from "../kit.mjs";
@@ -14,9 +14,9 @@ await L("setting", "aiOffPaths", ["私人"]);
 const doc = "# 冲煮小结\n\n这个月试了两种方法。\n\n";
 await L("set", doc); await sleep(100);
 await page.keyboard.type(";;"); await sleep(150);
-const AUTO = EN ? "Reads: auto (this note first) ⌄" : "会读：自动（先这一篇） ⌄", says = async () => (await L("q", ".tl-askbox-ref"))[0];
+const AUTO = EN ? "Notes: auto (this note first) ⌄" : "笔记范围：自动（先这一篇） ⌄", says = async () => (await L("q", ".tl-askbox-ref"))[0];
 const range = async down => { await page.keyboard.down("Alt"); await page.keyboard.press("ArrowDown"); await page.keyboard.up("Alt"); await sleep(80); for (let i = 0; i < down; i++) await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await sleep(80); await page.focus(".tl-askbox-input"); };
-eq("the row says 会读：自动（先这一篇） by default", await says(), AUTO);
+eq("the row says 笔记范围：自动（先这一篇） by default", await says(), AUTO);
 await page.keyboard.type("把手冲和法压的萃取率做成对比表"); await sleep(900);
 const chips = () => L("q", ".tl-found-chip"), on = n => `✓${n}×`, add = n => "＋" + (EN ? `Add “${n}”` : `带上「${n}」`), sorted = a => [...a].sort(), never = EN ? "Never ask again in this vault" : "这个笔记库以后都不用问";
 eq("自动: the two notes found are offered, never the AI-off folder; none is counted", [sorted(await chips()), await says()], [sorted([add("手冲记录"), add("法压壶记录")]), AUTO]);
@@ -27,7 +27,7 @@ await page.shot("1-found");
 // a click on one: only that one goes; × takes it back out, and it is still offered
 const chipAt = async name => page.evaluate(n => [...document.querySelectorAll(".tl-found-chip")].findIndex(r => r.textContent.includes(n)), name);
 const clickChip = async name => { await page.mouse.click(...(await L("at", ".tl-found-chip", await chipAt(name)))); await sleep(150); };
-const ONE = EN ? "Reads: auto · this note + 1 passage ⌄" : "会读：自动 · 这一篇 + 1 段 ⌄";
+const ONE = EN ? "Notes: auto · this note + 1 passage ⌄" : "笔记范围：自动 · 这一篇 + 1 段 ⌄";
 await clickChip("手冲记录");
 eq("a click: that one goes, the other still only offered", [sorted(await chips()), await says()], [sorted([on("手冲记录"), add("法压壶记录")]), ONE]);
 await clickChip("手冲记录"); eq("…another click: not any more", [(await chips()).includes(add("手冲记录")), await says()], [true, AUTO]);
@@ -62,7 +62,7 @@ await L("set", doc); await sleep(100);
 await page.keyboard.type(";;"); await sleep(150);
 await range(1);
 await page.keyboard.type("把手冲和法压的萃取率做成对比表"); await sleep(900);
-eq("这一篇: nothing from other notes", [await chips(), await says()], [[], EN ? "Reads: this note ⌄" : "会读：这一篇 ⌄"]);
+eq("这一篇: nothing from other notes", [await chips(), await says()], [[], EN ? "Notes: this note ⌄" : "笔记范围：这一篇 ⌄"]);
 await page.keyboard.press("Escape"); await sleep(100);
 // 自动, sent at once: nothing of another note, and no wait
 await L("set", doc); await sleep(100);
@@ -171,30 +171,38 @@ eq("不带，直接答: AI answers with what it has, nothing more read", [no.len
 // a follow-up that lacks something: the card comes up in the open box by itself (it needed folding and opening again, 12-26)
 await L("ok", "chose not to share more notes", "手冲更稳定。"); await sleep(400);
 eq("answered: no card is left", await card(), []);
-// 会读 of the follow-up, in its line: the range of the discussion, changed by a click or Alt+↓
-const line = () => L("q", ".tl-talk-range"), reads = w => (EN ? "Reads: " : "会读：") + w + " ⌄";
-eq("follow-up: its line says 会读：这个文件夹", await line(), [reads(EN ? "This folder" : "这个文件夹")]);
+// 笔记范围 of the follow-up, in its line: the range of the discussion, changed by a click or Alt+↓
+const line = () => L("q", ".tl-talk-range"), reads = w => (EN ? "Notes: " : "笔记范围：") + w + " ⌄";
+eq("follow-up: its line says 笔记范围：这个文件夹", await line(), [reads(EN ? "This folder" : "这个文件夹")]);
 await page.mouse.click(...(await L("at", ".tl-talk-input"))); await sleep(100);
 await page.keyboard.down("Alt"); await page.keyboard.press("ArrowDown"); await page.keyboard.up("Alt"); await sleep(120);
 eq("…Alt+↓: the same menu as under the request box", (await page.evaluate(() => [...document.querySelectorAll(".menu .menu-item")].map(e => e.textContent))).length, 9);
 await page.shot("8-range-follow-up");
 await page.keyboard.press("ArrowUp"); await page.keyboard.press("ArrowUp"); await page.keyboard.press("Enter"); await sleep(120);
 eq("…自动 chosen, the cursor back in the line", [await line(), (await L("focusIn")).includes("tl-talk-input")], [[reads(EN ? "Auto" : "自动")], true]);
+// a menu opens when the button is let go: opened on the press, the same button closed it again (user 12-28)
+for (const sel of [".tl-talk-range", ".tl-talk-clip"]) {
+  if (!(await L("q", sel)).length) continue;
+  const [mx, my] = await L("at", sel), open = () => page.evaluate(() => document.querySelectorAll(".menu").length);
+  await page.mouse.move(mx, my); await page.mouse.down(); await sleep(150); const held = await open(); await page.mouse.up(); await sleep(120);
+  eq(sel + ": its menu stays after the button is let go", [held, await open()], [0, 1]);
+  await page.keyboard.press("Escape"); await sleep(100);
+}
 await page.mouse.click(...(await L("at", ".tl-talk-input"))); await sleep(150); await page.keyboard.type("那法压呢"); await page.keyboard.press("Enter"); await sleep(600);
 n = (await L("sentAll")).length;
 await L("ok", "那法压呢", "<need>法压壶 萃取率</need>"); await sleep(500);
 eq("follow-up: the card is there at once, nothing sent yet", [await card(), (await L("sentAll")).length], [[BRING, ...LOOK, never], n]);
 await page.shot("9-need-follow-up");
-// 「以后都不用问」 there: it goes, and 会读 says so
+// 「以后都不用问」 there: it goes, and 笔记范围 says so
 await page.mouse.click(...(await L("at", ".tl-talk-need .tl-found-never"))); await sleep(300);
 const yes = await L("sentAll");
-eq("follow-up, 「以后都不用问」: asked again with it, the card is gone, 会读 says 不用问", [yes.length, yes.at(-1)?.includes("18.6%"), await card(), await line()], [n + 1, true, [], [reads(EN ? "Auto (no asking)" : "自动（不用问）")]]);
+eq("follow-up, 「以后都不用问」: asked again with it, the card is gone, 笔记范围 says 不用问", [yes.length, yes.at(-1)?.includes("18.6%"), await card(), await line()], [n + 1, true, [], [reads(EN ? "Auto (no asking)" : "自动（不用问）")]]);
 await L("okLast", "法压壶 18.6%。"); await sleep(300);
 // from then on: what is found goes along by itself, still listed, with ×
 await L("note", doc, "咖啡/小结.md"); await sleep(100); await L("cur", await L("len"));
 await page.keyboard.type(";;"); await sleep(150);
 await page.keyboard.type("把手冲和法压的萃取率做成对比表"); await sleep(900);
-eq("不用问: both go, listed, nothing to answer", [sorted(await chips()), await L("q", ".tl-found-never"), await says()], [sorted([on("手冲记录"), on("法压壶记录")]), [], EN ? "Reads: auto (no asking) · this note + 2 passages ⌄" : "会读：自动（不用问） · 这一篇 + 2 段 ⌄"]);
+eq("不用问: both go, listed, nothing to answer", [sorted(await chips()), await L("q", ".tl-found-never"), await says()], [sorted([on("手冲记录"), on("法压壶记录")]), [], EN ? "Notes: auto (no asking) · this note + 2 passages ⌄" : "笔记范围：自动（不用问） · 这一篇 + 2 段 ⌄"]);
 await page.shot("10-no-asking");
 await clickChip("法压壶记录"); await page.keyboard.press("Enter"); await sleep(500);
 const freeSent = (await L("sentAll")).at(-1);

@@ -1,4 +1,5 @@
 import type { Mark, Source, SourcesHost } from "./source";
+import type { ThingChange } from "./thing-change";
 // What a rule returns. "§" in insert = where the cursor lands.
 
 export interface Suggestion {
@@ -13,7 +14,7 @@ export interface Suggestion {
   label?: string;    // name shown in the candidate list
   preview?: Preview; // what it will look like once accepted
   /** An AI answer worth keeping once taken (kind, what was asked, the formula), or a kept one being reused. */
-  learnAs?: { kind: "formula" | "rewrite" | "ask"; intent: string; tex: string; name: string };
+  learnAs?: { kind: "formula" | "rewrite" | "ask"; intent: string; tex: string; name: string; /** The text it was sent with (learning/ai-memory.ts basisOf). */ on?: string };
   /** An AI answer: asked with the AI key ("manual"), by TeX Lantern itself on a pause ("auto"), or an AI task (";;" quick, ";;;" deep), for acceptance per kind. */
   aiKind?: "auto" | "manual" | "quick" | "deep";
   /** The AI task this gray text belongs to (its state while it works, its answer once ready). */
@@ -21,13 +22,15 @@ export interface Suggestion {
   /** A kept answer brought back (its place was lost): which one. */
   kept?: number;
   /** An answer of an AI task: which version shows ([this one, how many]), and what it rests on (compared by the plugin). */
-  taskUi?: { versions?: [number, number]; rests?: { answer: string; sources?: readonly Source[]; marks?: readonly Mark[]; read?: readonly { path: string; name: string; heading: string }[] }; from?: SourcesHost; /** Said in orange beside it (something is wrong). */ warns?: string[]; /** Said in gray beside it. */ says?: string[] };
+  taskUi?: { versions?: [number, number]; rests?: { answer: string; sources?: readonly Source[]; marks?: readonly Mark[]; read?: readonly { path: string; name: string; heading: string }[] }; from?: SourcesHost; /** Said in orange beside it (something is wrong). */ warns?: string[]; /** Said in gray beside it. */ says?: string[]; /** The sentences its sources rest on. */ quotes?: { at: string; text: string; /** Where a press on it goes. */ link?: string }[] };
   /** Text taken away first, outside undo, when this is accepted: the request typed for selected text (undo then gives back the text alone). */
   drop?: { from: number; to: number };
   /** Its hint is the only answer there is (the ";;" input box): never faded, never muted, shown even with hints off. */
   keepHint?: boolean;
   /** AI rewrote selected text: what it changes there, shown right in it (editor/review.ts). */
   changes?: { old: string; hunks: { from: number; to: number; old: string; insert: string; odd?: { gone: string[]; came: string[]; moved: boolean } }[]; whole: boolean; slip: boolean };
+  /** AI changed a table or a drawing: drawn over the one in the note (editor/change-review.ts). */
+  thing?: ThingChange;
   /** How sure this is what you want, 0–100 (core/confidence.ts); left out = by its kind. */
   sure?: number;
   /**

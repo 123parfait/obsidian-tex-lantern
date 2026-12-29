@@ -1,6 +1,6 @@
 /* AI rewrote selected text (editor/review.ts): its changes in the text itself, your words struck through and the new
    ones beside them on a light green; orange = a number you did not ask to change. */
-.tl-rv-old { text-decoration: line-through; text-decoration-color: var(--text-faint); color: var(--text-faint); cursor: pointer; }
+.tl-rv-old { text-decoration: line-through; color: var(--text-faint); cursor: pointer; }
 .tl-rv-old .math { opacity: 0.55; background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
 .tl-rv-new { cursor: pointer; border-radius: 4px; padding: 0 3px; margin: 0 1px 0 3px; }
 .tl-rv-new.is-on { background: color-mix(in srgb, var(--color-green, #16a34a) 15%, transparent); color: color-mix(in srgb, var(--color-green, #16a34a) 70%, var(--text-normal)); white-space: pre-wrap; }
@@ -9,17 +9,18 @@
 .tl-rv-new.is-drawn, .tl-rv-new.is-drawn p { white-space: normal; }
 .tl-rv-new.is-drawn p { display: inline; margin: 0; }
 .tl-rv-new.is-off { color: var(--text-faint); font-size: 0.85em; }
-.tl-rv-mine { text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, var(--color-green, #16a34a) 70%, transparent); text-underline-offset: 4px; cursor: pointer; }
+.tl-rv-mine { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--color-green, #16a34a) 70%, transparent) 0 2px, transparent 2px 4px) 0 100% / 100% 2px no-repeat; padding-bottom: 1px; cursor: pointer; }
 .tl-rv-new.is-at, .tl-rv-mine.is-at { box-shadow: 0 0 0 1.5px color-mix(in srgb, currentColor 55%, transparent); border-radius: 4px; }
+.tl-rv-mine.is-at { padding-bottom: 0; }
 
 /* AI 痕迹 (spec v0.9 T5): only while shown; restrained, never a plagiarism-report look */
 .tl-trace { background: color-mix(in srgb, var(--color-purple, #8a5cf5) 11%, transparent); border-radius: 2px; cursor: pointer; }
-.tl-trace.is-checked { background: none; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--color-purple, #8a5cf5) 45%, transparent); text-underline-offset: 4px; }
+.tl-trace.is-checked { background: none; border-bottom: 1px solid color-mix(in srgb, var(--color-purple, #8a5cf5) 45%, transparent); border-radius: 0; }
 .tl-trace-bar { display: flex; gap: 14px; align-items: baseline; padding: 4px 12px; font-size: var(--font-ui-small); color: var(--text-muted); border-bottom: 1px solid var(--background-modifier-border); background: var(--background-primary); }
 .tl-trace-title { color: var(--text-normal); font-weight: 600; }
 .tl-trace-b { cursor: pointer; }
 .tl-trace-b:hover, .tl-trace-b.is-on { color: var(--text-normal); }
-.tl-trace-b.is-on { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: color-mix(in srgb, var(--color-purple, #8a5cf5) 60%, transparent); }
+.tl-trace-b.is-on { --tl-line: color-mix(in srgb, var(--color-purple, #8a5cf5) 60%, transparent); background: linear-gradient(var(--tl-line), var(--tl-line)) 0 calc(100% - 1px) / 100% 1px no-repeat; }
 .tl-trace-gap { flex: 1; }
 .tl-trace-card { max-width: 360px; padding: 8px 10px; font-size: var(--font-ui-small); line-height: 1.5; }
 .tl-trace-kind { color: var(--text-muted); }
@@ -48,3 +49,60 @@
 .tl-talk-grip { cursor: grab; color: var(--text-faint); padding: 0 6px 0 0; user-select: none; touch-action: none; }
 .tl-talk-basket-item:focus-visible { outline: 1px solid var(--interactive-accent); border-radius: 4px; }
 .tl-talk-basket-item.is-dragging { opacity: 0.75; background: var(--background-secondary); position: relative; z-index: 2; }
+
+/* AI's change of a table (0.5.5): drawn in its place, AI's cells green, the old value of a changed cell struck through */
+.tl-tr { padding: 4px 0; overflow-x: auto; }
+.tl-tr-table { border-collapse: collapse; }
+.tl-tr-table th, .tl-tr-table td { border: 1px solid var(--table-border-color, var(--background-modifier-border)); padding: 4px 8px; text-align: left; line-height: var(--line-height-tight, 1.4); }
+.tl-tr-table th { font-weight: var(--table-header-weight, 600); }
+.tl-tr-table .is-new, .tl-tr-table .is-changed { background: color-mix(in srgb, var(--color-green, #16a34a) 14%, transparent); }
+.tl-tr-was { text-decoration: line-through; color: var(--text-muted); }
+.tl-tr-now p { display: inline; margin: 0; }
+
+/* A drawn flowchart: the boxes you picked, and the line to type new words in, over its box (0.5.5) */
+.tl-flow-picked :is(rect, polygon, circle, ellipse, path) { stroke: var(--interactive-accent); stroke-width: 3px; }
+.tl-flow-picked { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--interactive-accent) 60%, transparent)); }
+.cm-editor .tl-flow-input {
+  position: absolute; left: var(--tl-x); top: var(--tl-y); width: var(--tl-w); height: var(--tl-h); z-index: 5; box-sizing: border-box; margin: 0; padding: 4px 8px; text-align: center; resize: none; overflow: hidden auto;
+  font: inherit; line-height: 1.4; font-size: var(--font-ui-medium, 15px); color: var(--text-normal); background: var(--background-primary); border: 2px solid var(--interactive-accent); border-radius: 4px; outline: none; box-shadow: none;
+}
+.tl-tr-flow { text-align: center; white-space: pre-wrap; }
+
+/* A chart you clicked (its bar is showing) */
+.tl-chart-picked svg { outline: 2px solid var(--interactive-accent); outline-offset: 2px; border-radius: 6px; }
+/* A curve of ours is drawn through many points: the line, without a dot on each */
+.pele-xychart[style*="--pele-series-8:#7c3aed"] .pele-line circle:is(:nth-last-of-type(n+16), :nth-last-of-type(n+16) ~ circle) { display: none; }
+
+/* Boxes of a flowchart you can drag (0.5.5) */
+.cm-lang-mermaid .pele-flowchart .pele-node { cursor: grab; }
+.cm-lang-mermaid .pele-flowchart .pele-edge-label { cursor: text; }
+.tl-flow-dragging { overflow: visible; }
+/* (over the text below, not under it) */
+.cm-embed-block.tl-part-dragged { position: relative; z-index: 3; }
+.tl-flow-dragging .pele-node { cursor: grabbing; }
+.tl-flow-held > :is(rect, circle, ellipse, polygon, path) { stroke: var(--interactive-accent); stroke-width: 2.5; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.25)); }
+.tl-flow-off { display: none; }
+
+/* A part of a drawn formula you type over (0.5.5): a frame on the drawing, the input itself unseen */
+.tl-formula-probe { position: absolute; visibility: hidden; pointer-events: none; }
+.tl-formula-input, .tl-formula-input:focus, .tl-formula-input:focus-visible {
+  position: absolute; z-index: 5; left: var(--tl-x); top: var(--tl-y); width: var(--tl-w); height: var(--tl-h); min-width: 0; padding: 0;
+  color: transparent; caret-color: transparent; background: hsla(var(--interactive-accent-hsl, 258, 88%, 66%), 0.12);
+  box-sizing: border-box; border: 1.5px solid var(--interactive-accent); border-radius: 4px; outline: none; box-shadow: none; font-size: 16px;
+}
+.tl-formula-input::selection { background: transparent; color: transparent; }
+/* Progress charts (0.5.5): bars you can drag */
+.markdown-source-view .pele-gantt .pele-task { cursor: grab; }
+.markdown-source-view .pele-gantt, .markdown-source-view .pele-gantt * { touch-action: pan-y; }
+.markdown-source-view .pele-gantt .pele-task.is-end { cursor: ew-resize; }
+.pele-gantt.tl-gantt-dragging { overflow: visible; user-select: none; }
+.pele-gantt .tl-gantt-held { cursor: grabbing; }
+.pele-gantt .tl-gantt-held rect { filter: brightness(1.12); }
+.pele-gantt .pele-task.tl-flow-picked rect { stroke: var(--color-purple); stroke-width: 2.5px; }
+.tl-gantt-tip { position: absolute; z-index: 20; left: var(--tl-x, 0); top: var(--tl-y, 0); padding: 2px 8px; border-radius: 6px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); box-shadow: var(--shadow-s); font-size: var(--font-ui-smaller); color: var(--text-normal); white-space: nowrap; pointer-events: none; }
+button.tl-gantt-offer { position: absolute; z-index: 20; right: var(--tl-x, 0); top: var(--tl-y, 0); height: auto; padding: 4px 12px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--color-purple) 45%, transparent); background: var(--background-primary); color: var(--color-purple); font-size: var(--font-ui-small); box-shadow: var(--shadow-s); cursor: pointer; }
+/* A sketch AI made (0.5.5): on its own white paper, never wider than the note */
+.tl-drawing { max-width: 100%; height: auto; border-radius: 4px; }
+/* …laid over its picture for a moment, to find the words you clicked */
+.tl-svg-over { position: absolute; left: var(--tl-x); top: var(--tl-y); width: var(--tl-w); height: var(--tl-h); opacity: 0; pointer-events: none; }
+.tl-svg-over svg { display: block; width: 100%; height: 100%; }

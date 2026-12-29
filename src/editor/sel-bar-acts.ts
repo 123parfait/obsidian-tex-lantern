@@ -4,11 +4,14 @@
 //   text on one line   B  I  S  link  ∑ formula  ✦ lantern
 //   English sentence   B  I  link  ✦ translate  ✦ polish  ✦ lantern
 //   several lines      list  to-do  table  quote  ✦ lantern
-//   inside a table     B  I  ✦ lantern
+//   inside a table     B  I  chart (when a column holds numbers)  ✦ lantern
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import { contextAt, tidyMarkdown } from "../core";
 import { convertSelection, withTable } from "../features/intents/selection";
 import { T } from "../i18n";
+import { canDraw } from "./chart-draw";
+import { canMap } from "./mind-map";
+import { pickedText } from "./table-pick";
 import { platform } from "../platform";
 
 export type BarKind = "text" | "en" | "lines" | "table";
@@ -51,7 +54,7 @@ export function barButtons(kind: BarKind, state: EditorState, from: number, to: 
   const tidy = kind !== "table" && tidyMarkdown(state.doc.sliceString(from, to)).fixes.length
     ? [B("tidy", T("¶ 整理格式", "¶ Tidy"), T("整理格式：公式、列表、表格改成 Markdown", "Tidy: formulas, lists and tables into Markdown"), T("只改格式，先看预览再写入；右键菜单和命令面板里也有", "Only the form; a preview first. Also in the right-click menu and the command palette"))] : [];
   const ask = B("ask", T("灯笼", "Lantern"), T("问灯笼：帮我改或帮我理解这里", "Ask the lantern: change this, or help me understand it"), T("也可以选中后在正文输入 ;; 插入内容，;;; 讨论问题", "Or select and type ;; (insert) or ;;; (ask)"), true);
-  if (kind === "table") return [bold, italic, ask];
+  if (kind === "table") return [bold, italic, ...(canDraw({ state }, pickedText(state, from, to)) ? [B("chart", T("画图", "Chart"), T("在表格下面画一张图，表格改了它会跟着变", "A chart under the table; it follows when the table changes"), T("在本机完成，不用 AI。点图可以换成折线", "Made on this computer, no AI. Click the chart for a line"))] : []), ask];
   if (kind === "lines") {
     if (withTable(state.doc.sliceString(from, to))) return [...tidy, ask];
     const lines = convertSelection(state.doc.sliceString(from, to), true, false).map(c => c.id);
@@ -59,6 +62,7 @@ export function barButtons(kind: BarKind, state: EditorState, from: number, to: 
       B("ul", T("列表", "List"), T("变成要点列表", "Bullet list"), T("也可以每行前面打 - 加空格", "Or type - and a space before each line")),
       B("todo", T("待办", "To-do"), T("变成待办清单", "To-do list"), T("也可以每行前面打 - [ ] 加空格", "Or type - [ ] and a space before each line")),
       ...(lines.includes("table") ? [B("table", T("表格", "Table"), T("变成表格（第一行当表头）", "Table (first line = header)"), T("每行用逗号或 Tab 分开的几段，就能变成表格", "Lines split by commas or tabs become a table"))] : []),
+      ...(canMap(state, from) ? [B("map", T("导图", "Mind map"), T("在列表下面画一张思维导图，列表改了它会跟着变", "A mind map under the list; it follows when the list changes"), T("在本机完成，不用 AI", "Made on this computer, no AI"))] : []),
       B("quote", T("引用", "Quote"), T("变成引用", "Quote"), T("也可以每行前面打 > 加空格", "Or type > and a space before each line")),
       ...tidy, ask,
     ];

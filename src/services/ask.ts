@@ -11,10 +11,9 @@ import type { Suggestion } from "../core";
 import { hasTopic, intentRules } from "../features/intents";
 import { FORMULAS, formulaByName } from "../features/formula-guess";
 import { spokenMath } from "../core";
-import type { AiMemory } from "../learning/ai-memory";
+import { type AiMemory, basisOf } from "../learning/ai-memory";
 import { shortcutIn } from "../learning/own-words";
 import { T as plainT, withKeys } from "../i18n";
-import { needsContext } from "../context/prompts";
 
 /** Texts here name Tab and Esc: shown as the keys you chose, or as the ✓ / ✕ buttons on a phone. */
 const T = (zh: string, en: string) => withKeys(plainT(zh, en));
@@ -48,7 +47,7 @@ export function readAskAnswer(raw: string, max = MAX_ANSWER): string | null {
  * What to show for ";;request" at pos. from = where the trigger starts. Local answers replace the request right
  * away; otherwise a hint that Tab asks AI (or why it can't).
  */
-export interface AskOpts { words: Record<string, string>; memory: AiMemory; aiOn: boolean; /** nothing but the request on this line */ ownLine?: boolean; /** the request is inside a formula */ inMath?: boolean }
+export interface AskOpts { words: Record<string, string>; memory: AiMemory; aiOn: boolean; /** nothing but the request on this line */ ownLine?: boolean; /** the request is inside a formula */ inMath?: boolean; /** the note's text that would go along: an answer is given again only where the same stands */ goesWith?: () => string }
 
 /** AI is off: said as soon as ;; is typed, with where to turn it on (Tab opens the AI setup, never indents; user 12-19). */
 const OFF = () => T("AI 还没打开：按 Tab 设置 AI。公式、清单这些本地就会，不用 ;;，直接写", "AI is not on yet: press Tab to set it up. Formulas, lists and such work locally with no ;; — just type them");
@@ -128,8 +127,8 @@ function askItemsFor(a: Asked, from: number, pos: number, opts: AskOpts): Sugges
   const topic = local.length > 0 && opts.aiOn && hasTopic(a.request) && local[0].id !== "intent:identity"; // an identity matrix is complete as it is
   // ";;" only means AI (user 12-19): what is done locally anyway says so, so ;; is not learned for everything
   if (local.length && !topic) return local.map((x, i) => i ? x : { ...x, hint: x.hint + T(" · 下次不用 ;;，直接写", " · next time no ;; needed, just type it") });
-  const kept = needsContext(a.request) ? null : opts.memory.find("ask", a.request);
-  if (kept) return [{ ...base, id: "remembered-ask", insert: kept.tex, hint: T("你以前收下的 AI 答案（不花额度）", "An AI answer you took before (no quota)"), learnAs: { kind: "ask", intent: kept.intent, tex: kept.tex, name: "" } }];
+  const kept = opts.memory.find("ask", a.request, basisOf(opts.goesWith?.() ?? ""));
+  if (kept) return [{ ...base, id: "remembered-ask", insert: kept.tex, hint: T("你以前收下的 AI 答案（不花额度）", "An AI answer you took before (no quota)"), learnAs: { kind: "ask", intent: kept.intent, tex: kept.tex, name: "", ...(kept.on ? { on: kept.on } : {}) } }];
   if (!opts.aiOn) return [{ ...base, id: "ask-off", insert: "", hint: OFF() }];
   if (topic) return [{ ...base, id: "ask", insert: "", hint: T("按 Tab 让 AI 写一份带内容的", "Tab to let AI write it with content") }, ...local];
   return [{ ...base, id: "ask", insert: "", hint: T("按 Tab 让 AI 写", "Tab to let AI write it") }];

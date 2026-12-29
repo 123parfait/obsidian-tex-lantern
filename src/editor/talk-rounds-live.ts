@@ -1,6 +1,7 @@
 // The parts of an open discussion's conversation that are not its rounds (talk-rounds.ts draws those): the question
 // at work and its answer so far, the follow-up that waits, a first request that failed, and what AI read in pictures.
 import type { EditorView } from "@codemirror/view";
+import { splitAsk } from "../context/ask-options";
 import { T } from "../i18n";
 import { platform } from "../platform";
 import { keyHint } from "./ask-found";
@@ -18,13 +19,14 @@ const copy = (text: string) => void navigator.clipboard?.writeText(text);
 export function drawLive(c: Ctx) {
   const { v, body, host, talk } = c, l = v.live;
   const follows = !!l && (l.loose || l.round > 0), busy = !!l && (l.state === "running" || l.state === "queued");
+  const asked = v.rounds[v.rounds.length - 1], picked = !!l && !!asked?.asked && splitAsk(asked.answer).options.includes(l.asking); // one of the answers AI offered
   if (!busy) streamDone(talk); // the answer is whole: drawn as an answer now
   if (l && follows && busy) {
     const row = body.createDiv({ cls: "tl-talk-round is-now" });
     if (c.dom.hasClass("in-tab")) row.createDiv({ cls: "tl-tab-q", text: l.asking }); else row.createDiv({ cls: "tl-talk-q", text: "↳ " + l.asking });
     if (l.quote) row.createDiv({ cls: "tl-talk-quoted", text: "❝ " + oneLine(l.quote, 120) });
     if (l.partial) drawStream(row, talk, `${l.id}|${l.round}`, l.partial);
-    else row.createDiv({ cls: "tl-talk-wait", text: l.state === "queued" ? T("● 排队中…", "● waiting…") : T("● 等回答…", "● waiting for the answer…") });
+    else row.createDiv({ cls: "tl-talk-wait", text: l.state === "queued" ? T("● 排队中…", "● waiting…") : picked ? T(`● 正在按「${l.asking}」写……`, `● Writing with “${l.asking}”…`) : T("● 等回答…", "● waiting for the answer…") });
   } else if (l && busy && l.partial) drawStream(body, talk, `${l.id}|${l.round}`, l.partial);
   // The first request failed: said in a word, tried again from here or with Tab on its line
   if (l && !follows && l.state === "failed") {

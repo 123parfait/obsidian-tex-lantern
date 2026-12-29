@@ -17,6 +17,7 @@ import { AiSetupModal } from "./ui/ai-setup";
 import { CoachSettings, DEFAULTS, migrateSettings } from "./settings/settings";
 import { forDevice, forFile } from "./settings/device"; import { rememberAi } from "./settings/known-ai";
 import { noteTrouble } from "./platform/trouble";
+import { closeStaleTips } from "./platform/stale-tips";
 import { settingsFromOutside, snapshot } from "./settings/external";
 import { CoachSettingTab } from "./settings/tab";
 import { Ghost } from "./editor/state"; import { tellSwitched } from "./editor/on-off";
@@ -40,7 +41,8 @@ import { type KeyPlace, getApiKey, keepKey, moveKeysOnLoad } from "./settings/ke
 import { registerTalkTabs } from "./services/talk-tab-open"; import { readyLight } from "./services/ready-light";
 import { editorParts } from "./editor-setup";
 import { getProvider } from "./ai/providers";
-import { registerImageRows } from "./extras/image-rows";
+import { registerPapers } from "./services/papers-open"; import { registerImageRows } from "./extras/image-rows";
+import { flowReading } from "./ui/flow-reading";
 import type { PluginContext } from "./plugin-context";
 
 export type { Shown } from "./services/suggestion-service";
@@ -158,7 +160,6 @@ export default class TexLantern extends Plugin implements PluginContext {
     this.paintLight();
   }
 
-  /** The AI setup window (also reachable from the practice levels and the settings). */
   openAiSetup(done?: () => void) { new AiSetupModal(this, done).open(); }
 
   /** The folder of the note being edited: habits are also remembered per folder ("scene"). */
@@ -242,15 +243,15 @@ export default class TexLantern extends Plugin implements PluginContext {
     moveKeysOnLoad(this.app, this.settings, () => this.saveNow());
 
     installPreviewRenderer(this);
-    setBoxSize({ get: () => this.settings.previewSize, set: sz => { this.settings.previewSize = sz; this.saveSoon(); } });
+    setBoxSize({ get: () => this.settings.previewSize, set: v => { this.settings.previewSize = v; this.saveSoon(); } });
     const { field, boxes, extensions } = editorParts(this);
     this.ghostField = field;
     this.registerEditorExtension(extensions);
     this.applyKeys(false);
-    registerCommands(this); registerImageRows(this); registerTalkTabs(this, boxes); // the commands; discussions in tabs of their own (services/talk-tab-open.ts)
+    registerCommands(this); registerImageRows(this); flowReading(this); registerTalkTabs(this, boxes); registerPapers(this);
     this.addSettingTab(new CoachSettingTab(this.app, this));
     addStatusLight(this);
-    watchTableDelete(this);
+    watchTableDelete(this); closeStaleTips(this);
     this.practice.start();
     this.aiService.loadModelLists();
 
@@ -259,7 +260,7 @@ export default class TexLantern extends Plugin implements PluginContext {
       this.registerInterval(window.setTimeout(() => this.learning.start(), 2000));
       this.practice.firstRun();
       void this.tasks.loadHistory();
-      // Once Obsidian has settled: build what the first keystroke would otherwise wait for
+      // Once Obsidian has settled: what the first keystroke needs
       this.registerInterval(window.setTimeout(() => (window.requestIdleCallback ?? ((f: () => void) => f()))(() => this.suggestions.warmUp(), { timeout: 400 }), 150));
     });
     this.registerEvent(this.app.workspace.on("file-open", f => this.relearn(f, 1500)));

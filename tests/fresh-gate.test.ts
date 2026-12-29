@@ -13,6 +13,7 @@ import { sentText } from "../src/services/follow-sent";
 import { FREE_NOTE } from "../src/discuss/free-note";
 import { talkBlockHost } from "../src/services/task-hosts";
 import { TalkTabs } from "../src/services/talk-tabs";
+import { redoRound } from "../src/services/redo";
 
 const A = "第一次读数 120 mV。", B = "第二次读数 150 mV。", B2 = "第二次读数 180 mV。", HERE = `## 记录\n\n${A}\n${B}\n\n`;
 const REPLY = `${A}<src n="1">${A}</src>\n${B}<src n="1">${B}</src>`, ANSWER = `${A}\n${B}`, NEW = `${B2}<src n="1">${B2}</src>`;
@@ -119,7 +120,7 @@ await (async () => {
   const p = sent[n]?.prompt ?? "";
   eq("a question more on it: AI is told that the note was changed, and cannot quote the old sentence as a source", [p.includes("the note this answer rested on was changed since"), p.includes(B2), /\[\d+\][^\n]*quoted earlier/.test(p)], [true, true, false]);
   sent[n].ok(B); await wait(); sent[n + 1]?.ok("好的"); await wait();
-  eq("…an old number that comes back is not taken for true", tasks.talks.forNote(t.talk, t.id, B).includes("150"), false);
+  eq("…an old number that comes back is not taken for true", tasks.talks.forNote(t.talk, t.id, B).includes("150 mV〔待查〕"), true);
 })();
 
 await (async () => { // a note that is not open is read first
@@ -204,4 +205,27 @@ await (async () => { // a note renamed: the gray answer still names it by its ol
   eq("moved to where AI is off: not read", f.now(s)?.is, "off");
   move("私人/旧名.md", "别处.md"); notes.clear();
   eq("deleted: gone", f.now(s)?.is, "gone");
+})();
+
+// ── 0.5.5: the ways a drawing or a table goes in
+const SVG = "```svg\n<svg viewBox=\"0 0 9 9\"><text>150 mV</text></svg>\n```";
+await (async () => {
+  const { e, asked, change, end, tasks, t, wait } = await start(false, { reply: `${SVG}\n<src n="1">${B}</src>`, request: "画一个读数示意图" }), saves: string[] = [];
+  tasks.host.drawings = { check: a => Promise.resolve(a), save: s => { saves.push(s); return Promise.resolve("![[图.svg]]"); } };
+  change(); end();
+  const before = e.doc;
+  eq("a sketch on a changed sentence: shown, and Tab writes nothing", [e.ghost?.thing?.title, e.tab(), e.doc, asked.length], ["新的示意图", true, before, 1]);
+  eq("…nor from its box: asked first, no picture file is written", [tasks.put(e.view, t.talk), e.doc, asked.length, saves.length], [false, before, 2, 0]);
+  asked[1].anyway(); await wait();
+  eq("…put in all the same: one file, not asked again", [e.doc.includes("![[图.svg]]"), asked.length, saves.length], [true, 2, 1]);
+})();
+await (async () => {
+  const k = setup(), table = "| 杯子 | 开始 |\n| --- | --- |\n| 纸杯 | 90 |\n| 玻璃杯 | 90 |", doc = "# 冷却\n\n" + table, e = k.editor(doc, doc.length);
+  const t = k.tasks.sendAt(e.view, doc.length, "改一下", false, undefined, { from: 6, to: doc.length, cells: { r0: 1, r1: 1, c0: 1, c1: 1 } });
+  if (typeof t === "string") throw new Error("not sent");
+  const words = "row 1 below the header";
+  k.sent[0].ok(table.replace("90", "85")); for (let i = 0; i < 8; i++) await tick();
+  const round = k.tasks.talks.get(t.talk)!.rounds.length - 1;
+  await redoRound(k.tasks, e.view, t.talk, round); for (let i = 0; i < 8; i++) await tick();
+  eq("按新内容重算 for picked cells: AI is told which again", [k.sent.length, k.sent[0].prompt.includes(words), k.sent[1]?.prompt.includes(words), k.tasks.board.get(t.id)?.cells], [2, true, true, { r0: 1, r1: 1, c0: 1, c1: 1 }]);
 })();

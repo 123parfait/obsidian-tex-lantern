@@ -18,6 +18,7 @@ import { placeWords } from "../editor/panel-dom";
 import { FREE_NOTE, noPlaceWords } from "../discuss/free-note";
 import type { lampsIn } from "../services/task-hosts";
 import type { TaskService } from "../services/task-service";
+import { backButton } from "./back-button";
 import { ago, jumpTo, openKeptTalk } from "./recent-talks";
 
 type Group = "near" | "new" | "work" | "past" | "found" | "more";
@@ -42,7 +43,7 @@ export class TalkSearchModal extends SuggestModal<Hit> {
   /** The list as it was put in order (per scope and words): a discussion finishing meanwhile does not move it. */
   private cache = new Map<string, Hit[]>();
   /** lamps = services/task-hosts.ts lampsIn (handed in: this window layer does not reach into the services). */
-  constructor(app: App, private tasks: TaskService, private view: EditorView | null, private note: string, private lamps: typeof lampsIn) {
+  constructor(app: App, private tasks: TaskService, private view: EditorView | null, private note: string, private lamps: typeof lampsIn, private back?: () => void) {
     super(app);
     this.setPlaceholder(T("搜索讨论：问了什么、回答里的字 · Tab 切换 本篇 / 全部", "Search discussions: what was asked, words in answers · Tab: this note / all"));
     this.emptyStateText = T("没有找到。Tab 换成「全部」再找找。", "Nothing found. Tab to search all notes.");
@@ -60,6 +61,8 @@ export class TalkSearchModal extends SuggestModal<Hit> {
   private rows = new Map<HTMLElement, Hit>();
   private ticker = 0;
   onOpen() {
+    const back = this.back, box = this.inputEl.parentElement;
+    if (back && box) { box.addClass("tl-search-from"); backButton(box, () => { this.close(); back(); }); }
     void super.onOpen(); this.tasks.host.historyIo?.opened?.(); this.refresh();
     this.ticker = window.setInterval(() => this.redot(), 1000);
   }

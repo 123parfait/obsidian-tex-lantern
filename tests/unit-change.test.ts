@@ -4,7 +4,7 @@
 // right is never lost by asking again. A number of the note keeps the note as its source, also when it was said before.
 import { eq } from "./harness";
 import { setup, tick } from "./task-kit";
-import { citeRules, fixPrompt, readTags } from "../src/context/cite";
+import { citeRules, readTags } from "../src/context/cite";
 import type { Sent } from "../src/context/sent";
 import { turnsIn } from "../src/core/turn-sum";
 import { numbersIn } from "../src/core/numbers";
@@ -46,24 +46,23 @@ const sum = (words: string, calc: string) => { const r = look(`${words}<calc>${c
 
 // ---- what AI is told ---------------------------------------------------------------------------------------------------
 {
-  const rules = citeRules(sent, { quick: false }), fix = fixPrompt([{ item: "x", why: ["y"] }], sent, "");
-  eq("another unit is not missing from the note, in both", [rules, fix].map(s => s.includes("in another unit is not missing from them") && s.includes("<calc>2 km = 2000 m</calc>")), [true, true]);
-  eq("asked again, what is right stays", fix.includes("every number that is right stays"), true);
+  const rules = citeRules(sent, { quick: false });
+  eq("another unit is not missing from the note", rules.includes("in another unit is not missing from them") && rules.includes("<calc>2 km = 2000 m</calc>"), true);
   eq("a table is not said over again to carry its tags", rules.includes("never add a sentence only to carry tags"), true);
 }
 
-// ---- asked again: a right number is never lost ----------------------------------------------------------------------------
+// ---- never asked again by itself: what does not match stays as it came, marked ------------------------------------------
 await (async () => {
-  const run = async (first: string, fix: string) => {
+  const run = async (first: string) => {
     const k = setup(), e = k.editor(NOTE + "\n", NOTE.length + 1, "a.md");
     k.tasks.sendAt(e.view, e.doc.length, "粉多少毫克", false);
     const wait = async () => { for (let i = 0; i < 8; i++) await tick(); };
-    await wait(); k.sent[0].ok(first); await wait(); k.sent[1]?.ok(`<fix k="1">${fix}</fix>`); await wait();
+    await wait(); k.sent[0].ok(first); await wait(); await wait();
     return [k.sent.length, k.tasks.talks.list()[0].rounds[0].answer];
   };
-  eq("a change of unit: not asked again at all", await run("粉 15 g，即 15000 mg。<calc>15*1000 = 15000 mg</calc>", "粉 15 g，文中未给出毫克数。"), [1, "粉 15 g，即 15000 mg。"]);
-  eq("a sum that does not hold: the new sentence lost the right number, so it is not taken", await run("水 240 g，即 240000 mg。<calc>15*16000 = 240000 mg</calc>", "水 240 g，文中未给出毫克数。"), [2, "水 240 g，即 240000 mg。"]);
-  eq("a wrong number may go, or be put right", [await run("粉 15 g，即 1500 mg。", "粉 15 g，即 15000 mg。<calc>15 g = 15000 mg</calc>"), await run("粉 15 g，即 1500 mg。", "粉是 15 g。")], [[2, "粉 15 g，即 15000 mg。"], [2, "粉是 15 g。"]]);
+  eq("a change of unit", await run("粉 15 g，即 15000 mg。<calc>15*1000 = 15000 mg</calc>"), [1, "粉 15 g，即 15000 mg。"]);
+  eq("a sum that does not hold", await run("水 240 g，即 240000 mg。<calc>15*16000 = 240000 mg</calc>"), [1, "水 240 g，即 240000 mg。"]);
+  eq("a wrong number", await run("粉 15 g，即 1500 mg。"), [1, "粉 15 g，即 1500 mg。"]);
 })();
 
 // ---- said before in this discussion: the note is still where it comes from ------------------------------------------------

@@ -7,16 +7,17 @@
 // editor/anchor-field.ts, split around them). Only drawn on screen: nothing of it is in the .md.
 // Every write of AI into a note says so with the aiWrote annotation; the service (services/traces.ts) keeps the record.
 import { inBreaks } from "./table-range";
-import { Annotation, EditorState, type Extension, type Range, StateEffect, StateField } from "@codemirror/state";
+import { Annotation, EditorState, type Extension, type Range, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type Panel, type Tooltip, ViewPlugin, type ViewUpdate, showPanel, showTooltip } from "@codemirror/view";
 import { Menu } from "obsidian";
 import { T } from "../i18n";
 import { platform } from "../platform";
 import { anchorsIn, setAnchors } from "./anchor-field";
+import { pressMenu } from "./press";
 
 /** Said by whatever writes AI's words into a note. parts: where AI's words are in the new text (default: all inserted text). */
 /** `key`: the kept record of the discussion, for one not open now (an answer put in from 以前的). */
-export interface AiWrite { task?: number; talk?: number; key?: string; round?: number; kind: "insert" | "rewrite"; parts?: [number, number][]; before?: string }
+export interface AiWrite { task?: number; talk?: number; key?: string; round?: number; kind: "insert" | "rewrite"; parts?: [number, number][]; before?: string; /** What changed, in a few words (a table, a flowchart). */ did?: string }
 export const aiWrote = Annotation.define<AiWrite>();
 /** The anchors of traces are named so (anchor-field.ts holds every kind of anchor). */
 export const TRACE = "ai:";
@@ -28,7 +29,7 @@ export interface TraceHost {
   /** May what AI writes into this note be kept (the setting is on, AI is not off there)? */
   may(state: EditorState): boolean;
   /** AI wrote in: its anchor `id` is in the note already (added with the write, so one undo takes both). */
-  wrote(view: EditorView, w: AiWrite, id: string): void;
+  wrote(view: EditorView, w: AiWrite, id: string, before?: Transaction): void;
   moved(view: EditorView): void;
   restore(view: EditorView): void;
   info(id: string): TraceInfo | null;
@@ -103,14 +104,14 @@ function bar(view: EditorView): Panel {
     dom.empty();
     const todo = traces(state, false).length, all = traces(state, true).length;
     dom.createSpan({ cls: "tl-trace-title", text: T("AI 痕迹", "AI traces") });
-    const b = (cls: string, text: string, run: () => void, label = text) => {
+    const b = (cls: string, text: string, run: () => void, label = text, menu = false) => {
       const el = dom.createSpan({ cls: "tl-trace-b " + cls, text, attr: { role: "button", "aria-label": label } });
-      el.addEventListener("mousedown", e => { e.preventDefault(); run(); });
+      if (menu) pressMenu(el, run); else el.addEventListener("mousedown", e => { e.preventDefault(); run(); });
     };
     b(v.all ? "" : "is-on", T(`待核对 ${todo}`, `To check ${todo}`), () => view.dispatch({ effects: setShown.of({ all: false, card: null }) }));
     b(v.all ? "is-on" : "", T(`全部 ${all}`, `All ${all}`), () => view.dispatch({ effects: setShown.of({ all: true, card: null }) }));
     const maybe = host?.unsure(view) ?? [];
-    if (maybe.length) b("is-unsure", T(`位置不确定 ${maybe.length}`, `Unsure ${maybe.length}`), () => pickUnsure(view, dom), T("这些痕迹在笔记里有几处一样的文字：指出是哪一处", "These traces match several places: point at the right one"));
+    if (maybe.length) b("is-unsure", T(`位置不确定 ${maybe.length}`, `Unsure ${maybe.length}`), () => pickUnsure(view, dom), T("这些痕迹在笔记里有几处一样的文字：指出是哪一处", "These traces match several places: point at the right one"), true);
     b("is-step", "↑", () => jump(view, -1), T("上一处", "Previous"));
     b("is-step", "↓", () => jump(view, 1), T("下一处", "Next"));
     dom.createSpan({ cls: "tl-trace-gap" });
@@ -180,7 +181,7 @@ export function traceMarks(h: TraceHost): Extension {
       const w = tr.annotation(aiWrote);
       if (!w || !tr.docChanged || !h.may(tr.startState)) return null;
       // Another part of the editor filtered this step (CodeMirror extends it again then): it has its anchor already
-      if (tr.effects.some(e => e.is(setAnchors) && e.value.some(a => a.id.startsWith(TRACE)))) return null;
+      if (tr.effects.some(e => e.is(setAnchors) && e.value.some(x => x.id.startsWith(TRACE)))) return null;
       const parts: [number, number][] = [];
       if (w.parts) parts.push(...w.parts.filter(([a, b]) => b > a));
       else tr.changes.iterChangedRanges((_a, _b, from, to) => { if (to > from) parts.push(inBreaks(tr.newDoc, from, to)); });
@@ -195,7 +196,7 @@ export function traceMarks(h: TraceHost): Extension {
             const w = tr.annotation(aiWrote);
             if (!w) continue;
             const had = anchorsIn(tr.startState);
-            for (const id of anchorsIn(tr.state).keys()) if (id.startsWith(TRACE) && !had.has(id)) h.wrote(view, w, id.slice(TRACE.length));
+            for (const id of anchorsIn(tr.state).keys()) if (id.startsWith(TRACE) && !had.has(id)) h.wrote(view, w, id.slice(TRACE.length), tr);
           }
           if (u.docChanged) h.moved(view);
           if (u.docChanged || u.transactions.some(t => t.effects.some(e => e.is(setShown) || e.is(traceRedraw))) || u.startState.field(traceShown, false) !== u.state.field(traceShown, false) || anchorsIn(u.startState) !== anchorsIn(u.state)) this.decorations = decos(u.state);

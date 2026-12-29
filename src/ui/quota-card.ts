@@ -9,6 +9,7 @@ import type { Quota, QuotaWindow } from "../ai/quota/quota";
 import { T } from "../i18n";
 import { platform } from "../platform";
 import type { QuotaRow } from "../services/quota-service";
+import { backButton } from "./back-button";
 import { switchAi } from "../settings/settings";
 import { LOW, clock, everyText, leftText, moneyText, resetText, roundMoney, shortText, timesText, tokenText, whyText, windowName } from "./quota-text";
 
@@ -33,7 +34,7 @@ class QuotaCard {
   private open = "";
   private said = "";
   private timer = 0;
-  constructor(private p: Host, private parent: HTMLElement, private place: (el: HTMLElement) => void) {
+  constructor(private p: Host, private parent: HTMLElement, private place: (el: HTMLElement) => void, private back?: () => void) {
     this.el = parent.createDiv({ cls: "tl-quota", attr: { role: "dialog", "aria-labelledby": "tl-quota-name", tabindex: "-1" } });
     this.el.addEventListener("keydown", e => this.key(e));
   }
@@ -69,6 +70,8 @@ class QuotaCard {
     else el.createDiv({ cls: "tl-quota-say", text: T("现在没有用 AI", "No AI in use now") });
     if (others.length) { const box = el.createDiv({ cls: "tl-quota-part is-tight" }); for (const r of others) this.other(box, r); }
     this.today();
+    const from = this.back, back = () => { closeQuota(); from?.(); };
+    if (from) this.acts.push({ el: backButton(el, back), id: "back", run: back }); // (by keys the last one: ↑ from the top)
     this.mark();
     this.place(el);
   }
@@ -195,15 +198,15 @@ class QuotaCard {
   stop() { window.clearTimeout(this.timer); this.el.remove(); }
 }
 
-/** Open it (or close the open one). light = what it stands above; none or not on screen (a phone) = at the bottom of the screen. done = when it is closed again. */
-export function openQuota(p: Host, light?: HTMLElement | null, done?: () => void) {
+/** Open it (or close the open one). light = what it stands above; none or not on screen (a phone) = at the bottom of the screen. done = when it is closed again, from = opens the menu it was chosen in again. */
+export function openQuota(p: Host, light?: HTMLElement | null, done?: () => void, from?: () => void) {
   if (close) { closeQuota(); return; }
   const doc = light?.ownerDocument ?? activeDocument, win = doc.defaultView ?? window, back = doc.activeElement as HTMLElement | null;
   const r = light && !platform.touch && light.isShown() ? light.getBoundingClientRect() : null, quota = p.aiService.quota;
   const card = new QuotaCard(p, doc.body, el => {
     el.toggleClass("is-sheet", !r);
     if (r) el.setCssStyles({ right: `${Math.max(8, win.innerWidth - r.right)}px`, bottom: `${win.innerHeight - r.top + 6}px`, maxHeight: `${Math.max(160, r.top - 14)}px` });
-  });
+  }, from);
   const outside = (e: Event) => { if (!card.el.contains(e.target as Node) && !light?.contains(e.target as Node)) closeQuota(); };
   close = () => {
     close = null; quota.changed = () => {};

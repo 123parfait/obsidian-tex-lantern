@@ -35,3 +35,6 @@ eq("default keys leave texts alone", withKeys("按 Tab 用它"), "按 Tab 用它
   const kept = migrateSettings({ version: 4, aiBackend: "codex", aiReady: true, aiConsent: true });
   eq("a yes given after the fix is kept", aiMayRunByItself(kept), true);
 }
+
+// Claude's first model is sonnet from 0.5.5 on (user 12-28); whoever has one keeps it
+eq("a new user starts with sonnet; a model you have stays, also one never written down", [migrateSettings(null), migrateSettings({ version: 6, aiConsent: true, aiModel: "haiku" }), migrateSettings({ version: 6, aiConsent: true, aiModel: "opus" }), migrateSettings({ version: 6, aiConsent: true })].map(s => s.aiModel), ["sonnet", "haiku", "opus", "haiku"]);

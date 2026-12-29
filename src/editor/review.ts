@@ -46,8 +46,8 @@ function draw(plugin: Pick<GhostCtx, "acceptNow" | "dismissNow">, state: EditorS
     if (off) { if (to === from) out.push(Decoration.widget({ widget: new NewWords("＋", "is-off" + cls, i), side: 1 }).range(to)); }
     else if (h.insert) out.push(Decoration.widget({ widget: new NewWords(h.insert, "is-on" + (r.whole && r.old.length > 40 ? " is-whole" : "") + cls, i), side: 1 }).range(to));
   });
-  const says = rewriteSays(r, p.off), words = { warn: [...(s.taskUi?.warns ?? []), says.warn].filter(Boolean), plain: [s.hint, says.plain].filter(Boolean), ...(p.at >= 0 ? { on: p.off.includes(p.at) ? "back" as const : "new" as const } : {}) };
-  if (saysAnything(words)) out.push(Decoration.widget({ widget: new AnswerKeys(words, { take: v => { plugin.acceptNow(v); }, leave: v => { plugin.dismissNow(v); } }, undefined, away), side: 3 }).range(state.doc.lineAt(s.pos).to));
+  const says = rewriteSays(r, p.off), words = { warn: [...(s.taskUi?.warns ?? []), says.warn].filter(Boolean), plain: [s.hint, ...(s.taskUi?.says ?? []), says.plain].filter(Boolean), quotes: s.taskUi?.quotes, ...(p.at >= 0 ? { on: p.off.includes(p.at) ? "back" as const : "new" as const } : {}) };
+  if (saysAnything(words)) out.push(Decoration.widget({ widget: new AnswerKeys(words, { take: v => { plugin.acceptNow(v); }, leave: v => { plugin.dismissNow(v); }, go: s.taskUi?.from?.go }, undefined, away), side: 3 }).range(state.doc.lineAt(s.pos).to));
   return out;
 }
 

@@ -6,6 +6,7 @@
 // it brings it back. Rounds taken in from another device's copy stay kept, even when this device's open discussion
 // does not show them yet.
 import type { KeptRound, KeptTalk } from "./history-format";
+import { settleTalk } from "./last-wins";
 import { pairing } from "./round-id";
 import { joinRounds, rePlaced } from "./round-order";
 
@@ -48,6 +49,12 @@ const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.s
  */
 export function mergeCopy(had: KeptTalk | undefined, theirs: KeptTalk, dropped?: ReadonlySet<string>): { rec: KeptTalk; came: KeptRound[]; fresh: boolean } | null {
   if (!had) return { rec: theirs, came: [], fresh: true };
+  // What was set last (a name, 固定, 已在正文) counts in both, whichever copy was used last
+  const one = settleTalk(had, theirs), two = settleTalk(theirs, had);
+  if (one !== had || two !== theirs) { const now = joined(one, two, dropped); return now ? { ...now, fresh: now.fresh || two !== theirs } : { rec: one, came: [], fresh: two !== theirs }; }
+  return joined(had, theirs, dropped);
+}
+function joined(had: KeptTalk, theirs: KeptTalk, dropped?: ReadonlySet<string>): { rec: KeptTalk; came: KeptRound[]; fresh: boolean } | null {
   const mine = had.usedAt >= theirs.usedAt, won = mine ? carryUnknown(had, theirs) : theirs, paths = [...new Set([...won.paths, ...had.paths, ...theirs.paths])];
   const own = paths.length > won.paths.length ? { ...won, paths } : won;
   const extra = extraRounds(own, mine ? theirs : had, dropped);

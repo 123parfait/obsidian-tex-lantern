@@ -9,6 +9,7 @@ import type { ReadyItem } from "../editor/panel-dom";
 import { talkAnchors } from "../editor/talk-anchors";
 import { type TaskMark, isUnder, taskMarks } from "../editor/task-marks";
 import { talkBlocks } from "../editor/talk-ui";
+import { splitAsk } from "../context/ask-options";
 import { inTab } from "../editor/talk-tab-reg";
 import { taskLamp, type TaskViewHost } from "../editor/task-view";
 import type { Lamp, LampKind, LampShow } from "../editor/lamps";
@@ -16,10 +17,15 @@ import { scopeChoices } from "../context/read-range";
 import type { NotesHost } from "./attach-notes";
 import { FREE_NOTE } from "../discuss/free-note";
 import { readPasted } from "./image-load";
+import { reviewFor } from "./review";
 import { whereOutside } from "./task-need";
 import type { TaskService } from "./task-service";
 import { findAnchor } from "../core/anchor";
+import type { Attached } from "../context/attached";
+import { docTexts, isDoc } from "./doc-parts";
 import { anchorsIn } from "../editor/anchor-field";
+import { type Thing, afterThing, thingIn } from "../editor/thing";
+import { stepsFor } from "./thing-steps";
 import { TRACE } from "../editor/trace-mark";
 import { T } from "../i18n";
 
@@ -28,7 +34,7 @@ export function taskViewHost(t: TaskService, noteOf: (state: EditorState) => str
   return { get: id => t.board.get(id), attach: v => t.attach(v), detach: v => t.detach(v), seen: (m, d) => t.seen(m, d), lives: talk => !!t.talks.get(talk), lost: (ids, v) => t.lost(ids, v), restore: v => t.restore(v), noteOf,
     // A discussion that shows its own line or box says how far it is there: no second mark at the line end
     lined: state => new Set(talkBlocks(state, places).map(b => b.talk)), ...(quiet ? { quiet } : {}),
-    untake: id => t.stash.untake(id), retake: id => t.stash.retake(id), stands: s => t.talks.stands(s.talk, s.on, s.off),
+    untake: id => t.stash.untake(id), retake: id => t.stash.retake(id), stands: s => t.talks.stands(s.talk, s.on, s.off, s.puts),
     lamps: state => lampsIn(t, state), ...(lampShow ? { lampShow } : {}), on, look: id => look(t, id) };
 }
 
@@ -52,6 +58,15 @@ export function lastText(state: EditorState, from: number, to: number): number {
   return from;
 }
 
+/** What it is about is a table or a drawing: its lantern stands beside it. */
+function beside(state: EditorState, from: number | undefined, to: number): { thing?: Thing } {
+  const thing = from === undefined || from > to ? null : thingIn(state.doc, from, to);
+  return thing ? { thing } : {};
+}
+
+/** What is asked now, when it is not what the discussion began with. */
+const nowOf = (first: string | undefined, now: string | undefined): { now?: string } => (now?.trim() && now !== first ? { now } : {});
+
 /** The 灯痕 of an editor: one per discussion, at the request it waits at, or at the end of the answer you took. */
 export function lampsIn(t: TaskService, state: EditorState): Lamp[] {
   const out: Lamp[] = [], done = new Set<number>(), len = state.doc.length;
@@ -60,8 +75,9 @@ export function lampsIn(t: TaskService, state: EditorState): Lamp[] {
     const task = t.board.get(m.id);
     if (!task || done.has(task.talk) || m.to > len) continue;
     done.add(task.talk);
+    const by = beside(state, m.sel, m.to), next = by.thing && m.point ? afterThing(state.doc, by.thing) : m.to, box = boxable(t, m, marks) !== undefined;
     // An old request line in the note says how far it is at its own line end (listed, not drawn)
-    out.push({ talk: task.talk, task: m.id, at: m.from, to: m.point ? m.from : m.to, kind: taskLamp(task), request: task.request, box: boxable(t, m, marks) !== undefined, ...(m.point ? {} : { line: true as const }) });
+    out.push({ talk: task.talk, task: m.id, at: m.from, to: next, kind: taskLamp(task), request: task.request, ...nowOf(task.request, task.asking), ...by, box, ...(m.point ? {} : { line: true as const }) });
   }
   for (const a of state.field(talkAnchors, false) ?? []) {
     const d = t.talks.get(a.talk);
@@ -70,8 +86,8 @@ export function lampsIn(t: TaskService, state: EditorState): Lamp[] {
     const live = t.desk.liveOf(a.talk), held = t.follow.heldIn(a.talk); // drawn on every key: only what it needs
     const kind: LampKind = live && live.state !== "ready" ? (live.state === "failed" ? "fail" : "think")
       : d.unread ? "fresh" : held.some(h => h.why !== "stopped") ? "fail" : held.length ? "stop" : "read";
-    const end = lastText(state, a.from, a.to);
-    if (end > a.from) out.push({ talk: a.talk, at: end, to: end, kind, request: d.rounds[0]?.request ?? "", box: true });
+    const end = lastText(state, a.from, a.to), by = beside(state, a.from, a.to);
+    if (end > a.from) out.push({ talk: a.talk, at: end, to: by.thing ? afterThing(state.doc, by.thing) : end, ...by, kind, request: d.rounds[0]?.request ?? "", ...nowOf(d.rounds[0]?.request, (kind === "fail" && held.find(h => h.why !== "stopped")?.text) || (live && live.state !== "ready" ? live.asking : d.rounds.at(-1)?.request)), box: true });
   }
   for (const l of out) if (inTab(l.talk)) l.tab = true;
   return out;
@@ -79,16 +95,22 @@ export function lampsIn(t: TaskService, state: EditorState): Lamp[] {
 
 export function talkBlockHost(t: TaskService, pet: () => boolean = () => true, notes?: NotesHost, noteOf?: (state: EditorState) => string): TalkBlockHost {
   const f = t.follow;
-  return { pet, talkOf: id => t.board.get(id)?.talk, view: talk => t.desk.view(talk), followUp: (v, talk, text, pics, quote, files) => t.followUp(v, talk, text, pics, quote, files),
-    drafts: f.drafts, pics: f.pics, quotes: f.quotes, files: f.files, readPicture: readPasted, talkNote: talk => { const n = t.talks.get(talk)?.note ?? ""; return n.startsWith(FREE_NOTE) ? "" : n; }, ...(notes ? { notes } : {}), ...(noteOf ? { noteOf: v => noteOf(v.state) } : {}),
+  return { pet, steps: (v, talk) => stepsFor(t, v.state, talk), talkOf: id => t.board.get(id)?.talk, view: talk => t.desk.view(talk), followUp: (v, talk, text, pics, quote, files) => t.followUp(v, talk, text, pics, quote, files),
+    doc: talk => docOfTalk(t, talk), drafts: f.drafts, pics: f.pics, quotes: f.quotes, files: f.files, readPicture: readPasted, talkNote: talk => { const n = t.talks.get(talk)?.note ?? ""; return n.startsWith(FREE_NOTE) ? "" : n; }, ...(notes ? { notes } : {}), ...(noteOf ? { noteOf: v => noteOf(v.state) } : {}),
     unqueue: talk => f.unqueue(talk), retry: (v, talk, id) => f.retry(v, talk, id), edit: (talk, id) => f.edit(talk, id), drop: (talk, id) => f.drop(talk, id),
     read: talk => readTalk(t, talk), stop: talk => f.stop(talk), used: (state, talk, round) => usedIn(t, state, talk, round, noteOf),
     needOffer: talk => { const o = t.needs.offer(talk), note = t.talks.get(talk)?.note ?? ""; return o && { words: o.words, never: !!o.never, parts: o.parts.map(p => ({ path: p.path, name: p.name, heading: p.heading, size: p.text.length, where: whereOutside(note, p.path) })) }; },
     range: talk => (f.floats.has(talk) ? undefined : { choices: () => scopeChoices(t.needs.facts?.(t.talks.get(talk)?.note ?? ""), t.needs.ask?.on()), ...(t.needs.ask ? { ask: t.needs.ask } : {}), current: () => f.rangeOf(talk), pick: s => f.setHow(talk, { ref: s }) }),
     needAct: (talk, how) => { if (how === "never") t.needs.neverAsk(talk); else t.needs.act(talk, how); },
-    sources: t.sources,
+    sources: t.sources, review: reviewFor(t),
     again: talk => { const live = t.desk.liveOf(talk); if (live) t.again(live.id); },
-    pick: (talk, to) => t.pick(talk, to), insert: (v, talk, index, text) => t.put(v, talk, index, text) };
+    pick: (talk, to) => t.pick(talk, to), pin: (talk, i) => t.pin(talk, i), insert: (v, talk, index, text) => t.put(v, talk, index, text) };
+}
+
+/** A document went along with an earlier question of it: read again, so that this one can reach all of it too. */
+async function docOfTalk(t: TaskService, talk: number): Promise<Attached | null> {
+  const p = [...t.talks.get(talk)?.rounds ?? []].reverse().flatMap(r => r.read ?? []).find(x => isDoc(x.path) && x.bits === undefined), text = p ? (await docTexts()?.full(p.path))?.text : null;
+  return p && text ? { name: p.name, path: p.path, text } : null;
 }
 
 /**
@@ -116,7 +138,7 @@ export function giveWay(t: TaskService, old: readonly TaskMark[]) {
 }
 
 /** A ready answer at a request opens as a discussion box (a deep one, one with more than one round, or one with a newer request at its place). */
-const boxable = (t: TaskService, m: TaskMark, marks: readonly TaskMark[]) => { const task = t.board.get(m.id), v = task && t.desk.view(task.talk); return v && (v.rounds.length > 1 || task.mode === "deep" || isUnder(marks, m)) ? task.talk : undefined; };
+const boxable = (t: TaskService, m: TaskMark, marks: readonly TaskMark[]) => { const task = t.board.get(m.id), v = task && t.desk.view(task.talk); return v && (v.rounds.length > 1 || task.mode === "deep" || isUnder(marks, m) || (!!task.asked && splitAsk(task.asked).options.length > 0)) ? task.talk : undefined; };
 
 /** The ready discussions of an editor, for the side-by-side panel: at their request, or new in the box of an answer you took. */
 export function readyIn(t: TaskService, state: EditorState, pinned?: ReadonlySet<number>): ReadyItem[] {

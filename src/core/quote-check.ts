@@ -29,11 +29,11 @@ export function fold(text: string): Folded {
     if (/\s/.test(c)) { gap = true; continue; }
     if (code === 0xad || code === 0xfeff || (code >= 0x200b && code <= 0x200d)) continue; // written, never seen
     const as = code >= 0xff01 && code <= 0xff5e && !SAME[c] ? String.fromCharCode(code - 0xfee0) : SAME[c] ?? c, last = out[out.length - 1];
-    // A hyphen inside a word goes, with the line break after it: "extrac-\ntion" is "extraction"
+    // A hyphen inside a word goes, with the line break after it: "extrac-\ntion" is "extraction" (AI writes "extrac- tion"; not "Abstract- This")
     if (as === "-" && !gap && word(last)) {
       let j = i + 1;
       while (j < text.length && /\s/.test(text[j])) j++;
-      if (word(text[j]) && (j === i + 1 || /\n/.test(text.slice(i, j)))) { i = j - 1; continue; }
+      if (word(text[j]) && (j === i + 1 || /\n/.test(text.slice(i, j)) || /[a-z]/.test(text[j]))) { i = j - 1; continue; }
     }
     // A space is kept only where leaving it out would make one word or one number of two
     if (gap && ((word(last) && word(as[0])) || (digit(last) && digit(as[0])))) { out.push(" "); at.push(i); }
@@ -43,19 +43,29 @@ export function fold(text: string): Folded {
   return { s: out.join(""), at };
 }
 
+/** A capital made small, or the other way round: AI begins with one where it quotes from the middle of a sentence. */
+const turned = (key: string) => { const c = key[0], up = c.toUpperCase(); return (c === up ? c.toLowerCase() : up) + key.slice(1); };
 /** The end marks of a sentence are not part of what is compared: AI leaves them out, or puts its own. */
 const TAIL = /[.,;:'"]+$/;
 
 /** Every place this sentence stands in the text (none = it is not there as given). */
 export function findQuote(t: PlainText, quote: string, folded: Folded = fold(t.text)): QuoteAt[] {
-  const key = fold(quote).s.replace(TAIL, ""), { s, at } = folded, out: QuoteAt[] = [];
-  if (!key) return out;
+  const cut = /[A-Za-z][-‐]\s*$/.test(quote), key = fold(quote).s.replace(cut ? /-$/ : TAIL, "");
+  if (!key) return [];
+  const out = placesOf(t, key, folded, cut);
+  return out.length || !word(key[0]) ? out : placesOf(t, turned(key), folded, cut);
+}
+/** cut = it ends with a hyphen: the line ended there, inside a word. */
+function placesOf(t: PlainText, key: string, { s, at }: Folded, cut: boolean): QuoteAt[] {
+  const out: QuoteAt[] = [], broken = (i: number) => at[i] > at[i - 1] + 1 && /[-‐]\s*\n/.test(t.text.slice(at[i - 1] + 1, at[i]));
   for (let i = s.indexOf(key); i >= 0; i = s.indexOf(key, i + key.length)) {
     const end = i + key.length, before = s[i - 1], after = s[end];
     // Never from the middle of a number or a word: "20.1 %" is not in "120.1 %", nor in "20.15 %"
-    if ((digit(key[0]) && (digit(before) || (before === "." && digit(s[i - 2])))) || (word(key[0]) && word(before))) continue;
+    // (but from where a line breaks inside a word: AI copies line by line)
+    if ((digit(key[0]) && (digit(before) || (before === "." && digit(s[i - 2])))) || (word(key[0]) && word(before) && !broken(i))) continue;
     const last = key[key.length - 1];
-    if ((digit(last) && (digit(after) || (after === "." && digit(s[end + 1])))) || (word(last) && word(after))) continue;
+    // ("ref. 18." and a line that begins with "0 20" are no 18.0)
+    if ((digit(last) && (digit(after) || (after === "." && digit(s[end + 1]) && at[end + 1] === at[end] + 1))) || (word(last) && word(after) && !(cut && broken(end)))) continue;
     out.push({ from: at[i], to: at[end - 1] + 1, ...pageOf(t.pages, at[i], at[end - 1]) });
   }
   return out;

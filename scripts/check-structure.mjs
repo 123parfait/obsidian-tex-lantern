@@ -49,9 +49,11 @@ const ALLOWED = {
   context: ["context", "core", "i18n"],
   tasks: ["tasks", "core", "i18n"],
   ai: ["ai", "platform", "i18n", "packages"],
+  // 整理资料: what is read of a PDF, asked, checked and written on its card. Pure; services/papers.ts does the rest.
+  papers: ["papers", "core", "i18n", "context"],
 };
 /** Parts that run without Obsidian or CodeMirror (plain tests, phones): no package at all. */
-const NO_PACKAGES = ["core", "platform", "i18n", "learning", "tasks", "discuss", "context"];
+const NO_PACKAGES = ["core", "platform", "i18n", "learning", "tasks", "discuss", "context", "papers"];
 // services/ may use every part except the app shell (main.ts, commands.ts). These never touch Obsidian,
 // so the whole path from text to gray text and the learning can run in plain tests.
 const NO_SHELL = ["main.ts", "commands.ts"];

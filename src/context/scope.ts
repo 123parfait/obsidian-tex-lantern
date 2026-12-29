@@ -1,5 +1,5 @@
 // What part of THIS note goes along with a request from the box. Since user 12-22 you choose a range under the box,
-// 「会读：自动 / 这一篇 / 这个文件夹 / 整个笔记库」 (context/find-parts.ts finds passages of other notes for the last two
+// 「笔记范围：自动 / 这一篇 / 这个文件夹 / 整个笔记库」 (context/find-parts.ts finds passages of other notes for the last two
 // and for auto): for this note all four send the whole note. The old parts (para, section, none) are still worked out
 // here for older records and tests:
 //   para     the paragraph you are in, or (on an empty line) the one right above: a formula, a table or a code block

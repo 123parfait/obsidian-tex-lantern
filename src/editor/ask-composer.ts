@@ -11,7 +11,7 @@ import { type CtlOpts, type CtlRow, type RowMenus, menuTool, refMenu, thinkItems
 import { BoxWidget } from "./ask-box-dom";
 import { lampDot } from "./lamps";
 import { keysTop, overKeys } from "./over-keys";
-import { press } from "./press";
+import { press, pressMenu } from "./press";
 
 /** The row under the question, for fingers: a switch, words, round buttons. */
 export function touchRow(parent: HTMLElement, o: CtlOpts): CtlRow {
@@ -19,7 +19,7 @@ export function touchRow(parent: HTMLElement, o: CtlOpts): CtlRow {
   const seg = row.createDiv({ cls: "tl-comp-seg", attr: { role: "radiogroup" } });
   const mode = (text: string) => seg.createSpan({ cls: "tl-comp-mode", text, attr: { role: "radio" } });
   const quick = mode(T("插入", "Insert")), deep = mode(T("提问", "Ask"));
-  const ref = row.createSpan({ cls: "tl-comp-ref", attr: { role: "button", "aria-label": T("会读哪里", "Where it reads") } });
+  const ref = row.createSpan({ cls: "tl-comp-ref", attr: { role: "button", "aria-label": T("读哪些笔记", "Which notes it reads") } });
   const round = (cls: string, icon: string, label: string) => { const b = row.createSpan({ cls: "tl-comp-b " + cls, attr: { role: "button", "aria-label": label } }); setIcon(b, icon); return b; };
   const clip = o.clip ? round("tl-comp-clip", "paperclip", T("带上一篇笔记", "Add a note")) : null;
   const more = round("tl-comp-more", "ellipsis", T("更多", "More"));
@@ -34,9 +34,9 @@ export function touchRow(parent: HTMLElement, o: CtlOpts): CtlRow {
   };
   const openRef = () => { if (o.choices().length) menus.at(ref, m => refMenu(m, o, draw)); };
   const openMore = () => menus.at(more, m => moreMenu(m, o, draw));
-  const on = (el: HTMLElement | null, run: () => void) => { if (el) press(el, () => { run(); draw(); }); };
+  const on = (el: HTMLElement | null, run: () => void, how = press) => { if (el) how(el, () => { run(); draw(); }); };
   on(quick, () => o.setDeep(false)); on(deep, () => o.setDeep(true));
-  on(ref, openRef); on(clip, () => o.clip?.()); on(more, openMore); on(go, () => o.send());
+  on(ref, openRef, pressMenu); on(clip, () => o.clip?.()); on(more, openMore, pressMenu); on(go, () => o.send());
   draw();
   return { el: row, enter: () => o.toInput(), redraw: draw, openRef, menuHas: menus.has };
 }

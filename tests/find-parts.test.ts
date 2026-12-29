@@ -1,4 +1,4 @@
-// 「会读」 (user 12-22): passages of other notes found on this computer for a question, with no AI. Only what the
+// 「笔记范围」 (user 12-22): passages of other notes found on this computer for a question, with no AI. Only what the
 // question names and this note lacks is looked for; a passage goes only when it brings enough of it.
 import { FOUND_MAX, PART_CHARS, findParts, foundBlock, missingTerms, partName, questionTerms, sectionsOf } from "../src/context/find-parts";
 import { eq } from "./harness";

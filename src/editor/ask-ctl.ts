@@ -1,15 +1,15 @@
-// The light row of words under a request (spec v0.9, T1.4 + T2): 插入内容 · 讨论问题 | 会读：这一篇 ⌄ · 思考 · 快 ⌄ ·
+// The light row of words under a request (spec v0.9, T1.4 + T2): 插入内容 · 讨论问题 | 笔记范围：这一篇 ⌄ · 思考 · 快 ⌄ ·
 // 发送预览 · ··· …… 发送 ↵ ×. No frame, no buttons drawn as boxes: words you can click.
 // Keys (the cursor is in the row after Tab from the question):
 //   ← →     the word before / after (← from the first one: the notes that go along, ask-found.ts)
-//   ↑ ↓     change its value right here: 插入内容 ↔ 讨论问题, the next 会读 range, 思考 自动 / 快 / 深入
+//   ↑ ↓     change its value right here: 插入内容 ↔ 讨论问题, the next 笔记范围 range, 思考 自动 / 快 / 深入
 //   Enter   open its menu (an Obsidian menu: ↑ ↓ Enter in it, Esc closes it), or do it (发送, ×, 发送预览)
 //   Esc     back into the question (a menu open: the menu closes first)
 //   Tab     back into the question
 // On the notes over the row (↓ from the end of the question): ← → another one, Enter = with it or not, Delete = not
 // with it, ↑ or Esc back into the question.
 // In a narrow note 发送 and × keep their place at the end of this one line: the words before them are shortened or go
-// under ··· (ask-fit.ts). While the cursor is in the question, the arrows only move the text cursor; Alt+↓ opens the 会读 menu.
+// under ··· (ask-fit.ts). While the cursor is in the question, the arrows only move the text cursor; Alt+↓ opens the 笔记范围 menu.
 import { Menu, setTooltip } from "obsidian";
 import { T } from "../i18n";
 import type { RangePick } from "../context/read-range";
@@ -19,7 +19,7 @@ import { FIT, fitRow } from "./ask-fit";
 export interface CtlOpts extends RangePick {
   deep(): boolean;
   setDeep(deep: boolean): void;
-  /** "会读：这一篇 + 2 段\n这一篇 1200 字\n会带上：…" (the first line is shown, the rest on hover). */
+  /** "笔记范围：这一篇 + 2 段\n这一篇 1200 字\n会带上：…" (the first line is shown, the rest on hover). */
   refText(): string;
   /** 思考 ▾, for a question only (";;" is always quick: nothing to choose, nothing shown). */
   think(): ThinkPick;
@@ -76,7 +76,7 @@ function rowWords(parent: HTMLElement, preview: boolean): Words {
   kind.createSpan({ cls: "tl-askbox-dot", text: " · " });
   const deepW = kind.createSpan({ cls: "tl-askbox-k", text: T("讨论问题", "Ask") });
   row.createSpan({ cls: "tl-askbox-sep", text: "|" });
-  const ref = item("tl-askbox-ref", T("会读哪里", "Where it reads"));
+  const ref = item("tl-askbox-ref", T("读哪些笔记", "Which notes it reads"));
   const think = item("tl-askbox-think", T("AI 想多深", "How hard AI thinks"));
   const sent = preview ? item("tl-askbox-sent", T("看看这次会发出去什么", "See what this sends")) : null;
   sent?.setText(T("发送预览", "Preview"));
@@ -107,7 +107,7 @@ export function menuTool(): RowMenus {
   return { at, has: e => menuOpen || (!!e && e.timeStamp <= hidAt + 1) };
 }
 
-/** 会读 ▾: the ranges to choose from. */
+/** 笔记范围 ▾: the ranges to choose from. */
 export function refMenu(m: Menu, o: RangePick, draw: () => void, lead = "") {
   for (const c of o.choices()) m.addItem(i => i.setTitle(menuTitle(lead + c.label, c.hint)).setChecked(c.scope === o.current()).onClick(() => { o.pick(c.scope); draw(); }));
   const a = o.ask;
@@ -129,7 +129,7 @@ function rowMenus({ row, ref, think, more }: Words, o: CtlOpts, draw: () => void
   const moreMenu = () => menuAt(more, m => {
     const d = o.draft();
     if (d) m.addItem(i => i.setTitle(T("找回上次没发的：", "Bring back: ") + (d.length > 24 ? d.slice(0, 24) + "…" : d)).onClick(() => o.useDraft()));
-    if (row.hasClass(FIT.bare)) { if (d) m.addSeparator(); refMenu(m, o, draw, T("会读 · ", "Reads · ")); m.addSeparator(); }
+    if (row.hasClass(FIT.bare)) { if (d) m.addSeparator(); refMenu(m, o, draw, T("笔记范围 · ", "Notes · ")); m.addSeparator(); }
     if (o.deep() && row.hasClass(FIT.think)) { if (d && !row.hasClass(FIT.bare)) m.addSeparator(); thinkItems(m, o.think(), t => { o.setThink(t); draw(); }, T("思考 · ", "Thinking · ")); }
     if (o.sent && row.hasClass(FIT.sent)) { m.addSeparator(); m.addItem(i => i.setTitle(T("发送预览", "Preview")).onClick(() => o.sent?.())); }
   });

@@ -1,4 +1,4 @@
-// The words of 「会读：…」 (user 12-22): the first line under the request box, the choice under a follow-up, and the
+// The words of 「笔记范围：…」 (user 12-22; 「会读」 until 12-29, when 资料范围 came to stand beside it): the first line under the request box, the choice under a follow-up, and the
 // menu of the four ranges. 自动 says that it asks before another note goes along (user 12-26), so it never looks like
 // 这一篇, where nothing else is ever looked for.
 import { T } from "../i18n";
@@ -15,12 +15,12 @@ const WORDS: Record<RefScope, () => string> = {
 /** 「自动」 / 「这一篇」…: the name of a range. */
 export const rangeWord = (scope: RefScope, ask = true) => WORDS[scope]() + (scope === "auto" && !ask ? T("（不用问）", " (no asking)") : "");
 
-/** 「会读：自动（先这一篇）」 / 「会读：这个文件夹 · 这一篇 + 1 段」: what the next request reads. */
+/** 「笔记范围：自动（先这一篇）」 / 「笔记范围：这个文件夹 · 这一篇 + 1 段」: what the next request reads. */
 export function readWords(scope: RefScope, found: number, ask = true): string {
   const more = found ? T(` + ${found} 段`, ` + ${found} passage${found > 1 ? "s" : ""}`) : "", here = T("这一篇", "this note") + more;
   const what = scope === "auto" && !ask ? T("自动（不用问） · ", "auto (no asking) · ") + here : scope === "auto" ? (found ? T("自动 · ", "auto · ") + here : T("自动（先这一篇）", "auto (this note first)"))
     : scope === "folder" ? T("这个文件夹 · ", "this folder · ") + here : scope === "vault" ? T("整个笔记库 · ", "the vault · ") + here : here;
-  return T("会读：", "Reads: ") + what;
+  return T("笔记范围：", "Notes: ") + what;
 }
 
 /** What is known of the ranges, for the menu (left out = not said). */
@@ -39,5 +39,5 @@ export function scopeChoices(facts?: RangeFacts, ask = true): RangeChoice[] {
   return (["auto", "note", "folder", "vault"] as const).map(scope => ({ scope, label: WORDS[scope](), hint: hints[scope] }));
 }
 
-/** 「会读」 of a discussion's next question: how it stands, the menu, a choice made. */
+/** 「笔记范围」 of a discussion's next question: how it stands, the menu, a choice made. */
 export interface RangePick { choices(): RangeChoice[]; current(): RefScope; pick(scope: RefScope): void; /** 先问我 / 不用问, for 自动 (none = not offered). */ ask?: AskFirst }

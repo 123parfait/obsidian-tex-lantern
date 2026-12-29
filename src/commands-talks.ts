@@ -53,8 +53,8 @@ export function registerTalkCommands(plugin: PluginContext) {
     },
   });
   // 讨论搜索 (spec v0.9 T6): also the lantern key (Alt+/) with nothing selected
-  const search = (view: EditorView | null) => new TalkSearchModal(plugin.app, plugin.tasks, view, view?.state.field(editorInfoField, false)?.file?.path ?? "", lampsIn).open();
-  setSearchOpener(view => search(view));
+  const search = (view: EditorView | null, back?: () => void) => new TalkSearchModal(plugin.app, plugin.tasks, view, view?.state.field(editorInfoField, false)?.file?.path ?? "", lampsIn, back).open();
+  setSearchOpener(search);
   plugin.register?.(() => setSearchOpener(null));
   plugin.addCommand({
     id: "search-discussions",

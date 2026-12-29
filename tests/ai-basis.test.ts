@@ -30,11 +30,11 @@ await (async () => {
   const p = await x.go("那这台呢", "这台的灵敏度是 345 mV。<guess/>");
   eq("the next question says that such a number is no source", p.includes("Numbers you gave below as general knowledge or without a source are no source now either"), true);
   eq("the same number as a fact in the next round: marked", x.bad(1), ["345 mV"]);
-  eq("…AI is asked again once, and told why", [x.asked.length, /345 mV stands in none of the texts[^\n]*an earlier answer of yours is no source for it/.test(x.asked[0])], [1, true]);
+  eq("…and AI is not asked again by itself", x.asked.length, 0);
   await x.go("两倍是多少", "两倍是 690 mV。<calc>345 mV * 2 = 690 mV</calc>");
   eq("a sum on it does not count as worked out", [x.bad(2), x.rounds()[2].marks?.some(m => m.is === "sum")], [["690 mV"], false]);
-  await x.go("再说一次", "灵敏度是 345 mV。<guess/>", `<fix k="1">灵敏度一般是 345 mV。<known/></fix>`);
-  eq("asked again, AI says it is general knowledge: shown as that, no longer marked as missing", [x.bad(3), x.rounds()[3].marks?.map(m => m.is)], [[], ["known"]]);
+  await x.go("再说一次", "灵敏度一般是 345 mV。<known/>");
+  eq("said as general knowledge: shown as that, not marked as missing", [x.bad(3), x.rounds()[3].marks?.map(m => m.is)], [[], ["known"]]);
   const n = x.sent.length;
   await x.go("常识再说一次", "灵敏度一般是 345 mV。<known/>");
   eq("general knowledge said again as general knowledge: not asked again", [x.sent.length - n, x.bad(4)], [1, []]);
@@ -62,7 +62,7 @@ await (async () => {
   const x = await talk("一般灵敏度多大", "灵敏度大约是 345 mV。<known/>");
   await x.go("这台设备的实测值呢", "这台设备是 345 mV。<guess/>", "", "灵敏度大约是 345 mV。");
   await x.go("再说一次", "这台设备是 345 mV。<guess/>");
-  eq("a quoted answer with a number AI knew by itself: still no basis, in this round and the next, and asked again", [x.bad(1), x.bad(2), x.asked.length], [["345 mV"], ["345 mV"], 2]);
+  eq("a quoted answer with a number AI knew by itself: still no basis, in this round and the next", [x.bad(1), x.bad(2), x.asked.length], [["345 mV"], ["345 mV"], 0]);
   const y = await talk("豆子用多少", "豆子 15 g。<src n=\"1\">豆子 15 g</src>");
   await y.go("两倍呢", "两倍是 30 g。<calc>15 g * 2 = 30 g</calc>", "", "豆子 15 g。");
   await y.go("再说说", "是 30 g。<guess/>", "", "两倍是 30 g。");

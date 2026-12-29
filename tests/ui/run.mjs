@@ -21,6 +21,7 @@ async function pages() {
   for (const f of files) if (!f.endsWith(".ts")) cpSync(join(HERE, "pages", f), join(OUT, f));
   cpSync(join(ROOT, "styles.css"), join(OUT, "styles.css"));
   cpSync(join(ROOT, "node_modules/katex/dist"), join(OUT, "katex"), { recursive: true });
+  cpSync(join(ROOT, "node_modules/mathjax/es5"), join(OUT, "mathjax"), { recursive: true });
 }
 
 function cases(args) {

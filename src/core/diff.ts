@@ -149,7 +149,9 @@ export function changesOf(old: string, neu: string): Changes {
   // most of it is new, or sentences moved (several sentences, every one of them touched): one change for the whole
   const sentences = old.split(/[.!?。！？]+\s*/).filter(s => s.trim()).length;
   const moved = sentences >= 3 && runs.length >= sentences && changed > (old.length + neu.length) * 0.45;
-  if (changed > (old.length + neu.length) * 0.6 || moved) return { changes: [{ from: 0, to: old.length, old, insert: neu, why: whyAll(old, neu) }], whole: true };
+  // (one thing put in and every word of yours still there: only that is new, however long it is)
+  const added = runs.length === 1 && runs[0].from === runs[0].to;
+  if (!added && (changed > (old.length + neu.length) * 0.6 || moved)) return { changes: [{ from: 0, to: old.length, old, insert: neu, why: whyAll(old, neu) }], whole: true };
   const otherwise = saidElse(old, neu);
   return { changes: runs.map(r => { const why = whyOf(old, r.from, r.to, r.ins); return { from: r.from, to: r.to, old: old.slice(r.from, r.to), insert: r.ins, why: why.length || !otherwise(r) ? why : ["数字"] }; }), whole: false };
 }

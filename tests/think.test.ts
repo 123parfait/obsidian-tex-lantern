@@ -31,7 +31,7 @@ await (async () => {
   const ask = async (deep: boolean, q: string, think?: "auto" | "low" | "high") => { const x = k.tasks.sendAt(e.view, e.view.state.doc.length, q, deep, undefined, undefined, think ? { think } : {}); await wait(); if (typeof x === "string") throw new Error(x); return x; };
   const a = await ask(false, "为什么手冲更高", "high");
   eq(";; with an old 深入 on it: quick all the same, with the quick model", how(0), ["low", undefined]);
-  eq("…its prompt: just write, no question back", [/never ask questions back\. Only when not a single line/.test(k.sent[0].prompt), /at most one, small/.test(k.sent[0].prompt)], [true, false]);
+  eq("…its prompt: writes what it can, a question back is the last way", [/Most of it can be written: write that/.test(k.sent[0].prompt), /at most one, small/.test(k.sent[0].prompt)], [true, false]);
   k.sent[0].ok("因为水流。"); await wait();
   eq("…nothing about 思考 is kept", k.tasks.talks.get(a.talk)?.rounds[0].think, undefined);
   k.tasks.followUp(e.view, a.talk, "为什么水流有影响"); await wait();

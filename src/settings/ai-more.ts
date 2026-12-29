@@ -14,7 +14,8 @@ import { nearby } from "../ai/providers/openai";
 import { modelRow } from "./model-row";
 import { contextRows } from "./context-rows";
 import { PANEL_HEIGHT_KEY } from "../editor/panel-dom";
-import { VAULT_FOLDER, exportTalks, moveTalks, pickImport, storeOf } from "../services/talk-store";
+import { ownFolder } from "../services/own-folder";
+import { exportTalks, moveTalks, pickImport, storeOf } from "../services/talk-store";
 import { forgetAllReviews } from "../editor/review-keep";
 
 /** Days a discussion may be kept, as offered (any other number from older settings is shown as it is). */
@@ -39,15 +40,16 @@ export function aiMoreRows(tab: RowsHost): Row[] {
         b.setDisabled(true); await p.tasks.history.clear(); b.setButtonText(T("已清空", "Cleared"));
       }));
     } });
+  const inVault = s.talkFolder || (p.app?.vault ? ownFolder(p.app, "records") : "");
   const store = p.tasks?.host ? storeOf(p.tasks.host) : undefined;
   if (store) rows.push({ name: T("讨论记录存在哪里", "Where discussions are kept"),
-    desc: T(`默认在这台设备的插件文件夹里。选「笔记库里」就放进笔记库的「${VAULT_FOLDER}」文件夹：跟着笔记库同步到别的设备，删掉插件也还在（是数据文件，不是笔记，正文里没有）。换的时候先写到新地方，写好了才删旧的。`,
-      `By default in the plugin's folder on this device. “In the vault” puts them in the vault folder “${VAULT_FOLDER}”: they go wherever your vault goes and stay if the plugin is removed (data files, not notes; nothing in your notes). Moving writes the new place first and only then removes the old files.`),
-    build: st => void addPicker(st, [{ value: "", label: T("这台设备的插件文件夹（默认）", "Plugin folder on this device (default)") }, { value: s.talkFolder || VAULT_FOLDER, label: T(`笔记库里：${s.talkFolder || VAULT_FOLDER}`, `In the vault: ${s.talkFolder || VAULT_FOLDER}`) }], s.talkFolder,
+    desc: T(`默认在这台设备的插件文件夹里。选「笔记库里」就放进笔记库的「${inVault}」文件夹：跟着笔记库同步到别的设备，删掉插件也还在（是数据文件，不是笔记，正文里没有）。换的时候先写到新地方，写好了才删旧的。`,
+      `By default in the plugin's folder on this device. “In the vault” puts them in the vault folder “${inVault}”: they go wherever your vault goes and stay if the plugin is removed (data files, not notes; nothing in your notes). Moving writes the new place first and only then removes the old files.`),
+    build: st => void addPicker(st, [{ value: "", label: T("这台设备的插件文件夹（默认）", "Plugin folder on this device (default)") }, { value: inVault, label: T(`笔记库里：${inVault}`, `In the vault: ${inVault}`) }], s.talkFolder,
       v => { void moveTalks(p.tasks.history, store, s, v, () => p.saveNow()).then(() => tab.refresh()); }) });
   rows.push({ name: T("备份讨论记录", "Back up discussions"),
-    desc: T("导出讨论记录：所有讨论写进笔记库最上层的一个备份文件，能原样恢复（问和答、时间、读没读过、在笔记里的位置）。从备份导入：读回这样的文件，一样的跳过，和你这里不一样的由你选，不会悄悄覆盖。换电脑、重装之前用。想要能直接读、能改的文字，在讨论的 ⋯ 里选「保存为笔记」。",
-      "Export discussions: every discussion into one backup file at the top of your vault that restores them as they were (questions and answers, times, read or not, where in the note). Import from a backup: read such a file back; identical ones are skipped, ones that differ from yours are yours to choose, nothing is overwritten quietly. For a new computer or a reinstall. For text to read and edit, use “Save as note” in a discussion's ⋯."),
+    desc: T("导出讨论记录：所有讨论写进一个备份文件，放在笔记库的「TeX Lantern/讨论备份」里，能原样恢复（问和答、时间、读没读过、在笔记里的位置）。从备份导入：读回这样的文件，一样的跳过，和你这里不一样的由你选，不会悄悄覆盖。换电脑、重装之前用。想要能直接读、能改的文字，在讨论的 ⋯ 里选「保存为笔记」。",
+      "Export discussions: every discussion into one backup file in “TeX Lantern/Discussion backups” that restores them as they were (questions and answers, times, read or not, where in the note). Import from a backup: read such a file back; identical ones are skipped, ones that differ from yours are yours to choose, nothing is overwritten quietly. For a new computer or a reinstall. For text to read and edit, use “Save as note” in a discussion's ⋯."),
     build: st => {
       st.addButton(b => b.setButtonText(T("导出讨论记录", "Export discussions")).onClick(() => void exportTalks(p.app, p.tasks.history)));
       st.addButton(b => b.setButtonText(T("从备份导入…", "Import from a backup…")).onClick(() => pickImport(p.app, p.tasks.history)));

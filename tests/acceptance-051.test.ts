@@ -23,8 +23,9 @@ tags: [周会, 阅读实验]
 
 `;
 const S1 = ";;; 我明天要开会，需要找一个 benchmark 做对比", S2 = ";;; 你觉得我怎么跟导师说比较好", S3 = ";; 英文版", S4 = ";; 再口语化一点";
-const A1 = "可以拿两类结果做对比：一是公开的成人默读速度常模 [来源?]，二是你们第一轮的结果。甲组 312、乙组 298 的差距要和常模的波动范围放在一起看。";
-const A2 = "建议这样说：第二轮两组差 14 字/分，正确率接近；我想加一个公开常模做对比，确认这个差距是否有意义，想听听您的建议。";
+// (a source AI did not have stands in one form: 〔出处待查〕, no "[来源?]", which Obsidian takes for a link)
+const RAW1 = "可以拿两类结果做对比：一是公开的成人默读速度常模 [来源?]，二是你们第一轮的结果。甲组 312、乙组 298 的差距要和常模的波动范围放在一起看。", A1 = RAW1.replace(" [来源?]", "〔出处待查〕");
+const CALC = "<calc>312-298 = 14</calc>", A2 = "建议这样说：第二轮两组差 14 字/分，正确率接近；我想加一个公开常模做对比，确认这个差距是否有意义，想听听您的建议。";
 const A3 = "In round two the two groups differ by 14 characters per minute with similar accuracy. I would like to add a public norm as a benchmark to see whether the gap matters, and I would value your advice.";
 const A4 = "Round two: the groups are only 14 characters a minute apart, and accuracy is about the same. I'd like to compare against a public norm to see if that gap means anything. What do you think?";
 
@@ -41,9 +42,9 @@ await (async () => {
   eq("1 sent: a deep request with both pictures", [sent.length, sent[0].how.kind, sent[0].how.effort, sent[0].how.images?.map(i => i.name)], [1, "deep", "high", ["第二轮-正确率.jpg", "第二轮-速度分布.png"]]);
   eq("1 sent: AI knows which note this is and where in it", [p1.includes('title "阅读速度实验"'), p1.includes("第二轮结果"), p1.includes("#周会"), p1.includes("#阅读实验")], [true, true, true, true]);
   eq("1 sent: the numbers it needs are the note's own", [p1.includes("| 甲组（纸质） | 24 | 312 | 0.86 |"), p1.includes("Request: 我明天要开会，需要找一个 benchmark 做对比")], [true, true]);
-  eq("1 sent: told to take the subject from the note, to leave a gap open, and not to claim what was not sent", [p1.includes("Tell the subject and the level from the note itself"), p1.includes("[value?]"), p1.includes("never say you saw a picture"), p1.includes("<ask>")], [true, true, true, true]);
+  eq("1 sent: told to take the subject from the note, to name what is missing apart, and not to claim what was not sent", [p1.includes("Tell the subject and the level from the note"), p1.includes("<missing>") && !p1.includes("[value?]"), p1.includes("never say you saw a picture"), p1.includes("<ask>")], [true, true, true, true]);
   eq("1 sent: nothing from outside the note (no folder, no earlier discussion)", [p1.includes("实验/阅读"), p1.includes("Earlier in this discussion")], [false, false]);
-  sent[0].ok(`<seen>\nRead: 速度分布图横轴 200–400 字/分，两条曲线；正确率图两根柱 0.86 / 0.83\nInferred: 甲组分布整体略偏右 [?]\n</seen>\n${A1}`); await tick();
+  sent[0].ok(`<seen>\nRead: 速度分布图横轴 200–400 字/分，两条曲线；正确率图两根柱 0.86 / 0.83\nInferred: 甲组分布整体略偏右 [?]\n</seen>\n${RAW1}`); await tick();
   const t1 = tasks.board.list()[0], talk = t1.talk;
   eq("1 answer: only the answer waits at the request; what was read in the pictures is kept apart", [e.answer, tasks.desk.view(talk).seen.includes("正确率图两根柱"), e.doc.includes("Read:")], [A1, true, false]);
   e.tab();
@@ -65,7 +66,7 @@ await (async () => {
   tasks.send(other.view, other.doc.indexOf(";;"), "把这句话改短");
   eq("2 meanwhile: another request runs next to it and knows nothing of this discussion", [sent.length, tasks.board.load().running, sent[2].prompt.includes("benchmark"), sent[2].prompt.includes("Earlier in this discussion")], [3, 2, false, false]);
   sent[2].ok("短句。"); await tick();
-  sent[1].ok(A2); await tick();
+  sent[1].ok(A2.replace("，正确", CALC + "，正确")); await tick();
   eq("2 answer: ready at its request", e.answer, A2);
   e.tab();
   eq("2 taken", [e.doc.endsWith(A2), tasks.talks.get(talk)?.rounds.length], [true, 2]);
@@ -77,7 +78,7 @@ await (async () => {
   const p3 = sent[3].prompt;
   eq("3 sent: quick, no pictures; the two words are a follow-up on the last answer", [sent[3].how.kind, sent[3].how.effort, sent[3].how.images, p3.includes("Request: 英文版"), p3.includes(A2), p3.includes('a short request such as "shorter" or "in English" is about the last answer')], ["quick", "low", undefined, true, true, true]);
   eq("3 sent: the rounds in the order they were asked", p3.indexOf("需要找一个 benchmark") < p3.indexOf("怎么跟导师说") && p3.indexOf("怎么跟导师说") < p3.indexOf("Request: 英文版"), true);
-  sent[3].ok(A3); await tick();
+  sent[3].ok(A3.replace(" with s", CALC + " with s")); await tick();
   e.tab();
   eq("3 taken", e.doc.endsWith(A3), true);
 
@@ -87,7 +88,7 @@ await (async () => {
   e.tab(); await tick(); await tick();
   const p4 = sent[4].prompt;
   eq("4 sent: it is about the English version just written", [sent[4].how.kind, p4.includes("Request: 再口语化一点"), p4.includes(A3), p4.includes("Asked: 英文版")], ["quick", true, true, true]);
-  sent[4].ok(A4); await tick();
+  sent[4].ok(A4.replace(", and", CALC + ", and")); await tick();
   e.tab();
   eq("4 taken: the note holds the four answers, in order, and none of the requests", [e.doc.indexOf(A1) < e.doc.indexOf(A2), e.doc.indexOf(A2) < e.doc.indexOf(A3), e.doc.endsWith(A4), /;;/.test(e.doc)], [true, true, true, false]);
   eq("discussion: four rounds remembered, all taken; pictures read once and once more for the second ;;;", [tasks.talks.get(talk)?.rounds.map(r => r.taken), pic.loads.length, failures()], [[true, true, true, true], 2, []]);

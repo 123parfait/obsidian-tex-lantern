@@ -15,12 +15,16 @@ import { allIgnored, ignoreTouched } from "./talk-draft";
 import { platform } from "../platform";
 import { aiHintText, aiShortText } from "../i18n/ai-errors";
 import type { TalkView } from "../services/task-talks";
+import { splitAsk } from "../context/ask-options";
+import { drawOptions } from "./talk-options";
 import { say } from "./talk-ask";
 import { TalkBlockHost, tap } from "./talk-block";
 import { talkAnchors, untouchedAnswer } from "./talk-anchors";
+import { thingOver } from "./thing-over";
 import { tabActions } from "./talk-tab-acts";
 import { tapPick } from "./talk-pick-tap";
-import { chosenPart, drawItems, keptCount, mousePicked, selectedIn, showHint } from "./talk-pick";
+import { chosenItems, chosenPart, drawItems, keptCount, mousePicked, selectedIn, showHint } from "./talk-pick";
+import { type ReviewCtx, reviewButton, reviewRows } from "./review-rows";
 
 type Round = TalkView["rounds"][number];
 import { oneLine } from "./talk-rounds-live";
@@ -31,15 +35,17 @@ import { markAnswer } from "./source-marks";
 import { sourceRows } from "./source-rows";
 import { forNote } from "../discuss/to-note";
 import { onKey } from "./talk-rounds-keys";
+import { drawFolding, pinButton, pinTag, roundsGo } from "./talk-fold";
 import { type Ctx, drawLive, drawSeen } from "./talk-rounds-live";
+import { roundNo } from "../discuss/round-count";
 
 /**
  * Copy · Quote · Put into note, under the chosen answer. With words of it selected by the mouse they act on those
  * words; with items kept (Space), on what is kept. The words on the buttons say which.
  */
-function actions(c: Ctx, row: HTMLElement, a: HTMLElement, i: number, r: Round): () => void {
+function actions(c: Ctx, row: HTMLElement, a: HTMLElement, i: number, r: Round, review?: ReviewCtx): () => void {
   const copy = (text: string) => copyText(forNote(text, r));
-  if (c.dom.hasClass("in-tab")) return tabActions({ dom: c.dom, body: c.body, talk: c.talk, host: c.host, quote: t => quote(c, t), insert: t => insert(c, i, t), copy }, row, a, i, r);
+  if (c.dom.hasClass("in-tab")) return tabActions({ dom: c.dom, body: c.body, talk: c.talk, host: c.host, quote: t => quote(c, t), insert: t => insert(c, i, t), copy, ...(review ? { review } : {}) }, row, a, i, r);
   const parts: HTMLElement[] = [];
   const button = (cls: string, all: string, run: (sel: string, b: HTMLElement) => void) => {
     const b = row.createEl("button", { cls });
@@ -49,13 +55,17 @@ function actions(c: Ctx, row: HTMLElement, a: HTMLElement, i: number, r: Round):
   };
   button("tl-talk-copy", T("复制", "Copy"), (sel, b) => { copy(sel || r.answer); b.addClass("is-done"); window.setTimeout(() => b.removeClass("is-done"), 900); });
   button("tl-talk-quote", platform.touch ? T("引用", "Quote") : T("❝ 引用", "❝ Quote"), sel => quote(c, sel || r.answer));
+  pinButton(c, row, i, !!r.pin);
+  const looked = review ? reviewButton(row, review) : () => {};
   // Where it goes: in place of its request, in place of the answer taken before (unchanged), or below that answer
   const over = c.v.live?.state !== "ready" && !!untouchedAnswer(c.view.state, c.talk, c.v.rounds);
   const below = !over && c.v.live?.state !== "ready" && !!c.view.state.field(talkAnchors, false)?.some(x => x.talk === c.talk);
-  button("tl-talk-insert", over ? T("替换这一段", "Replace that part") : below ? platform.touch ? T("插到下面", "Put below") : T("插到下面（那段你改过）", "Put below (you changed that part)") : platform.touch ? T("放进笔记", "Put into note") : T("插入正文", "Put into note"), sel => insert(c, i, sel));
+  const thing = over || below ? thingOver(c.view.state, c.talk, r.answer) : null;
+  button("tl-talk-insert", thing ? thing.kind === "table" ? T("改这张表", "Change this table") : T("改这张图", "Change this drawing") : over ? T("替换这一段", "Replace that part") : below ? platform.touch ? T("插到下面", "Put below") : T("插到下面（那段你改过）", "Put below (you changed that part)") : platform.touch ? T("放进笔记", "Put into note") : T("插入正文", "Put into note"), sel => insert(c, i, sel));
   return () => {
     const sel = !!selectedIn(a), n = sel ? 0 : keptCount(c.talk, r.answer);
     row.toggleClass("has-sel", sel || n > 0);
+    looked();
     const words = sel && platform.touch ? [T("复制", "Copy"), T("引用", "Quote"), T("放进选中的字", "Put words in note")]
       : sel ? [T("复制选中", "Copy selected"), T("❝ 引用追问", "❝ Ask about this"), T("插入选中", "Put selected in")]
       : platform.touch ? [T("复制", "Copy"), T("引用", "Quote"), T(`放进笔记（${n} ${a.querySelector(".is-whole.is-kept") ? "项" : "句"}）`, `Put into note (${n})`)]
@@ -79,10 +89,11 @@ function openInTab(c: Ctx, atEnd: boolean): (i: number) => boolean {
   return i => i >= was.from || was.opened.has(i);
 }
 
-function drawRound(c: Ctx, i: number, r: Round, last: boolean, full: boolean) {
+function drawRound(c: Ctx, i: number, r: Round, full: boolean, into: HTMLElement, redraw: () => void) {
+  const last = i === c.v.rounds.length - 1;
   // In a tab the rounds read in full, one after the other (the chosen one has the bunny and the main buttons)
   const inTab = c.dom.hasClass("in-tab"), open = r.shown || (r.asked && last) || full, tab = inTab && open;
-  const row = c.body.createDiv({ cls: "tl-talk-round" + (open ? " is-open" : " is-folded") + (r.shown ? " is-picked" : "") + (r.asked ? " is-asked" : "") });
+  const row = into.createDiv({ cls: "tl-talk-round" + (open ? " is-open" : " is-folded") + (r.shown ? " is-picked" : "") + (r.asked ? " is-asked" : "") });
   row.dataset.i = String(i);
   if (tab) {
     row.createDiv({ cls: "tl-tab-q", text: r.request || T("（接着写）", "(go on writing)") });
@@ -92,24 +103,29 @@ function drawRound(c: Ctx, i: number, r: Round, last: boolean, full: boolean) {
   const first = i === 0 && r.own && !inTab;
   if (!tab && !(open && first)) {
     const q = row.createDiv({ cls: "tl-talk-q" });
-    if (!first) q.createSpan({ cls: "tl-talk-asks", text: "↳ " + (open ? r.request || T("（接着写）", "(go on writing)") : oneLine(r.request || T("（接着写）", "(go on writing)"), 40)) });
+    if (c.v.rounds.length > 1) q.createSpan({ cls: "tl-talk-n", text: String(roundNo(c.v.rounds, i)) });
+    if (!first || c.v.rounds.length > 1) q.createSpan({ cls: "tl-talk-asks", text: (c.v.rounds.length > 1 ? "" : "↳ ") + (open ? r.request || T("（接着写）", "(go on writing)") : oneLine(r.request || T("（接着写）", "(go on writing)"), 40)) });
     if (!open) { const p = q.createSpan({ cls: "tl-talk-peek", text: peek(r.answer) }); if (r.asked) p.prepend(lineIcon("message-circle")); }
     const n = open ? 0 : keptCount(c.talk, r.answer);
     if (n) q.createSpan({ cls: "tl-talk-tag is-kept", text: T(`留了 ${n} 项`, `${n} kept`) });
     if (r.taken) q.createSpan({ cls: "tl-talk-tag", text: T("已在正文", "in the note") });
+    if (r.pin && !open) pinTag(c, q, i);
   }
   if (!open) { if (!r.asked) tap(row, () => c.host.pick(c.talk, i)); return; }
   if (r.quote) row.createDiv({ cls: "tl-talk-quoted", text: "❝ " + oneLine(r.quote, 120) });
   const a = row.createDiv({ cls: "tl-talk-a" });
   // A question of AI's is plain words, never something to put into the note
-  if (r.asked) { a.addClass("tl-talk-asked"); a.setText(r.answer); a.prepend(lineIcon("message-circle")); if (last) needCard(c.host, c.talk, row, c.dom); return; }
-  const { items, drawn } = drawItems(a, r.answer, c.talk), marks = () => markAnswer(a, items, r, s => c.host.sources?.open(s));
+  if (r.asked) { a.addClass("tl-talk-asked"); a.setText(last ? splitAsk(r.answer).q : r.answer); a.prepend(lineIcon("message-circle")); if (last) { needCard(c.host, c.talk, row, c.dom); drawOptions(c, row); } return; }
+  const { items, drawn } = drawItems(a, r.answer, c.talk), marks = () => markAnswer(a, items, r, s => c.host.sources?.open(s), c.host.sources);
   marks();
   if (r.marks) void drawn.then(marks);
   // One line about the whole answer shares the row of the buttons (user 12-26); on a touch screen those have a row of their own
-  row.toggleClass("says-one", sourceRows(row, r, c.host.sources) && !platform.touch);
-  const mark = actions(c, row.createDiv({ cls: "tl-talk-actions" }), a, i, r);
+  row.toggleClass("says-one", sourceRows(row, r, c.host.sources, roundsGo(c, redraw)) && !platform.touch);
+  // 「复核」: a second look on a click, and what it said (kept with the round)
+  const review: ReviewCtx | undefined = c.host.review && r.id ? { talk: c.talk, id: r.id, answer: r.answer, host: c.host.review, ...(c.host.sources ? { sources: c.host.sources } : {}), chosen: () => chosenItems(a, c.talk, r.answer) } : undefined;
+  const mark = actions(c, row.createDiv({ cls: "tl-talk-actions" }), a, i, r, review);
   mark();
+  if (review) reviewRows(row, a, review);
   // where this round went into notes, one line each (found from what AI wrote in, never kept twice)
   for (const u of c.host.used?.(c.view.state, c.talk, i) ?? []) {
     const line = row.createDiv({ cls: "tl-talk-used", text: T("已插入 · ", "Put in · ") + u.where });
@@ -153,7 +169,8 @@ function draw(dom: HTMLElement, body: HTMLElement, view: EditorView, talk: numbe
   const c: Ctx = { dom, body, view, talk, v, host }, full = openInTab(c, atEnd);
   if (onHeld.has(talk) && !v.held.some(h => h.id === onHeld.get(talk))) onHeld.delete(talk);
   body.empty();
-  v.rounds.forEach((r, i) => drawRound(c, i, r, i === v.rounds.length - 1, full(i)));
+  const again = () => { const top = body.scrollTop; draw(dom, body, view, talk, host.view(talk), host); body.scrollTop = top; };
+  drawFolding(c, (i, into) => drawRound(c, i, v.rounds[i], full(i), into, again), again);
   drawSeen(c);
   drawHeld(c);
   drawLive(c);

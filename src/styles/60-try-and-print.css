@@ -39,10 +39,11 @@
 
 /* The note's own pictures side by side (tl-ir) are the note, not an addition: they print */
 @media print {
-  [class^="tl-"]:not(.tl-br):not(.tl-underline):not(.tl-sel-target):not(.tl-task-req):not(.tl-will-replace):not(.tl-rv-old):not(.tl-trace):not(.tl-cell):not(.tl-mx-row):not(.tl-mx-hidden):not([class*="tl-ir"]),
-  [class*=" tl-"]:not(.tl-br):not(.tl-underline):not(.tl-sel-target):not(.tl-task-req):not(.tl-will-replace):not(.tl-rv-old):not(.tl-trace):not(.tl-cell):not(.tl-mx-row):not(.tl-mx-hidden):not([class*="tl-ir"]) { display: none !important; }
-  .tl-br, .tl-underline, .tl-sel-target, .tl-task-req, .tl-will-replace, .tl-rv-old, .tl-trace, .tl-cell {
-    color: inherit !important; background: none !important; text-decoration: none !important; border: none !important; box-shadow: none !important; opacity: 1 !important;
+  [class^="tl-"]:not(.tl-br):not(.tl-underline):not(.tl-sel-target):not(.tl-task-req):not(.tl-will-replace):not(.tl-rv-old):not(.tl-rv-mine):not(.tl-trace):not(.tl-cell):not(.tl-mx-row):not(.tl-mx-hidden):not([class*="tl-ir"]),
+  [class*=" tl-"]:not(.tl-br):not(.tl-underline):not(.tl-sel-target):not(.tl-task-req):not(.tl-will-replace):not(.tl-rv-old):not(.tl-rv-mine):not(.tl-trace):not(.tl-cell):not(.tl-mx-row):not(.tl-mx-hidden):not([class*="tl-ir"]) { display: none; }
+  /* ([class] twice: it counts for more than any look these marks have on the screen, .tl-cell.is-now too) */
+  [class][class]:is(.tl-br, .tl-underline, .tl-sel-target, .tl-task-req, .tl-will-replace, .tl-rv-old, .tl-rv-mine, .tl-trace, .tl-cell) {
+    color: inherit; background: none; text-decoration: none; border: none; box-shadow: none; opacity: 1;
   }
   /* a matrix still being filled in prints as the text it is */
   .cm-line.tl-mx-hidden { height: auto; line-height: inherit; font-size: inherit; }

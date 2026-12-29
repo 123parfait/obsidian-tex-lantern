@@ -58,6 +58,12 @@ export function shortText(q: Quota, now = Date.now()): { text: string; low: bool
   return { text: q.kind === "local" ? T("本地模型", "local model") : T("不限量", "unlimited"), low: false, part: null };
 }
 
+/** All of it in one line: "5 小时还剩 87% · 7 天还剩 61%" ("" = nothing to say). */
+export function leftLine(q: Quota, now = Date.now()): string {
+  if (q.kind !== "windows") return q.kind === "local" ? "" : shortText(q, now).text;
+  return q.windows.filter(w => !w.resets || w.resets.at > now).map(w => T(`${windowName(w)}${leftText(w.left)}`, `${windowName(w)}: ${leftText(w.left)}`)).join(" · ");
+}
+
 /** How often a key's limit starts over, as the service names it. */
 export const everyText = (every: string) => ({ daily: T("，每天重置", ", resets daily"), weekly: T("，每周重置", ", resets weekly"), monthly: T("，每月重置", ", resets monthly") })[every] ?? "";
 

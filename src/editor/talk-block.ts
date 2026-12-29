@@ -10,75 +10,31 @@ import { focusIn, openBoxOf } from "./talk-focus";
 import { press } from "./press";
 import type { EditorState, Extension } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
-import type { AskImage } from "../ai/provider";
-import type { Attached } from "../context/attached"; import type { RangePick } from "../context/read-range";
-import type { NotesHost } from "../services/attach-notes";
 import { KEYS, T } from "../i18n";
 import { platform } from "../platform";
-import type { Followed } from "../services/follow-types";
 import type { TalkView } from "../services/task-talks";
 import { askLine, askState } from "./talk-ask";
 import { talkAnchors } from "./talk-anchors";
 import { anchorField } from "./anchor-field";
 import { lanternMark, petFade, petIn, petSync } from "./talk-pet";
 import { drawRounds } from "./talk-rounds";
-import { roundCount } from "../discuss/round-count"; import { roundsWord, statusClass, talkStatus } from "./talk-status";
-import { needKey } from "./talk-need"; import { writeBelow } from "./write-below"; import type { SourcesHost } from "./source-rows"; import { BlockSpec, TalkPlaceHost, focusTalk, foldTalk, openTalk, talkBlocks, talkPlaces, talkUi, talkUiExt, waitTalk } from "./talk-ui";
+import { roundCount } from "../discuss/round-count";
+import { needKey } from "./talk-need";
+import { writeBelow } from "./write-below";
+import { roundsWord, statusClass, talkStatus } from "./talk-status";
+export { talkStatus } from "./talk-status";
+import { openOptions } from "./talk-options";
+import { BlockSpec, focusTalk, foldTalk, openTalk, talkBlocks, talkPlaces, talkUi, talkUiExt, waitTalk } from "./talk-ui";
+import { stepsIn } from "./thing-box";
+import type { TalkBlockHost } from "./talk-host";
+export type { TalkBlockHost } from "./talk-host";
 import { taskMarks, taskRev } from "./task-marks";
 import { pinTalk } from "./panel-pin";
 import { askRemove, removeButton } from "./talk-remove";
 import { inTab, keepCaret, openInTab, revealTab, tabsOn } from "./talk-tab-reg";
 
-/** What the boxes need of the task service. */
-export interface TalkBlockHost extends TalkPlaceHost {
-  /** Enter in the box: go on asking (with pictures put there, and the part of an answer you pointed at). */
-  followUp(view: EditorView, talk: number, text: string, pics?: AskImage[], quote?: string, files?: Attached[]): Followed;
-  /** A picture pasted or dropped into the box, ready to send (null = not one that can go). */
-  readPicture(file: Blob, name: string): Promise<AskImage | null>;
-  /** The follow-up that waits is not asked after all. */
-  unqueue(talk: number): void;
-  /** Stop: the round at work stops (the answers before it stay). */
-  stop(talk: number): void;
-  /** The first request of a discussion failed: ask it again. */
-  again(talk: number): void;
-  /** Put into note: the chosen round, or round `index`, or only `text` out of it. */
-  insert(view: EditorView, talk: number, index?: number, text?: string): boolean;
-  /** Another round is the chosen one. */
-  pick(talk: number, to: number | "prev" | "next"): boolean;
-  /** A follow-up that was not sent: ask it now, put it back into the (empty) line, or drop it. */
-  retry(view: EditorView, talk: number, id: number): Followed;
-  edit(talk: number, id: number): boolean;
-  drop(talk: number, id: number): void;
-  /** The lantern bunny is shown in the boxes (a setting; picking works the same without it). */
-  pet(): boolean;
-  /** The box was opened: its new answer counts as looked at. */
-  read(talk: number): void;
-  /** The line you are typing in each box (kept when you leave it): words, pictures, the part you quoted. */
-  drafts: Map<number, string>;
-  pics: Map<number, AskImage[]>;
-  /** The parts quoted for the next question, in order (at most QUOTES_MAX). */
-  quotes: Map<number, string[]>;
-  /** The notes and text files put on the next question (at most ATTACH_MAX). */
-  files: Map<number, Attached[]>;
-  /** The vault side of 📎, [[ and dragged notes (none in plain tests: only files of the computer then). */
-  notes?: NotesHost;
-  /** The path of the note a view shows ("" = none). */
-  noteOf?(view: EditorView): string;
-  /** The note a discussion belongs to ("" for a new one with no note): for a box with no note of its own (a tab). */
-  talkNote?(talk: number): string;
-  /** Where a round's answer went into notes (AI 痕迹 records, spec v0.9 T5): 「已插入 · where · 跳过去」. */
-  used?(state: EditorState, talk: number, round: number): { where: string; go(view: EditorView): void }[];
-  sources?: SourcesHost; // the sentences an answer rests on: how they stand now, and going there
-  /** AI said it lacks something found only outside the range (「会读」 layer 2): what to offer under its words. */
-  needOffer?(talk: number): { words: string; never: boolean; parts: { path: string; name: string; heading: string; size: number; where: string }[] } | undefined;
-  /** 「会读」 of the next question (none = a discussion with no place in a note: nothing is read). */
-  range?(talk: number): RangePick | undefined;
-  /** 给 (true) / 不给 (false) for that offer. */
-  needAct?(talk: number, how: boolean | "never"): void;
-}
-
 /** What makes a box look different (anything else changes nothing on screen). */
-const keyOf = (v: TalkView, s: BlockSpec) => [s.open, s.aside ?? false, v.rounds.map(r => (r.shown ? "S" : "") + (r.taken ? "t" : "") + r.answer.length + "/" + (r.sources?.length ?? "")).join(","), v.live?.state ?? "", v.live?.partial.length ?? 0, v.live?.error ?? "",
+const keyOf = (v: TalkView, s: BlockSpec) => [s.open, s.aside ?? false, v.rounds.map(r => (r.shown ? "S" : "") + (r.taken ? "t" : "") + (r.pin ? "p" : "") + r.answer.length + "/" + (r.sources?.length ?? "") + (r.review ? "r" + r.review.at + r.review.items.map(i => i.did?.[0] ?? "-").join("") : "")).join(","), v.live?.state ?? "", v.live?.partial.length ?? 0, v.live?.error ?? "",
   v.live?.asked ?? "", v.live?.asking ?? "", v.unread, v.seen.length, v.queued ?? "", v.held.map(h => h.id + h.why).join(","), v.draft].join("|");
 
 export const tap = (el: HTMLElement, run: () => void) => press(el, run);
@@ -209,6 +165,7 @@ class TalkBlock extends WidgetType {
     const room = view.scrollDOM?.clientHeight ?? 0;
     if (room) body.setCssProps({ "--tl-talk-max": `${Math.max(140, Math.round(room * 0.45))}px` });
     drawRounds(dom, body, view, talk, v, this.host);
+    if (this.place === "note") stepsIn(dom, view, talk, v, this.host);
     askState(dom, talk, v, this.host);
     petSync(dom, v.live?.state === "running" || v.live?.state === "queued", v.rounds.length + (v.live?.state === "ready" ? 1 : 0), v.live?.state === "running" && v.live.partial.length > 0);
   }
@@ -251,6 +208,8 @@ export function makeTalkBlocks(host: TalkBlockHost): Extension {
   ViewPlugin.define(view => ({ update(u: ViewUpdate) {
     for (const tr of u.transactions) for (const e of tr.effects) {
       if (e.is(focusTalk)) { const f = e.value; window.setTimeout(() => focusIn(platform.touch ? view.dom.ownerDocument.body : view.dom, f.talk, f.where), 0); }
+      // AI waits with answers to choose from: the keys are the box's, or a "2" would be typed into the note
+      if (e.is(openTalk) && !platform.touch && !tr.effects.some(x => x.is(focusTalk)) && openOptions(host.view(e.value)).length) { const talk = e.value; window.setTimeout(() => focusIn(view.dom, talk, "rounds"), 0); }
       // Opened here while its tab is open: its tab comes to the front instead
       if (e.is(openTalk) || e.is(waitTalk)) { const talk = e.value, tab = inTab(talk); window.setTimeout(() => { if (!tab) { reveal(view, openBoxOf(view.dom, talk)); return; } view.dispatch({ effects: foldTalk.of(talk) }); revealTab(talk); }, 0); }
     }

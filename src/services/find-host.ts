@@ -1,4 +1,4 @@
-// 「会读：…」 looking in the vault (context/find-parts.ts says what is found): which notes are read for a range, on
+// 「笔记范围：…」 looking in the vault (context/find-parts.ts says what is found): which notes are read for a range, on
 // this computer only. Never a note in a folder where AI is off, never the note itself. A large vault is not read
 // whole: first the notes whose name, headings, tags or aliases have one of the words (Obsidian's own cache), then
 // the latest changed, at most READ_MAX of them.
@@ -8,6 +8,11 @@ import { ATTACH_CHARS, attachText } from "../context/attached";
 import { namedNotes } from "../context/named-notes";
 import { aiOffFor } from "../context/privacy";
 import { T } from "../i18n";
+import { cardLink } from "../papers/card";
+import { isDoc, isOutside } from "../papers/link";
+import { aboutPapers, cardText, docName, nearCards, surelyNear } from "../papers/cite";
+import { faceOf, propsOf } from "./card-face";
+import type { PaperOf } from "./paper-search";
 import type { RefScope } from "../context/scope";
 
 /** At most this many notes are read for one question. */
@@ -26,7 +31,7 @@ export const forgetReady = () => ready.clear();
 async function sectionsOf(app: App, f: TFile): Promise<IndexedSection[]> {
   const stamp = `${f.stat?.mtime ?? 0}:${f.stat?.size ?? 0}`, had = ready.get(f.path);
   if (had && had.stamp === stamp) return had.secs;
-  const secs = indexNote({ path: f.path, text: await app.vault.cachedRead(f) });
+  const raw = await app.vault.cachedRead(f), secs = indexNote({ path: f.path, text: faceOf(app, f, raw)?.text ?? raw });
   ready.delete(f.path);
   ready.set(f.path, { stamp, secs });
   if (ready.size > READY_MAX) ready.delete(ready.keys().next().value as string);
@@ -56,13 +61,31 @@ export function notesIn(app: App, note: string, scope: RefScope, aiOff: readonly
     && (scope !== "folder" || (dir ? f.path.startsWith(dir + "/") : true)));
 }
 
-/** The question names a note this range looks in (from the names alone: nothing is read). */
-export const namesNote = (app: App, note: string, question: string, scope: RefScope, aiOff: readonly string[]): boolean =>
-  scope !== "note" && !!question.trim() && namedNotes(question, notesIn(app, note, scope, aiOff).map(f => f.path)).paths.length > 0;
+const cardOf = (app: App, f: TFile) => cardText(propsOf(app, f));
+function cardsFor(app: App, files: readonly TFile[], question: string): FoundPart[] {
+  const cards = files.flatMap(f => { const text = cardOf(app, f); return text ? [{ f, text }] : []; });
+  const fits = cards.filter(c => surelyNear(question, c.text)).length;
+  return nearCards(question, cards).map(({ f, text }) => ({ key: f.path + "#", path: f.path, name: f.basename, heading: "", text, snippet: "", terms: [], fits, ...(surelyNear(question, text) ? { named: true as const } : {}) }));
+}
+
+/** The papers there are cards of in this range, by their own paths (none whose file is not there). */
+export function papersIn(app: App, note: string, scope: string): PaperOf[] {
+  return notesIn(app, note, scope as RefScope, []).flatMap(f => {
+    const data = propsOf(app, f), to = data && cardLink(data), text = to ? cardText(data) : "", path = to && (isOutside(to.link) ? to.link : app.metadataCache.getFirstLinkpathDest(to.link, f.path)?.path);
+    return data && text && path && isDoc(path) ? [{ card: f.path, path, name: docName(data), text, title: to.words }] : [];
+  });
+}
+
+/** The question names a note this range looks in, or asks for documents you have cards of (nothing is read for it). */
+export const namesNote = (app: App, note: string, question: string, scope: RefScope, aiOff: readonly string[]): boolean => {
+  if (scope === "note" || !question.trim()) return false;
+  const files = notesIn(app, note, scope, aiOff);
+  return namedNotes(question, files.map(f => f.path)).paths.length > 0 || (aboutPapers(question) && files.some(f => !!cardOf(app, f)));
+};
 
 /** A note the question names, whole (a long one: the paragraphs with words of the question first). */
 async function wholeNote(app: App, f: TFile, question: string): Promise<FoundPart> {
-  const raw = await app.vault.cachedRead(f), a = attachText(f.name, raw), long = a.cut ? attachText(f.name, raw, undefined, Infinity).text : a.text;
+  const note = await app.vault.cachedRead(f), raw = faceOf(app, f, note)?.text ?? note, a = attachText(f.name, raw), long = a.cut ? attachText(f.name, raw, undefined, Infinity).text : a.text;
   return { key: f.path + "#", path: f.path, name: a.name, heading: "", text: cutPart(long, questionTerms(question), ATTACH_CHARS), snippet: "", terms: [], named: true };
 }
 
@@ -72,14 +95,17 @@ export function findHost(app: App, aiOff: () => readonly string[]): FindParts {
     let files = notesIn(app, note, scope, aiOff());
     const { paths, rest } = namedNotes(asked, files.map(f => f.path)), whole: FoundPart[] = [];
     for (const p of paths.slice(0, FOUND_MAX)) { const f = files.find(x => x.path === p); if (f) whole.push(await wholeNote(app, f, asked)); }
+    // A question about documents: your cards, also for words this note has itself. All of a card that goes is AI's own
+    // part of it (what it says, the sentences, the links), so it goes along without asking
+    if (aboutPapers(asked)) whole.push(...cardsFor(app, files.filter(f => !paths.includes(f.path)), question));
     // The others: for what the question says besides those names
     const want = missingTerms(asked === question ? rest : question, noteText);
     if (!want.length || whole.length >= FOUND_MAX) return whole;
-    files = files.filter(f => !paths.includes(f.path));
+    files = files.filter(f => !paths.includes(f.path) && !whole.some(w => w.path === f.path));
     if (files.length > READ_MAX) {
       const named = (f: TFile) => {
-        const c = app.metadataCache.getFileCache(f), fm = c?.frontmatter as { aliases?: unknown } | undefined;
-        const hay = [f.path, ...(c?.headings ?? []).map(h => h.heading), ...(c ? getAllTags(c) ?? [] : []), ...(Array.isArray(fm?.aliases) ? fm.aliases.map(String) : [])].join("\n").toLowerCase();
+        const c = app.metadataCache.getFileCache(f), fm = propsOf(app, f) as { aliases?: unknown } | undefined;
+        const hay = [f.path, ...(c?.headings ?? []).map(h => h.heading), ...(c ? getAllTags(c) ?? [] : []), ...(Array.isArray(fm?.aliases) ? fm.aliases.map(String) : []), cardText(fm)].join("\n").toLowerCase();
         return want.some(t => hay.includes(t));
       };
       const first = files.filter(named), rest = files.filter(f => !first.includes(f)).sort((a, b) => (b.stat?.mtime ?? 0) - (a.stat?.mtime ?? 0));
@@ -89,7 +115,7 @@ export function findHost(app: App, aiOff: () => readonly string[]): FindParts {
     for (const f of files) {
       for (const sec of await sectionsOf(app, f)) { all.push({ s: sec, terms: termsIn(want, sec) }); await turn(); }
     }
-    return [...whole, ...pickParts(all, scope === "auto")].slice(0, FOUND_MAX);
+    return [...whole, ...pickParts(all, scope === "auto")].slice(0, Math.max(FOUND_MAX, whole.length));
   };
 }
 
@@ -101,6 +127,7 @@ export function rangeFacts(app: App, note: string, aiOff: readonly string[]): { 
 
 /** Where a found passage is, said next to it: 「同一个文件夹」 or 「文件夹「旧笔记」」. */
 export function whereFound(note: string, p: Pick<FoundPart, "path">): string {
+  if (isOutside(p.path)) return T("这台电脑上的 PDF，不在笔记库里", "a PDF on this computer, not in the vault");
   const a = folderOf(note), b = folderOf(p.path);
   if (a === b) return T("同一个文件夹", "same folder");
   const name = b ? b.replace(/^.*\//, "") : "";

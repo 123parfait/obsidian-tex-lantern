@@ -9,7 +9,12 @@ export class ModelLists {
   constructor(private host: { settings: CoachSettings; saveNow(): Promise<void> }) {}
 
   /** Read the built-in model lists once. */
-  load() { for (const pr of listProviders()) void pr.models(null).then(l => { this.builtIn[pr.id] = l; }); }
+  load() { for (const pr of listProviders()) void pr.models(null).then(l => {
+    this.builtIn[pr.id] = l;
+    // (a list kept from an older version: what is said of each is what holds now)
+    const kept = this.host.settings.aiModels[pr.id];
+    if (kept) kept.list = kept.list.map(m => ({ ...m, label: l.find(x => x.id === m.id)?.label ?? m.label }));
+  }); }
 
   /** Models for the dropdown: the last list read from the program, else the provider's built-in one. */
   of(provider: AiProvider): ModelChoice[] { return this.host.settings.aiModels[provider.id]?.list ?? this.builtIn[provider.id] ?? []; }

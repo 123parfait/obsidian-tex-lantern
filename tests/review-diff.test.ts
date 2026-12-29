@@ -55,3 +55,9 @@ eq("a word beside a number changed: nothing to check", whyOf("粉 15 g 刚好，
   fast("a long text is looked at line by line", took < 1500);
   eq("…and found there too", x.map(c => c.why), [["数字"]]);
 }
+
+// 0.5.5: a source put behind a sentence of yours is the only thing that is new, also when it is longer than the sentence
+{
+  const old = "热水加盖以后降温少得多。", src = "（[[8834021.pdf#page=13|Smith 2021，第 13 页]]）", c = changesOf(old, old.replace("。", src + "。"));
+  eq("only what was put in", [c.whole, c.changes.map(x => [x.old, x.insert])], [false, [["", src]]]);
+}

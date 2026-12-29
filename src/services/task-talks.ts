@@ -1,6 +1,8 @@
 // Discussions in the editors: which discussion a request goes on with (the line right above it), the answers you took
 // found again in a reopened note, the line said before a request is sent, and what a discussion box shows.
 // The editors and the discussion memory only: nothing is sent from here.
+import { hasSvg } from "../core/drawing";
+import type { DrawingHost } from "./drawings";
 import { roundCount } from "../discuss/round-count";
 import { EditorState, Transaction } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
@@ -10,9 +12,7 @@ import type { Suggestion } from "../core";
 import { aboutNote } from "../context/identity";
 import { Embed, picturesNear } from "../context/images";
 import { aiOffFor } from "../context/privacy";
-import type { Mark, Source } from "../core/source";
-import type { Step, ThinkUsed } from "../discuss/round-format";
-import type { ReadPart, Round, Talks } from "../discuss/talks";
+import { type Round, type Talks, putAs } from "../discuss/talks";
 import { asPut, forNote } from "../discuss/to-note";
 import { selTarget } from "../editor/sel-guard";
 import { gapAt, keepBreak } from "../editor/table-range";
@@ -28,38 +28,14 @@ import type { CoachSettings } from "../settings/settings";
 import { changeIn } from "./ask";
 import { PicsLine, SENDS, offHere, picturesLine, sendsLine } from "../editor/send-line";
 import { aiWrote } from "../editor/trace-mark";
-
-/**
- * Everything a discussion box is drawn from: the one state of a discussion. Its parts do not depend on each other:
- * the rounds (history), the request at work (task), what waits or was not sent (input; the line being typed is in
- * task-follow.ts), and whether it is open is the editor's (editor/talk-ui.ts).
- */
-export interface TalkView {
-  talk: number;
-  /** Its rounds so far, oldest first; `shown` marks the chosen one (the one "put into note" takes); `own` = asked by the request that still stands in the note. */
-  rounds: { request: string; answer: string; taken: boolean; shown: boolean; asked: boolean; quote: string; own: boolean; read?: readonly ReadPart[]; sources?: readonly Source[]; marks?: readonly Mark[]; think?: ThinkUsed; partly?: boolean; steps?: readonly Step[] }[];
-  /** What AI read in the pictures of this discussion ("" = none): shown folded, never put into the note. */
-  seen: string;
-  /** The request of it still at work or waiting to be taken (none once its answer went in). */
-  live?: Pick<Task, "id" | "state" | "mode" | "partial" | "error" | "startedAt" | "asked" | "partly" | "asking" | "round" | "loose" | "quote">;
-  /** An answer came back in its box and the box was not opened since. */
-  unread: boolean;
-  /** AI asked you something and waits for your reply. */
-  asks: boolean;
-  /** The follow-up that waits for the round at work. */
-  queued?: string;
-  /** Follow-ups that were not sent or got no answer. */
-  held: readonly { id: number; text: string; why: string; quote?: string }[];
-  /** Something is typed in its line and not sent. */
-  draft: boolean;
-}
-
-/** What an answer rests on, as far as its round says. */
-const restsOf = (r: Round): Partial<TalkView["rounds"][number]> => ({ ...(r.read?.length ? { read: r.read } : {}), ...(r.sources?.length ? { sources: r.sources } : {}), ...(r.marks ? { marks: r.marks } : {}),
-  ...(r.think ? { think: r.think } : {}), ...(r.partly ? { partly: true } : {}), ...(r.steps?.length ? { steps: r.steps } : {}) });
+import { reviewOver, reviewThing, thingOver } from "../editor/thing-over";
+import type { ChangeOwner } from "../editor/change-review";
+import { handsOf } from "./thing-talk";
+import { type TalkView, restsOf, waitsForYou } from "./talk-view";
+export type { TalkView } from "./talk-view";
 
 /** The input side of the discussions (task-follow.ts). */
-export interface TalkInput { queued(talk: number): string | undefined; heldIn(talk: number): TalkView["held"]; drafts: Map<number, string> }
+export interface TalkInput { /** Discussions with no place in an open note. */ floats: ReadonlySet<number>; queued(talk: number): string | undefined; heldIn(talk: number): TalkView["held"]; drafts: Map<number, string> }
 
 /** What the discussions need from the app. */
 export interface DeskHost {
@@ -71,6 +47,7 @@ export interface DeskHost {
   pictureTokens?(note: string, embeds: readonly Embed[]): number | null;
   /** An answer was put into the note from a discussion box (counted like Tab on a gray answer). */
   took?(kind: "quick" | "deep"): void;
+  drawings?: DrawingHost;
 }
 /** Right before a round goes in: may it, as the notes stand now? (fresh-gate.ts) */
 export type MayPut = (view: EditorView, talk: number, round: number, text: string | undefined, again: () => boolean) => boolean;
@@ -176,9 +153,13 @@ export class TalkDesk {
     // AI asked you something and no round was chosen: there is no answer to take yet
     if (index === undefined && tk.pick === undefined && tk.rounds[tk.rounds.length - 1]?.asked) return false;
     if (this.may && !this.may(view, talk, i, text, () => this.put(view, talk, i, text))) return false; // a note it rests on was changed: you are asked
+    // A sketch in it is kept as a picture first; the text that shows it goes in then
+    if (hasSvg(words) && this.host.drawings) { void this.host.drawings.save(words, tk.note, r.request).then(t => { if (t !== null) this.put(view, talk, i, t); }); return true; }
     // The request this round answered: while it still stands in the note with its answer ready, the answer takes its place
     const live = this.board().get(r.task), m = live && view.state.field(taskMarks, false)?.find(x => x.id === live.id);
-    if (!live || !m || live.loose || live.state !== "ready") return this.putOver(view, talk, tk.rounds, r, words) || this.putBelow(view, talk, r, words);
+    if (!live || !m || live.loose || live.state !== "ready") return (text === undefined && this.review(view, talk, i, words)) || this.putOver(view, talk, tk.rounds, r, words) || this.putBelow(view, talk, r, words);
+    // A table or a drawing was selected: what changes in it is shown first, here as with Tab
+    if (m.sel !== undefined && text === undefined && reviewThing(view, m.sel, view.state.sliceDoc(m.sel, m.from), words, { owner: live.id, hands: this.hands(live.id, view.state.sliceDoc(m.sel, m.from)), drop: { from: m.from, to: m.to }, cells: live.cells, nodes: live.nodes })) return true;
     const from = m.sel ?? m.from, gap = m.sel !== undefined || live.math ? null : gapAt(view.state.doc, from, m.to, words),
       insert = m.sel === undefined ? (gap?.lead ?? "") + words + (gap?.tail ?? "") : keepBreak(view.state.sliceDoc(from, m.from), words);
     // Your own text goes: numbers it had and the answer has not, or the other way round, are named first (number-gate.ts)
@@ -189,7 +170,7 @@ export class TalkDesk {
     if (m.sel !== undefined) view.dispatch({ changes: { from: m.from, to: m.to }, annotations: Transaction.addToHistory.of(false) });
     view.dispatch({ changes: { from, to: m.sel !== undefined ? m.from : m.to, insert }, ...(stay ? {} : { selection: { anchor: from + insert.length }, scrollIntoView: true }), effects: [clearEffect.of(null), ...(m.sel === undefined ? tookAt(view, live.id, talk, from, from + insert.length) : [])],
       userEvent: "input.complete", annotations: [isolateHistory.of("full"), aiWrote.of({ talk, round: i, kind: m.sel !== undefined ? "rewrite" : "insert", ...(m.sel !== undefined ? { before: view.state.sliceDoc(from, m.sel !== undefined ? m.from : m.to) } : {}) })] });
-    r.taken = true;
+    this.talks.wentIn(talk, r);
     this.host.took?.(live.mode);
     this.board().remove(live.id);
     view.dispatch({ effects: [anchorTalk.of({ talk, from, to: from + insert.length }), foldTalk.of(talk)] });
@@ -206,13 +187,31 @@ export class TalkDesk {
     if (!a) return false;
     const old = view.state.doc.sliceString(a.from, a.to), here = view.state.selection.main.head;
     const stay = here < view.state.doc.lineAt(a.from).from || here > view.state.doc.lineAt(a.to).to;
-    const swap = swapOf(talk, r, rounds.filter(x => x !== r && x.taken && asPut(x) === old));
+    const out = rounds.filter(x => x !== r && x.taken && asPut(x) === old), swap = swapOf(talk, r, out);
     view.dispatch({ changes: { from: a.from, to: a.to, insert }, ...(stay ? {} : { selection: { anchor: a.from + insert.length }, scrollIntoView: true }), userEvent: "input.complete",
       annotations: [isolateHistory.of("full"), aiWrote.of({ talk, round: rounds.indexOf(r), kind: "insert" })], effects: [anchorTalk.of({ talk, from: a.from, to: a.from + insert.length }), foldTalk.of(talk), swapRounds.of(swap)] });
-    this.talks.stands(talk, swap.on, swap.off);
+    this.talks.wentIn(talk, r, undefined, out);
     this.host.took?.("deep");
     view.focus();
     return true;
+  }
+
+  /** The table or drawing of the discussion, and this answer is it anew: what changes is shown over it first (editor/thing-over.ts). */
+  hands(owner: ChangeOwner, now: string) { return handsOf(owner, now, this.talks, this.board()); }
+  private review(view: EditorView, talk: number, i: number, answer: string): boolean {
+    const t = thingOver(view.state, talk, answer);
+    return !!t && reviewOver(view, t, answer, { owner: { talk, round: i }, hands: this.hands({ talk, round: i }, view.state.sliceDoc(t.from, t.to)) });
+  }
+  /** What taking it changes for the rounds, for its undo (null = it went where the discussion does not stand). */
+  swapOver(talk: number, round: number, text: string) { const r = this.talks.get(talk)?.rounds[round]; return r && !this.input?.().floats.has(talk) ? swapOf(talk, r, [], putAs(r, text)) : null; }
+  /** …and you took it: it stands at [from, to) now. */
+  tookOver(view: EditorView, talk: number, round: number, from: number, to: number) {
+    const r = this.talks.get(talk)?.rounds[round];
+    if (!r) return;
+    this.talks.wentIn(talk, r, view.state.sliceDoc(from, to));
+    this.host.took?.("deep");
+    // (one with no place of its own, put over what you selected from its tab, keeps none: 关联 is what links it)
+    if (!this.input?.().floats.has(talk)) view.dispatch({ effects: [anchorTalk.of({ talk, from, to }), foldTalk.of(talk)] });
   }
 
   private putBelow(view: EditorView, talk: number, r: Round, insert: string): boolean {
@@ -223,7 +222,7 @@ export class TalkDesk {
     const here = view.state.selection.main.head, stay = here < doc.lineAt(a.from).from || here > line.to, swap = swapOf(talk, r);
     view.dispatch({ changes: { from: line.to, insert: "\n\n" + insert + (next ? "\n" : "") }, ...(stay ? {} : { selection: { anchor: to }, scrollIntoView: true }), userEvent: "input.complete",
       annotations: [isolateHistory.of("full"), aiWrote.of({ talk, kind: "insert", parts: [[from, to]] })], effects: [anchorTalk.of({ talk, from: a.from, to }), foldTalk.of(talk), swapRounds.of(swap)] });
-    this.talks.stands(talk, swap.on, swap.off);
+    this.talks.wentIn(talk, r);
     this.host.took?.("deep");
     view.focus();
     return true;
@@ -246,7 +245,7 @@ export class TalkDesk {
   view(talk: number): TalkView {
     const live = this.liveOf(talk), at = this.talks.picked(talk), input = this.input?.();
     const rounds = (this.talks.get(talk)?.rounds ?? []).map((r, i) => ({ request: r.request, answer: r.answer, taken: r.taken, asked: !!r.asked, quote: r.quote ?? "", shown: i === at, own: !!live && !live.loose && r.task === live.id, ...restsOf(r) }));
-    return { talk, rounds, seen: this.talks.seenIn(talk), unread: !!this.talks.get(talk)?.unread, asks: live ? !!live.asked : !!rounds[rounds.length - 1]?.asked,
+    return { talk, rounds, seen: this.talks.seenIn(talk), unread: !!this.talks.get(talk)?.unread, asks: waitsForYou(live?.asked, live ? undefined : rounds.at(-1)),
       queued: input?.queued(talk), held: [...(input?.heldIn(talk) ?? [])], draft: !!input?.drafts.get(talk)?.trim(),
       ...(live ? { live: { id: live.id, state: live.state, mode: live.mode, partial: live.partial, error: live.error, startedAt: live.startedAt, asked: live.asked, partly: live.partly,
         asking: live.asking, round: live.round, loose: live.loose, quote: live.quote } } : {}) };

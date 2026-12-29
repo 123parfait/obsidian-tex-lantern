@@ -10,6 +10,8 @@ export const node = {
   cp: () => (window.require?.("child_process") ?? desktopOnly()) as typeof import("child_process"),
   fs: () => (window.require?.("fs") ?? desktopOnly()) as typeof import("fs"),
   os: () => (window.require?.("os") ?? desktopOnly()) as typeof import("os"),
+  /** Electron's own: where a file you picked stands, and opening it with the program you use for it. */
+  electron: () => (window.require?.("electron") ?? desktopOnly()) as { webUtils?: { getPathForFile(f: File): string }; shell: { openPath(path: string): Promise<string> } },
   path: () => (window.require?.("path") ?? desktopOnly()) as typeof import("path"),
 };
 

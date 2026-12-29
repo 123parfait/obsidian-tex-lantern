@@ -21,7 +21,7 @@ function chrome() {
   return found;
 }
 
-/** 「＋ 带上」 on every note found (会读 is 自动: nothing of another note goes along before that); the cursor stays in the question. */
+/** 「＋ 带上」 on every note found (笔记范围 is 自动: nothing of another note goes along before that); the cursor stays in the question. */
 export const giveFound = async page => {
   for (let i = 0; i < 9; i++) {
     const more = await page.evaluate(() => { const b = document.querySelector(".tl-found-chip.is-off"); for (const t of ["pointerdown", "mousedown", "mouseup", "click"]) b?.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true })); return !!b; });
@@ -45,6 +45,9 @@ export async function start(name, view) {
   /** Another page of its own (a second start of the plugin, with what the first one kept). */
   async function open() {
     const page = await browser.newPage();
+    // A hand holds the button for a moment. Let go at once, a menu that opened on the press seemed to stay (user 12-29)
+    const click = page.mouse.click.bind(page.mouse);
+    page.mouse.click = (x, y, o = {}) => click(x, y, { delay: 60, ...o });
     await page.setViewport({ ...size, deviceScaleFactor: scale });
     // (the pages have no node modules: asking for one is refused there, as on a phone)
     page.on("pageerror", e => { if (!/no .* in a page/.test(e.message)) bad("error in the page: " + e.message); });

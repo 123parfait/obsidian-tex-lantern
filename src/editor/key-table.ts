@@ -13,25 +13,25 @@ export function keyTable(parent: HTMLElement, groups: readonly KeyGroup[]): HTML
     const el = table.createDiv({ cls: "tl-keygroup" });
     if (g.head) el.createDiv({ cls: "tl-keyhead", text: g.head });
     for (const [key, does] of g.keys) {
-      const row = el.createDiv({ cls: "tl-keyrow" });
-      row.createEl("kbd", { text: key });
-      row.createSpan({ text: does });
+      el.createEl("kbd", { text: key });
+      el.createSpan({ text: does });
     }
   }
   return table;
 }
 
 /** What there is around the line to ask in: only its keys are listed. */
-export interface AskPlace { answers: boolean; rounds: number; need: boolean; reads: boolean; notes: boolean; tab: boolean; remove: boolean }
+export interface AskPlace { answers: boolean; rounds: number; need: boolean; options: boolean; reads: boolean; notes: boolean; tab: boolean; remove: boolean }
 
 /** The line to ask in. */
 export function askKeys(p: AskPlace): KeyGroup[] {
   const k = platform.keyLabels, empty: [string, string][] = [];
   if (p.need) empty.push(["↑", T("选带不带那篇笔记", "that note: with it or not")]);
+  else if (p.options) empty.push(["↑", T("选一个 AI 给的答案", "choose one of its answers")]);
   else if (p.answers) empty.push(["↑", T("到回答里挑句子", "pick sentences of the answer")], ["Tab", T("整轮写进正文", "put the whole round into the note")]);
   if (p.remove) empty.push(["Delete", T("删除这个讨论", "delete this discussion")]);
   const more: [string, string][] = [];
-  if (p.reads) more.push(["Alt+↓", T("选会读哪里", "choose where it reads")]);
+  if (p.reads) more.push(["Alt+↓", T("选笔记范围", "choose which notes it reads")]);
   if (p.rounds > 1) more.push([`${k.prev} ${k.next}`, T("上一轮、下一轮", "the round before, after")]);
   if (p.notes) more.push(["[[", T("带上一篇笔记", "add a note")]);
   return [
@@ -58,7 +58,7 @@ export const heldKeys = (): KeyGroup[] => [
 /** The panel under the note (its columns): one table for all of it, as wide as the panel. */
 export const panelKeys = (remove: boolean): KeyGroup[] => [
   { head: T("在回答里", "In an answer"), keys: [["← →", T("上一句、下一句", "sentence before, after")], ["↑ ↓", T("上一段、下一段", "paragraph before, after")], ["Enter", T("收下这句", "keep it")], ["Shift+Enter", T("跳过这句", "skip it")], ["Tab", T("把收下的写进正文", "put what is kept into the note")], ["Alt+Q", T("引用来追问", "quote it in your question")]] },
-  { head: T("在追问行", "In the line to ask in"), keys: [["Enter", T("发送", "send")], ["Alt+↓", T("选会读哪里", "choose where it reads")], ["Esc", T("到回答里", "into the answers")]] },
+  { head: T("在追问行", "In the line to ask in"), keys: [["Enter", T("发送", "send")], ["Alt+↓", T("选笔记范围", "choose which notes it reads")], ["Esc", T("到回答里", "into the answers")]] },
   { head: T("面板", "The panel"), keys: [["1–9", T("去第几个讨论", "go to that discussion")], ["F", T("放大这一个，或还原", "only this one, or side by side")], ["-", T("收成小框", "fold to a chip")], ["X", T("从面板拿掉，回答还在", "out of the panel, the answer stays")],
     ...(remove ? [["Delete", T("删除这个讨论", "delete this discussion")] as const] : []), ["L", T("看全部讨论", "all discussions")], ["Esc", T("退回上一步", "one step back")]] },
 ];

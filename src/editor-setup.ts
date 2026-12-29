@@ -30,6 +30,8 @@ import { notesHost } from "./services/attach-notes";
 import { panelHost, taskViewHost } from "./services/task-hosts";
 import { review } from "./editor/review";
 import { makeStays } from "./editor/stays";
+import { changeReview } from "./editor/change-review";
+import { changeHost } from "./editor/review-host";
 import { makeAskBox, trialCard } from "./services/box-host";
 
 /** What the editor parts need of the running plugin. */
@@ -50,7 +52,7 @@ export function editorParts(p: EditorHost) {
   const boxes = panelHost(p.tasks, () => s().aiPet, notesHost(p.app, () => s().aiOffPaths), st => p.noteOf(st));
   const lamps = taskViewHost(p.tasks, st => p.noteOf(st), () => s().readyTell === "none", () => s().lampShow, () => s().enabled);
   const extensions: Extension[] = [
-    contextCarry, field, stays, review(p, field, stays), answers(p, field, stays), slotField, ...(platform.touch ? [matrixCells, touchBar(p, field), talkDock(boxes)] : []), makeWatcher(p, field), makeTaskView(lamps, field), makeTalkBlocks(boxes), makeReadyPanel(boxes),
+    contextCarry, field, stays, review(p, field, stays), changeReview(p, field, stays, changeHost(() => p.tasks)), answers(p, field, stays), slotField, ...(platform.touch ? [matrixCells, touchBar(p, field), talkDock(boxes)] : []), makeWatcher(p, field), makeTaskView(lamps, field), makeTalkBlocks(boxes), makeReadyPanel(boxes),
     makeSelGuard({ on: () => s().enabled, trigger: () => s().askTrigger, warm: () => { if (p.aiService.askOn()) p.aiWarm(); } }),
     p.keymapSlot, pairDeleteKeymap(p), makeMathView(p, field), makeSelectionWatcher(p, field), makeLineCheck(p, field), makeLineLeave(p),
     makePracticeCards(p.practice, field, () => s().enabled),

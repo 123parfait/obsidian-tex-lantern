@@ -5,6 +5,7 @@
 //   something known here (a named formula, math in words, an answer you took before) → gray text at the place, Tab
 //   AI                                           → a task at the place; the note is not changed
 // And the line under the box: what goes along, so nothing leaves unseen.
+import { piecesOf } from "../context/sent";
 import { platform } from "../platform";
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
@@ -42,7 +43,8 @@ export function boxSend(h: BoxSendHost, view: EditorView, req: AskRequest): true
   const s = h.settings, state = view.state, pos = Math.min(req.pos, state.doc.length);
   const line = state.doc.lineAt(pos);
   const ownLine = !line.text.slice(0, pos - line.from).trim() && !line.text.slice(pos - line.from).trim();
-  const items = askItems({ start: 0, request: req.text, deep: req.deep }, pos, pos, { words: s.habits.words, memory: h.memory(), aiOn: h.aiAskOn(), ownLine, inMath: false });
+  const items = askItems({ start: 0, request: req.text, deep: req.deep }, pos, pos, { words: s.habits.words, memory: h.memory(), aiOn: h.aiAskOn(), ownLine, inMath: false,
+    goesWith: () => { const r = refText(state.doc, pos, "auto"); return piecesOf([{ text: r.before, at: r.at?.[0] ?? 0 }, { text: r.after, at: r.at?.[1] ?? 0 }])?.text ?? ""; } });
   const first = items[0];
   if (!first) return T("没看懂，换个说法试试", "Not understood: try other words");
   if (first.id === "ask-short") {
@@ -69,7 +71,7 @@ export function boxSend(h: BoxSendHost, view: EditorView, req: AskRequest): true
     return true;
   }
   if (first.id === "ask-off") return T("还没设置 AI（公式、表格这些本地功能照常）", "No AI set up yet (formulas, tables and the rest work without it)");
-  const t = h.tasks.sendAt(view, pos, req.text, req.deep, undefined, req.sel, { ref: req.ref, think: req.think, ...(req.found?.length ? { found: req.found } : {}) });
+  const t = h.tasks.sendAt(view, pos, req.text, req.deep, undefined, req.sel, { ref: req.ref, think: req.think, ...(req.found?.length ? { found: req.found } : {}), without: req.without });
   if (t === "AI_OFF") return T("这篇笔记所在的地方关了 AI，没有发出去（设置 › AI 上下文）", "AI is off where this note is, so nothing was sent (Settings › AI context)");
   if (t === "NO_AI") return T("现在不能用 AI（没同意、额度用完或设置里关了）", "AI cannot be used right now (not agreed, quota used up, or turned off)");
   if (t === "PLACE") return T("这里发不了", "Cannot be sent from here");
@@ -85,7 +87,7 @@ function said(view: EditorView, pos: number, text: string) {
 }
 
 /**
- * The line under the box: where the request reads (user 12-22, 「会读：这一篇 + 2 段 ▾」), worked out like the prompt
+ * The line under the box: where the request reads (user 12-22, 「笔记范围：这一篇 + 2 段 ▾」), worked out like the prompt
  * itself. This note always goes (cut around the place when long); `found` = passages of other notes found and kept.
  * Two lines: what is read, then what is said about the note (shown on hover).
  */

@@ -5,9 +5,17 @@
 
 /**
  * One accepted AI answer. kind: formula = guessed after $; rewrite = messy plain-text math written as a formula;
- * ask = what you asked for after ;; (only requests that don't depend on the text around them).
+ * ask = what you asked for after ;; (on = the text it was sent with, as basisOf says it: only there it is given again).
  */
-export interface Remembered { intent: string; tex: string; name: string; kind: "formula" | "rewrite" | "ask"; at: number; uses: number }
+export interface Remembered { intent: string; tex: string; name: string; kind: "formula" | "rewrite" | "ask"; at: number; uses: number; on?: string }
+
+/** The text a request goes with, as a short number (the text itself is not kept; "" = none). One that was changed is another one. */
+export function basisOf(text: string): string {
+  const s = text.trim();
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return s ? `${h.toString(16)}:${s.length}` : "";
+}
 
 export const MAX_REMEMBERED = 300;
 /** How close a phrase must be to count as the same request (longest shared run ÷ longer phrase). */
@@ -96,12 +104,12 @@ export class AiMemory {
   constructor(public list: Remembered[]) {}
 
   /** Keep an accepted answer (the same request again replaces the old answer). */
-  remember(kind: Remembered["kind"], intent: string, tex: string, name = "", now = Date.now()) {
+  remember(kind: Remembered["kind"], intent: string, tex: string, name = "", now = Date.now(), on = "") {
     intent = intent.trim();
     if (!tex.trim() || (kind === "formula" ? pieces(intent).length < 2 : intent.length < (kind === "ask" ? 2 : 4))) return false;
-    const i = this.list.findIndex(r => r.kind === kind && (kind === "rewrite" ? sameMath(r.intent, intent) : requestKey(r.intent) === requestKey(intent)));
+    const i = this.list.findIndex(r => r.kind === kind && (kind === "rewrite" ? sameMath(r.intent, intent) : requestKey(r.intent) === requestKey(intent) && (r.on ?? "") === on));
     if (i >= 0) this.list.splice(i, 1);
-    this.list.push({ intent, tex, name, kind, at: now, uses: 0 });
+    this.list.push({ intent, tex, name, kind, at: now, uses: 0, ...(on ? { on } : {}) });
     if (this.list.length > MAX_REMEMBERED) this.list.splice(0, this.list.length - MAX_REMEMBERED);
     return true;
   }
@@ -110,9 +118,9 @@ export class AiMemory {
    * The remembered answer for a request, or null. For formulas, the phrase is tried as a whole and from each later
    * starting point ("所以 a 的三相电压" → "三相电压"), so words in front of it do not matter.
    */
-  find(kind: Remembered["kind"], text: string): Remembered | null {
+  find(kind: Remembered["kind"], text: string, on = ""): Remembered | null {
     if (kind === "rewrite") return [...this.list].reverse().find(r => r.kind === "rewrite" && sameMath(r.intent, text)) ?? null;
-    if (kind === "ask") { const k = requestKey(text); return k.length > 2 ? [...this.list].reverse().find(r => r.kind === "ask" && requestKey(r.intent) === k) ?? null : null; }
+    if (kind === "ask") { const k = requestKey(text); return k.length > 2 ? [...this.list].reverse().find(r => r.kind === "ask" && (r.on ?? "") === on && requestKey(r.intent) === k) ?? null : null; }
     const intent = intentOf(text);
     if (pieces(intent).length < 2) return null;
     // Numbers or math symbols in it: only the very same request counts (close is not good enough for math)

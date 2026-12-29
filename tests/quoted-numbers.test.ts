@@ -7,9 +7,8 @@ import { setup, tick } from "./task-kit";
 import { readTags } from "../src/context/cite";
 import type { Sent } from "../src/context/sent";
 import { otherWords } from "../src/editor/source-rows";
-import { otherNumbers } from "../src/discuss/to-note";
 import { bareParts } from "../src/discuss/talks";
-import type { OtherAsk } from "../src/services/fresh-gate";
+import { fixesOf, notMatching } from "../src/editor/number-says";
 import { checkAnswer, piecesWithTags } from "../src/services/answer-check";
 
 const AM = "早上：粉 15 g，水 240 g，水温 92 ℃，用时 2 分 30 秒。", PM = "下午：粉 18 g，水 270 g，水温 88 ℃，用时 185 秒。", NOTE = `${AM}\n${PM}\n一袋豆子 500 g，每次用 18 g。`;
@@ -25,7 +24,6 @@ const other = (raw: string, over = {}) => look(raw, over).other;
 {
   const x = look(`下午水温 92 ℃。${q(PM)}`);
   eq("the morning's number, with the afternoon's sentence quoted: said, with the place it stands in", [x.other, x.found, x.bad, x.wrong], [[["92 ℃", AM]], [AM], [], ["other"]]);
-  eq("…and AI is asked about just that", [x.why[0].includes("92 ℃ neither stands in what you quoted"), x.why[0].includes(AM)], [true, true]);
   eq("the right one: nothing to say", [other(`下午水温 88 ℃。${q(PM)}`), look(`下午水温 88 ℃。${q(PM)}`).found], [[], []]);
   eq("a list with the two changed over: both", other(`- 早上 88 ℃${q(AM)}\n- 下午 92 ℃${q(PM)}`).map(o => o[0]), ["88 ℃", "92 ℃"]);
   eq("both sentences quoted for one part: either is fine", other(`早上 92 ℃，下午 88 ℃。${q(AM)}${q(PM)}`), []);
@@ -42,7 +40,7 @@ const other = (raw: string, over = {}) => look(raw, over).other;
 // ---- AI quoted nothing --------------------------------------------------------------------------------------------
 {
   const x = look("下午水温 92 ℃。");
-  eq("no quotation at all: the plugin's own find, never shown as compared", [x.found, x.other, x.wrong], [[AM], [], []]);
+  eq("no quotation at all: the place the number stands at is shown", [x.found, x.other], [[AM], []]);
   eq("quoted for another part of the answer: that one is AI's", look(`早上水温 92 ℃。${q(AM)}所以 92 ℃ 更高。`).found, []);
 }
 // ---- sums said another way ----------------------------------------------------------------------------------------
@@ -67,27 +65,37 @@ const other = (raw: string, over = {}) => look(raw, over).other;
 
 // ---- on the way into the note -------------------------------------------------------------------------------------
 await (async () => {
-  const start = async (fix: string) => {
-    const k = setup(), asked: OtherAsk[] = [];
+  const start = async (said = "下午水温 92 ℃。") => {
+    const k = setup();
     await k.tasks.loadHistory();
     const e = k.editor(NOTE + "\n\n", undefined, "记录.md");
-    Object.assign(k.tasks.host, { askStale: () => {}, askOther: (a: OtherAsk) => { asked.push(a); }, openText: () => e.doc, noteStamp: () => e.v.state.doc });
+    Object.assign(k.tasks.host, { askStale: () => {}, openText: () => e.doc, noteStamp: () => e.v.state.doc });
     k.tasks.sendAt(e.view, e.doc.length, "下午水温多少", false);
     const wait = async () => { for (let i = 0; i < 8; i++) await tick(); };
-    await wait(); k.sent[0].ok(`下午水温 92 ℃。${q(PM)}`); await wait();
-    k.sent[1]?.ok(fix); await wait();
+    await wait(); k.sent[0].ok(`${said}${q(PM)}`); await wait();
+    await wait();
     const round = () => k.tasks.talks.list()[0].rounds[0];
-    return { k, e, asked, wait, round };
+    return { k, e, wait, round };
   };
-  const a = await start(`<fix k="1">下午水温 88 ℃。${q(PM)}</fix>`);
-  eq("AI is asked once and puts it right: nothing left to say", [a.k.sent.length, a.round().answer, otherNumbers(a.round())], [2, "下午水温 88 ℃。", []]);
-  const b = await start(`<fix k="1">下午水温 92 ℃。${q(PM)}</fix>`), r = b.round();
-  eq("it stays: said in words, with the sentence", otherWords(r), [`AI 引的那句里没有 92 ℃，它来自另一处：「${AM}」`]);
+  const b = await start(), r = b.round();
+  eq("AI is not asked again: the answer stands as it came", [b.k.sent.length, r.answer], [1, "下午水温 92 ℃。"]);
+  eq("it stays: said in words, with the place it is from", [notMatching(r).length, otherWords(r)], [0, [`AI 引的那句里没有 92 ℃，它来自另一处：「${AM}」`]]);
   eq("kept so: that place is not compared, and the number is no basis later", [r.sources?.map(s => s.check), bareParts(r).map(([x, y]) => r.answer.slice(x, y))], [["same", "found"], ["92 ℃"]]);
   const was = b.e.doc;
   b.e.moveTo(b.e.marks[0]?.to ?? b.e.doc.length); b.e.tab(); await b.wait();
-  eq("Tab: you are asked first, nothing is written", [b.asked.length, b.e.doc === was], [1, true]);
-  b.asked[0].back(); eq("先不写: the note as it was", b.e.doc, was);
-  b.e.tab(); await b.wait(); b.asked[1].anyway(); await b.wait();
-  eq("照样写进去: it goes in as AI wrote it, and is not asked again", [b.e.doc.includes("下午水温 92 ℃。"), b.asked.length], [true, 2]);
+  eq("Tab: it goes in with 〔待查〕 after that number, nobody is asked anything", b.e.doc.includes("下午水温 92 ℃〔待查〕。"), true);
+  b.e.undo(); await b.wait();
+  eq("Ctrl+Z: the note as it was", b.e.doc, was);
+
+  // 「用 18 g」
+  const c = await start("下午用粉 18 kg。"), press = () => { const x = c.round(); c.k.tasks.sources.use?.(x.marks!, fixesOf(x)[0].these); };
+  c.e.moveTo(c.e.marks[0]?.to ?? c.e.doc.length);
+  press(); await c.wait();
+  eq("用 18 g: the gray text has it at once, the answer is kept as AI wrote it", [c.e.ghost?.insert, c.round().answer, notMatching(c.round())], ["下午用粉 18 g。", "下午用粉 18 kg。", []]);
+  c.k.tasks.sources.use?.(c.round().marks!, c.round().marks!.filter(m => m.use).map(mark => ({ mark })));
+  eq("taken back", [c.e.ghost?.insert, fixesOf(c.round()).length], ["下午用粉 18 kg〔待查〕。", 1]);
+  press(); c.e.tab(); await c.wait();
+  eq("Tab: so it stands in the note, and its discussion on it", [c.e.doc.includes("下午用粉 18 g。"), c.e.anchors.map(x => c.e.doc.slice(x.from, x.to))], [true, ["下午用粉 18 g。"]]);
+  c.k.tasks.sources.use?.(c.round().marks!, c.round().marks!.filter(m => m.use).map(mark => ({ mark }))); await c.wait();
+  eq("changed your mind after that: the note is not touched, and is still known as what went in", [c.e.doc.includes("下午用粉 18 g。"), c.round().put], [true, "下午用粉 18 g。"]);
 })();

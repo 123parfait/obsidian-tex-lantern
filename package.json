@@ -1,6 +1,6 @@
 {
   "name": "tex-lantern",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "Write Markdown and LaTeX in plain words: gray suggestions with explanations as you type, Tab to accept, plus optional AI requests that wait in place while you keep writing.",
   "main": "index.js",
   "scripts": {
@@ -27,7 +27,9 @@
     "eslint": "^9.39.5",
     "eslint-plugin-obsidianmd": "^0.6.0",
     "katex": "^0.19.1",
+    "mathjax": "^3.2.2",
     "obsidian": "^1.16.0",
+    "pele": "^1.13.0",
     "puppeteer-core": "^26.3.0",
     "typescript": "~5.9",
     "typescript-eslint": "^8.75.0"

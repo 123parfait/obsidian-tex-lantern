@@ -15,9 +15,9 @@ export function talkStatus(v: TalkView, now = Date.now()): string {
   if (l.state === "running" && !l.partial && l.mode === "deep" && now - l.startedAt > 60_000) return T("等第一段回答 · 已等 ", "waiting for the first part · ") + secs(l.startedAt, now);
   if (l.state === "running") return (l.partial ? T("正在写", "writing") : l.mode === "deep" ? T("正在想", "thinking") : T("正在写", "writing")) + " · " + secs(l.startedAt, now);
   if (l.state === "failed") return T("没写成", "failed");
-  return l.asked ? T("AI 在问你", "AI asks you") : T("✓ 好了", "✓ ready");
+  return v.asks ? T("AI 在问你", "AI asks you") : T("✓ 好了", "✓ ready");
 }
-export const statusClass = (v: TalkView) => (v.live ? (v.live.state === "ready" && v.live.asked ? "asked" : v.live.state) : v.asks ? "asked" : "ready");
+export const statusClass = (v: TalkView) => (v.live ? (v.live.state === "ready" && v.asks ? "asked" : v.live.state) : v.asks ? "asked" : "ready");
 
 /** 「3 轮」 ("" = not worth a word yet). */
 export function roundsWord(v: Pick<TalkView, "rounds">): string { const n = roundCount(v.rounds); return n > 1 ? T(`${n} 轮`, `${n} rounds`) : ""; }

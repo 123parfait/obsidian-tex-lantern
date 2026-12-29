@@ -14,12 +14,13 @@ export default defineConfig([
   },
   {
     files: ["src/**/*.ts"],
-    // The scan of the community directory runs an older version of the checks above (0.4), stricter in two places: 0.5.3
-    // passed here and failed there (`style.transform = ""`). Those two are spelled out here, not to install both versions.
+    // The scan of the community directory runs an older version of the checks above (0.4), stricter in three places: 0.5.3
+    // passed here and failed there (`style.transform = ""`). Those are spelled out here, not to install both versions.
     rules: {
       "no-restricted-syntax": ["error",
         { selector: "AssignmentExpression[left.object.property.name='style'][right.type='Literal']", message: "The community scan refuses a fixed value on .style: use a CSS class, or style.removeProperty() to clear one." },
         { selector: "CallExpression[callee.property.name='createElement']", message: "Use Obsidian's createEl / createDiv / createSpan (the community scan asks for them)." },
+        { selector: "TSIntersectionType:has(> TSTypeLiteral) > TSTypeReference[typeName.name='Plugin']", message: "Write `interface X extends Plugin { settings: … }`: in `Plugin & { settings }` the community scan sees Plugin.settings of Obsidian 1.13 and reports an error." },
       ],
       "@typescript-eslint/no-misused-promises": "error",
     },

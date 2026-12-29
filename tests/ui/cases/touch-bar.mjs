@@ -79,7 +79,7 @@ await S.tap(".tl-comp-mode", EN ? "Ask" : "提问");
 await S.tap(".tl-comp-go"); await sleep(200);
 eq("sent: the strip goes, the note is as it was, the keyboard stays", [await S.count(".tl-comp"), await L("doc"), await S.focused(), await L("sentAll").then(x => x.length)], [0, "矩阵可以把一组方程写得很紧凑。", "note", 1]);
 await page.shot("7-sent");
-await L("edCmd", "open-request"); await sleep(200); await S.type("还没写完"); await page.touchscreen.tap(200, 100); await sleep(300);
+await L("edCmd", "open-request"); await sleep(200); await S.type("还没写完"); await page.touchscreen.tap((await S.rect(".tl-lamp-word")).r + 24, 100); /* in the note, a finger's width past the lantern's words */ await sleep(300);
 eq("a tap in the note: the request goes, its words stay as a draft", [await S.count(".tl-comp"), await S.focused()], [0, "note"]);
 
 // One ； (an iPhone goes back to letters after it): the bar offers the request; written on, it is plain text

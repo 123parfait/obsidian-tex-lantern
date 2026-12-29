@@ -16,9 +16,9 @@ const kept = () => page.evaluate(() => [...document.querySelectorAll(".tl-dock .
 // ── a phone
 let S = await touchScreen(kit, { w: 390, h: 780, keys: 320 });
 await asked();
-eq("asked: nothing opens, the lantern says how it is", [await S.count(".tl-dock"), await page.evaluate(() => document.querySelector(".tl-lamp-word").textContent)], [0, EN ? "thinking…" : "正在想…"]);
+eq("asked: nothing opens, the lantern says how it is", [await S.count(".tl-dock"), await page.evaluate(() => document.querySelector(".tl-lamp-word").textContent)], [0, "矩阵有什么用" + (EN ? "thinking" : "正在想")]);
 await L("ok", "矩阵有什么用", ANSWER); await sleep(400);
-eq("ready: the lantern says so", [await S.count(".tl-dock"), await page.evaluate(() => document.querySelector(".tl-lamp-word").textContent)], [0, EN ? "ready, tap to read" : "好了，点开看"]);
+eq("ready: the lantern says so", [await S.count(".tl-dock"), await page.evaluate(() => document.querySelector(".tl-lamp-word").textContent)], [0, "矩阵有什么用" + (EN ? "ready" : "好了")]);
 await page.shot("1-ready");
 await S.tap(".tl-lamp-at"); await sleep(400);
 const sheet = await S.rect(".tl-dock");
@@ -61,7 +61,7 @@ await L("set", "一行\n\n"); await L("cur", 4); await L("ask", 4, "流程图", 
 await page.evaluate(() => document.activeElement.blur()); await S.tap(".tl-lamp-at"); await sleep(400);
 const press = async (sel, ms) => { const r = await S.rect(sel), p = [{ x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }]; await kit.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: p }); await sleep(ms); await kit.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(150); };
 await page.evaluate(() => { const n = document.querySelector(".tl-dock .tl-talk-s").firstChild, w = document.createTreeWalker(document.querySelector(".tl-dock .tl-talk-s"), 4).nextNode() ?? n, r = document.createRange(); r.setStart(w, 0); r.setEnd(w, 4); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.querySelector(".tl-dock .tl-talk-a").dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); }); await sleep(100);
-const row = () => page.evaluate(() => { const b = [...document.querySelectorAll(".tl-dock .tl-talk-actions button")], fits = b.every(x => { const r = x.getBoundingClientRect(); return r.right <= innerWidth - 10 && [...x.children].every(c => c.scrollWidth <= c.clientWidth + 1); }); return [b.map(x => [...x.children].find(c => c.offsetWidth)?.textContent), fits]; });
+const row = () => page.evaluate(() => { const b = [...document.querySelectorAll(".tl-dock .tl-talk-actions button")].filter(x => x.offsetWidth), fits = b.every(x => { const r = x.getBoundingClientRect(); return r.right <= innerWidth - 10 && [...x.children].every(c => c.scrollWidth <= c.clientWidth + 1); }); return [b.map(x => [...x.children].find(c => c.offsetWidth)?.textContent), fits]; });
 eq("words selected: no bar of ours over them, the row below names what it takes, nothing cut off", [await S.count(".tl-talk-abar"), await row()], [0, [EN ? ["Copy", "Quote", "Put words in note"] : ["复制", "引用", "放进选中的字"], true]]); await page.shot("7-words");
 await page.evaluate(() => getSelection().removeAllRanges());
 await press(".tl-dock .mermaid", 700); eq("a long press on a diagram: all of it is picked", [await S.count(".tl-dock .tl-talk-s.is-kept .mermaid"), await S.count(".tl-dock .tl-talk-s.is-kept"), await page.evaluate(() => String(getSelection()))], [1, 1, ""]); await page.shot("8-diagram");

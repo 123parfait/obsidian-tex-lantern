@@ -8,6 +8,7 @@ import { T } from "../i18n";
 import type { Task } from "../tasks/types";
 import type { Ghost } from "./state";
 import { Lamp, LampKind, LampShow, lampRanges } from "./lamps";
+import { movedText } from "./anchor-back";
 import { staysIn } from "./stays";
 import { talkAnchors, talkLives } from "./talk-anchors";
 import { talkUi } from "./talk-ui";
@@ -177,7 +178,7 @@ export class TaskWatch {
 }
 
 export function makeTaskView(host: TaskViewHost, ghost: StateField<Ghost | null>): Extension {
-  return [taskMarks, closedTask, taskRev, talkAnchors, talkLives.of(id => host.lives?.(id) ?? true), takeUndo,
+  return [taskMarks, closedTask, taskRev, talkAnchors, movedText, talkLives.of(id => host.lives?.(id) ?? true), takeUndo,
     EditorView.decorations.compute([taskMarks, taskRev, ghost, talkUi, talkAnchors, "selection"], state => {
       const g = state.field(ghost, false), marks = state.field(taskMarks), anchors = state.field(talkAnchors);
       if ((!marks.length && !anchors.length) || host.on?.() === false) return Decoration.none;
@@ -186,11 +187,12 @@ export function makeTaskView(host: TaskViewHost, ghost: StateField<Ghost | null>
       // 灯痕: not for an old request line (its own line end says it). One that shows now (its box open, its gray text at the
       // cursor) keeps its mark whatever the setting, so a second click folds it
       const lamps = host.lamps?.(state).filter(l => !l.line) ?? [];
-      const showing = g?.items[g.index]?.task, keep = new Set(state.field(talkUi, false)?.open ?? []);
-      // Said already: in the box standing aside, or by the answer itself that shows now
+      const showing = g?.items[g.index]?.task, open = state.field(talkUi, false)?.open ?? [], keep = new Set(open);
+      // Said already: in its box, open or standing aside, or by the answer itself that shows now
       const aside = state.field(talkUi, false)?.aside, answered = g?.items[g.index]?.id === "task" ? showing : undefined;
       const stays = staysIn(state).map(x => x.id);
-      for (const l of lamps) if (l.talk === aside || (l.task !== undefined && (l.task === answered || stays.includes(l.task)))) l.quiet = true;
+      for (const l of lamps) if (l.talk === aside || open.includes(l.talk) || (l.task !== undefined && (l.task === answered || stays.includes(l.task)))) l.quiet = true;
+      for (const l of lamps) if (!l.thing && !state.doc.lineAt(Math.min(l.at, state.doc.length)).text.trim()) l.alone = true;
       for (const l of lamps) if (l.task !== undefined && (l.task === showing || stays.includes(l.task))) keep.add(l.talk);
       out.push(...lampRanges(lamps, host.lampShow?.() ?? "open", lineEnd, keep));
       return out.length ? Decoration.set(out, true) : Decoration.none;

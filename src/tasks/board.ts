@@ -3,6 +3,7 @@
 // Nothing here polls: it only acts when a task is added, ends or is cancelled, and with no tasks it holds nothing
 // and runs nothing. No Obsidian, no editor.
 import type { Mark, Source } from "../core/source";
+import type { Stand } from "../core/stand";
 import { Limits, MAX_DEEP, MAX_RUNNING, NextRound, Task, TaskEnd, TaskSpec, Think, ThinkPick } from "./types";
 
 /** How often quick tasks may go before a waiting deep one. */
@@ -23,10 +24,11 @@ export interface RunHandle {
 }
 
 /** More about an answer: what AI read in the pictures, and whether it asked back instead of answering. */
-export interface AnswerMore { seen?: string; asked?: boolean; /** What it lacks from other notes (its key words). */ need?: string;
-  /** What it rests on, compared with what was sent (services/task-check.ts); none = it was not compared. */ sources?: Source[]; marks?: Mark[];
+export interface AnswerMore { seen?: string; asked?: boolean; /** What it lacks from other notes (its key words). */ need?: string; /** What it left out because it was not there (context/missing.ts). */ lacks?: string;
+  /** What it rests on, compared with what was sent (services/task-check.ts); none = it was not compared. */ sources?: Source[]; marks?: Mark[]; /** A source was asked for: what the documents say of your text. */ stands?: Stand[];
   /** Where numbers stand that AI gave when nothing went along to compare with. */ loose?: [number, number][];
-  /** 思考: what was chosen for it and what it was really asked with (";;;" only). */ think?: { chosen: ThinkPick; used: Think } }
+  /** 思考: what was chosen for it and what it was really asked with (";;;" only). */ think?: { chosen: ThinkPick; used: Think };
+  /** Earlier rounds that went along (their ids), and which of them beyond the first and the last few; how many of your requests for the table or drawing did. */ along?: readonly string[]; brought?: readonly string[]; /** Rounds of which only your own words went. */ lines?: readonly string[]; rules?: number }
 
 /** Asks the AI for one task; resolves with the answer, rejects with an Error whose message is a short code. */
 export type Runner = (task: Task, handle: RunHandle) => Promise<string>;

@@ -26,11 +26,21 @@ export function attachText(name: string, raw: string, path?: string, max = ATTAC
   return { name: name.replace(/\.(md|markdown|txt)$/i, ""), text: cut ? body.slice(0, max) : body, ...(path ? { path } : {}), ...(cut ? { cut } : {}) };
 }
 
-/** About how many tokens a text costs (a Chinese character about one, other text about four characters each). */
+/** About how many tokens a text has, for how much of it goes along (never shown as a cost: tokensTaken) (a Chinese character about one, other text about four characters each). */
 export function aboutTokens(text: string): number {
   let wide = 0;
   for (const ch of text) if (ch.charCodeAt(0) > 0x2e7f) wide++;
   return Math.ceil(wide + (text.length - wide) / 4);
+}
+
+/**
+ * What a text really takes, for every cost that is shown before you click. Compared with 260 real requests of Claude
+ * (12-28): printed text of a PDF takes one token for 2.4 characters, not four; so counted, half of them came out within 5%.
+ */
+export function tokensTaken(text: string): number {
+  let wide = 0;
+  for (const ch of text) if (ch.charCodeAt(0) > 0x2e7f) wide++;
+  return Math.ceil(wide + (text.length - wide) / 2.4);
 }
 
 /** "≈350" / "≈1.2k": the cost said on a card. */

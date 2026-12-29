@@ -103,7 +103,7 @@ let rawMath = false;
     sent: () => sent.map(x => x.prompt),
     talks: () => lampsIn(p.tasks, view.state).map(l => l.talk),
     lamps: () => lampsIn(p.tasks, view.state).map(l => ({ talk: l.talk, kind: l.kind, tab: !!l.tab })),
-    dots: () => [...document.querySelectorAll<HTMLElement>(".cm-content .tl-lamp-at")].map(e => ({ say: e.getAttribute("aria-label"), xy: rect(e) })),
+    dots: () => [...document.querySelectorAll<HTMLElement>(".cm-content .tl-lamp-at")].map(e => ({ say: e.querySelector(".tl-lamp")!.getAttribute("aria-label"), xy: rect(e) })),
     open: () => view.state.field(talkUi, false)?.open ?? [],
     boxes: () => document.querySelectorAll(".cm-content .tl-talk.is-open").length,
     toTab: (talk: number) => openInTab(talk),

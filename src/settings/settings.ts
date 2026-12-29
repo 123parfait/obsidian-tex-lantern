@@ -6,7 +6,7 @@ import type { ModelChoice } from "../ai/provider";
 import { HabitData, emptyHabits, keepTop } from "../learning/habits";
 import type { Lang } from "../i18n";
 import { DeviceAi, readDeviceAi } from "./device";
-import { type KnownAi, commandOf, readKnown, rememberAi } from "./known-ai";
+import { type KnownAi, commandOf, readKnown, rememberAi, textsBy } from "./known-ai";
 import { type AiPick, aiKey, isProgram } from "../ai/which";
 import { ABOUT_DEFAULTS, AboutOpts } from "../context/identity";
 import { LAMP_SHOWS, type LampShow } from "../editor/lamps";
@@ -56,16 +56,19 @@ export interface CoachSettings {
   aiDelay: number;                // ms of pause before asking on a pause (smart mode)
   aiContext: AboutOpts;           // what a request says about its note: title, headings, tags (on); folder, other properties (off)
   aiOffPaths: string[];           // folders / notes / patterns where AI is off (one rule each, see context/privacy.ts)
-  readAsk: boolean;                 // 「会读：自动」 asks before a note it found goes along (off only by your click, for this vault; a named note never asks)
-  aiNoCap: boolean;                 // no daily limit on requests TeX Lantern sends by itself (off by default; modes that send none are not changed)
-  readyTell: ReadyTell;             // how a ready discussion tells you: the bubble + side-by-side panel (default), only the mark at its line, or nothing
+  papersFirst: boolean;             // a ";;;" question looks in the full text of your papers first
+  readAsk: boolean;                 // 「笔记范围：自动」 asks before a note it found goes along (off only by your click, for this vault)
+  aiNoCap: boolean;                 // no daily limit on requests TeX Lantern sends by itself (off by default)
+  readyTell: ReadyTell;             // how a ready discussion tells you (see ReadyTell)
   lampShow: LampShow;               // which 灯痕 (discussion marks) show: all (default, user 12-27: a used answer keeps its gray lantern), only unfinished, unread and not used, none
-  talkManyQuiet: boolean;
+  talkManyQuiet: boolean; aiReviewModel: Record<string, string>; // 「复核」 asks this model, by AI (none = aiModel)
   traceKeep: boolean;               // AI 痕迹: keep a record of what AI writes into notes (spec v0.9 T5; default on)
   traceBefore: boolean;             // …and the text a rewrite replaced (default off: it may hold what you deleted on purpose)           // "many discussions kept, back them up" is not said any more (you chose 以后不再提醒)
   talkGitTold: boolean;             // the vault is a Git repository and you were told once that discussions would go along
   talkFolder: string;               // where discussions are kept: "" = this device's plugin folder (default), else a folder in the vault
-  talkKeepDays: number;             // days a discussion is kept on this device after it was last used (0 = none kept; KEEP_DAYS_MAX = always, the default)
+  movedFolders?: Record<string, string>; // where you moved a folder this plugin made (services/own-folder.ts)
+  paperFolder: string;              // 整理资料: the vault folder of the cards ("" = 我的资料/卡片)
+  talkKeepDays: number;             // days a discussion is kept on this device after it was last used (0 = none kept; KEEP_DAYS_MAX = always)
   lanternEntry: boolean;            // the faint lantern on an empty line: click (or the lantern key) for heading, table, formula… (on by default)
   selectionBar: boolean;            // a small toolbar above text selected with the mouse (bold, link, formula, ✦ lantern…; on by default)
   lanternTaught: boolean;           // the lantern was used once: its first-time line is not shown any more
@@ -79,7 +82,6 @@ export interface CoachSettings {
 }
 /** The most AI requests at the same time: a web service takes more than programs on this computer (each is a process). */
 export const PARALLEL_API_MAX = 5, PARALLEL_CLI_MAX = 3;
-/** The longest a discussion may be kept on this device (days). */
 /** Days a discussion may be kept; this many = always (the default from 0.5.3, design baseline 1.0). */
 export const KEEP_DAYS_MAX = 36500;
 /** How a ready discussion tells you: the bubble and the side-by-side panel, only the mark at its line, or nothing (you find it at its request). */
@@ -93,7 +95,7 @@ export const parallelFor = (s: Pick<CoachSettings, "aiBackend" | "aiParallelApi"
 /** Fresh default settings (new objects each time, so nothing is shared between two loads). */
 export const defaults = (): CoachSettings => ({
   version: 6, enabled: true, showHints: true, fadeAfter: 8, learnFromVault: true, learnHabits: true, showPreview: true, previewSize: null, language: "auto", muteAfter: 3, habits: emptyHabits(), onboarded: false, levelsShown: false, practiceFolder: "TeX Lantern", mathTabOut: true, pairDelete: true, mathPreview: true, bracketColors: true, styleRewrite: true, selectionTips: true, underlineProblems: true, askTrigger: ";;", aiRules: [], keys: {}, practice: { level: 0, done: [] }, aiSetupDone: false, aiReady: null, aiConsent: false,
-  aiBackend: "claude", aiCommand: "", aiKnown: [], aiBaseUrl: "", aiKeys: {}, aiModel: "haiku", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], readAsk: true, aiNoCap: false, readyTell: "panel", lampShow: "all", talkKeepDays: KEEP_DAYS_MAX, talkFolder: "", talkManyQuiet: false, traceKeep: true, traceBefore: false, talkGitTold: false, lanternEntry: true, selectionBar: true, lanternTaught: false, imageRows: true, aiPet: true, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
+  aiBackend: "claude", aiCommand: "", aiKnown: [], aiBaseUrl: "", aiKeys: {}, aiModel: "sonnet", aiModelDeep: null, aiPhone: null, aiModels: {}, aiBudget: "save", aiUsage: emptyUsage(), aiDays: [], aiDelay: 1500, aiContext: { ...ABOUT_DEFAULTS }, aiOffPaths: [], papersFirst: true, readAsk: true, aiNoCap: false, readyTell: "panel", lampShow: "all", talkKeepDays: KEEP_DAYS_MAX, talkFolder: "", paperFolder: "", talkManyQuiet: false, aiReviewModel: {}, traceKeep: true, traceBefore: false, talkGitTold: false, lanternEntry: true, selectionBar: true, lanternTaught: false, imageRows: true, aiPet: true, aiParallelApi: 3, aiParallelCli: 2, aiImages: "ask", aiVision: {}, learned: {},
 });
 export const DEFAULTS: CoachSettings = defaults();
 
@@ -112,6 +114,7 @@ export function migrateSettings(raw: unknown): CoachSettings {
   const d = (raw && typeof raw === "object" ? { ...(raw as Record<string, unknown>) } : {}) as Record<string, unknown>;
   for (const k of OBSOLETE) delete d[k];
   const s = Object.assign(defaults(), d) as CoachSettings;
+  if (d.aiConsent === true && typeof d.aiModel !== "string") s.aiModel = "haiku"; // (what it was up to 0.5.4)
   s.learned = Object.assign({}, s.learned);
   const ps = s.previewSize as unknown as { w?: unknown; h?: unknown } | null;
   s.previewSize = ps && typeof ps.w === "number" && typeof ps.h === "number" ? { w: ps.w, h: ps.h } : null;
@@ -126,8 +129,7 @@ export function migrateSettings(raw: unknown): CoachSettings {
   s.aiContext = Object.fromEntries(Object.entries(ABOUT_DEFAULTS).map(([k, v]) => [k, typeof ctx[k] === "boolean" ? ctx[k] : v])) as unknown as AboutOpts;
   s.aiOffPaths = Array.isArray(s.aiOffPaths) ? s.aiOffPaths.filter(r => typeof r === "string" && r.trim()) : [];
   if (!["ask", "always", "never"].includes(s.aiImages)) s.aiImages = "ask";
-  s.aiNoCap = s.aiNoCap === true;
-  s.readAsk = s.readAsk !== false;
+  s.aiNoCap = s.aiNoCap === true; s.readAsk = s.readAsk !== false; s.papersFirst = s.papersFirst !== false;
   s.imageRows = s.imageRows !== false;
   s.aiPet = s.aiPet !== false;
   s.lanternEntry = s.lanternEntry !== false;
@@ -140,13 +142,13 @@ export function migrateSettings(raw: unknown): CoachSettings {
   s.traceKeep = s.traceKeep !== false;
   s.traceBefore = s.traceBefore === true;
   s.talkGitTold = s.talkGitTold === true;
-  s.talkFolder = typeof s.talkFolder === "string" && !s.talkFolder.split("/").includes("..") ? s.talkFolder.trim().replace(/^\/+|\/+$/g, "") : "";
+  for (const k of ["paperFolder", "talkFolder"] as const) s[k] = typeof s[k] === "string" && !s[k].split("/").includes("..") ? s[k].trim().replace(/^\/+|\/+$/g, "") : "";
   s.aiParallelApi = within(s.aiParallelApi, 1, PARALLEL_API_MAX, 3);
   s.aiParallelCli = within(s.aiParallelCli, 1, PARALLEL_CLI_MAX, 2);
   s.aiVision = Object.fromEntries(Object.entries(Object.assign({}, s.aiVision)).filter(([, v]) => typeof v === "boolean"));
   if (typeof s.askTrigger !== "string" || triggerProblem(s.askTrigger)) s.askTrigger = ";;";
   s.aiModels = Object.assign({}, s.aiModels);
-  s.aiKeys = Object.fromEntries(Object.entries(Object.assign({}, s.aiKeys)).filter(([, v]) => typeof v === "string"));
+  s.aiKeys = textsBy(s.aiKeys); s.aiReviewModel = textsBy(s.aiReviewModel);
   if (typeof s.aiBaseUrl !== "string") s.aiBaseUrl = "";
   if (typeof s.aiModelDeep !== "string") s.aiModelDeep = null;
   s.aiPhone = readDeviceAi(s.aiPhone);

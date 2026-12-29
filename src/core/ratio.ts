@@ -25,5 +25,7 @@ export function ratioHolds(n: Num, quotients: readonly Quotient[], quotes: reado
   return quotients.some(q => near(b / a, q.exact) || near(a / b, q.exact) || rounded(q) || both(a, b, q.used, false)) || quotes.some(x => both(a, b, x, true));
 }
 
+/** "0.62 倍" or "62%" for 24 ÷ 39 = 0.615…: rounded as finely as it is written, and at least to two digits. */
+const foldHolds = (n: Num, quotients: readonly Quotient[]) => (n.unit === "倍" || n.unit === "%") && n.value >= 10 * n.step * (1 - 1e-9) && quotients.some(q => Math.abs(q.exact * (n.unit === "%" ? 100 : 1) - n.value) <= n.step / 2 * (1 + 1e-9));
 /** Does "27 次" come from one of these: how many whole times the one goes into the other (500 g by 18 g each: 27, not 28)? */
-export const timesHold = (n: Num, quotients: readonly Quotient[]): boolean => isHowMany(n.unit) && quotients.some(q => near(n.value, q.said) || (n.value >= 1 && n.value === Math.floor(q.exact + 1e-9)));
+export const timesHold = (n: Num, quotients: readonly Quotient[]): boolean => foldHolds(n, quotients) || isHowMany(n.unit) && quotients.some(q => near(n.value, q.said) || (n.value >= 1 && n.value === Math.floor(q.exact + 1e-9)));

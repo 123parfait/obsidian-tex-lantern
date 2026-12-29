@@ -4,6 +4,10 @@ import { eq } from "./harness";
 import { setup, tick } from "./task-kit";
 import { findAnchor } from "../src/core/anchor";
 import { quotedIn, textsOf } from "../src/services/task-prompt";
+import { partsOf } from "../src/editor/source-marks";
+import { pickItems } from "../src/tasks/pick";
+import { readTags, retag } from "../src/context/cite";
+import { checkAnswer, piecesWithTags } from "../src/services/answer-check";
 import { onlyByAi, withoutAi } from "../src/services/ai-wrote";
 import type { FoundPart } from "../src/context/find-parts";
 
@@ -36,37 +40,15 @@ await (async () => {
   eq("the note is not touched", e.doc, HERE);
 })();
 
+// What does not match is never asked again by itself (user 12-28): the answer stands as it came, marked; a second look
+// is asked for with 「复核」.
 await (async () => {
   const { sent, rounds, wait } = start();
-  sent[0].ok(`手冲最高 20.9%。<src n="2">手冲三次，萃取率 19.8%、20.1%、20.9%</src> 法压没测。<guess/>`); await wait();
-  const fix = sent[1]?.prompt ?? "";
-  eq("not matching: asked once more, only that sentence, with the texts", [sent.length, fix.includes(`[1] """手冲最高 20.9%。"""`), fix.includes("法压没测"), fix.includes("豆子放了 9 天"), fix.includes("20.9% stands in none of the texts")], [2, true, false, true, true]);
-  eq("not matching: nothing is shown as finished meanwhile", rounds().length, 0);
-  sent[1].ok(`<fix k="1">手冲最高 20.4%。<src n="2">手冲三次，萃取率 19.8%、20.1%、20.4%。</src></fix>`); await wait();
-  eq("written anew: it takes the place of that sentence", [rounds()[0].answer, rounds()[0].marks?.map(m => m.is), sent.length], ["手冲最高 20.4%。法压没测。", ["source", "guess"], 2]);
-})();
-
-await (async () => {
-  for (const [name, reply] of [["still wrong", `<fix k="1">手冲最高 20.8%。</fix>`], ["nothing usable", "好的"], ["another kind of thing", `<fix k="1">| a |\n|---|\n| 20.4% |</fix>`]]) {
-    const { sent, rounds, wait } = start();
-    sent[0].ok(`手冲最高 20.9%。\n\n法压没测。<guess/>`); await wait();
-    sent[1].ok(reply); await wait();
-    eq(`${name}: never asked a third time, the first answer stands, the number is marked`, [sent.length, rounds()[0].answer, rounds()[0].marks?.filter(m => m.is === "number").map(m => rounds()[0].answer.slice(m.from, m.to))], [2, "手冲最高 20.9%。\n\n法压没测。", ["20.9%"]]);
-  }
-  const { sent, rounds, wait } = start();
-  sent[0].ok("手冲最高 20.9%。"); await wait();
-  sent[1].no(new Error("timeout")); await wait();
-  eq("asking again failed: the answer stands, marked, no ⚠", [rounds()[0].answer, rounds()[0].marks?.map(m => m.is)], ["手冲最高 20.9%。", ["none", "number"]]);
-})();
-
-await (async () => {
-  const { sent, tasks, t, rounds, wait, may } = start();
-  sent[0].ok("手冲最高 20.9%。"); await wait();
-  tasks.cancel(t.id); await wait();
-  eq("cancelled while it is compared: stopped, nothing comes", [sent[1].stopped, rounds().length], [1, 0]);
-  const b = start(); b.may.ask = false; void may;
-  b.sent[0].ok("手冲最高 20.9%。"); await b.wait();
-  eq("AI turned off meanwhile: not asked again, marked", [b.sent.length, b.rounds()[0].marks?.map(m => m.is)], [1, ["none", "number"]]);
+  sent[0].ok(`手冲最高 20.9%。<src n="2">手冲三次，萃取率 19.8%、20.1%、20.9%</src> 法压没测。<guess/>`); await wait(); await wait();
+  eq("not matching: not asked again, shown at once, the number marked", [sent.length, rounds()[0].answer, rounds()[0].marks?.filter(m => m.is === "number").map(m => rounds()[0].answer.slice(m.from, m.to))], [1, "手冲最高 20.9%。法压没测。", ["20.9%"]]);
+  const b = start();
+  b.sent[0].ok("手冲最高 20.9%。"); await b.wait(); await b.wait();
+  eq("no source at all: the same", [b.sent.length, b.rounds()[0].answer, b.rounds()[0].marks?.map(m => m.is)], [1, "手冲最高 20.9%。", ["none", "number"]]);
 })();
 
 await (async () => {
@@ -151,3 +133,32 @@ await (async () => {
   eq("only by AI: one number of AI's in your sentence is enough, one word is not", [onlyByAi("我量到萃取率是 20.1%。", "我量到萃取率是 20.1%。", [[8, 13]]), onlyByAi("我量到萃取率是很高的。", "我量到萃取率是很高的。", [[7, 8]])], [true, false]);
   eq("your words alone are what a question is held against", withoutAi(text, parts), "你写的 20.1%。\n\n\n\n\n你写的 20.1%。");
 })();
+
+// ---- several papers in one answer: each link becomes two (card, page), and every number still stands after its own sentence (user 12-29: ¹ stood after the third)
+await (async () => {
+  const who = ["Smith 2021", "Smith 2021", "Lee 2020", "Meyer 2019", "Garcia 2017"], file = ["a.pdf", "a.pdf", "b.pdf", "c.pdf", "d.pdf"], page = [3, 12, 1, 2, 8];
+  const says = ["A lid keeps the cup warm.", "A thicker lid keeps it warm for longer.", "Paper cups cool down fast.", "The size of the cup changes how fast it cools.", "Glass cups cool down most slowly of all."];
+  const link = (i: number) => `[[${file[i]}#page=${page[i]}|${who[i]}，第 ${page[i]} 页]]`, text = says.map((s, i) => `${link(i)}\n${s}`).join("\n\n"); // (the links it was given: one that was not there would not stay)
+  const k = setup();
+  k.notes.set("杯子.md", text);
+  for (const [i, f] of file.entries()) k.cards.set(f, `${who[i]} A long title that stands on the card of this one`);
+  const e = k.editor(HERE, undefined, "咖啡.md"), t = k.tasks.sendAt(e.view, HERE.length, "杯子怎么保温", true, undefined, undefined, { found: [{ key: "杯子.md#", path: "杯子.md", name: "杯子", heading: "", text } as never] });
+  if (typeof t === "string") throw new Error(t);
+  k.sent[0].ok("这几篇都没有给出时间。<guess/>\n\n" + says.map((s, i) => `${link(i)}说杯子的这一点${"很".repeat(i)}重要。<src n="2">${s}</src>`).join("\n\n") + "\n\n别的没有提到。<guess/>");
+  for (let i = 0; i < 8; i++) await tick();
+  const r = k.tasks.talks.get(t.talk)!.rounds[0], parts = partsOf(r, pickItems(r.answer));
+  eq("(each source is two links now)", [(r.answer.match(/A long title/g) ?? []).length, (r.answer.match(/#page=/g) ?? []).length], [5, 5]);
+  eq("each sentence has the number of its own source, none is said to have none", parts.map(p => (p.ids.length ? p.ids.map(id => r.sources?.find(s => s.id === id)?.quote) : p.kind)), ["guess", ...says.map(s => [s]), "guess"]);
+})();
+{
+  const tags = (at: number[]) => at.map(x => ({ kind: "known" as const, text: "", at: x })), at = (was: string, now: string, l: number[]) => retag(tags(l), was, now).map(x => x.at);
+  eq("two drawings cleaned: what stands between them moves by the first one only", at("ab\nlongline\ncd\nlongline\nef", "ab\nshort\ncd\nshort\nef", [2, 10, 12, 20, 22]), [2, 7, 9, 14, 16]);
+  eq("a drawing of several lines left out for a few words", at("ab\none\ntwo\nthree\ncd", "ab\nx\ncd", [2, 13, 15]), [2, 3, 5]);
+}
+
+// ---- the name of a paper that was looked through is no number to look for (user 12-29: 「García 2023」 was orange, 〔待查〕 would have gone into the note)
+{
+  const names = ["\u00b4Smith-Lee 2021", "García 2023", "王小明 2022"], orange = (raw: string) => { const { text, tags } = readTags(raw); return checkAnswer(piecesWithTags(text, tags), { sent: [{ kind: "note", name: "n", path: "n.md", text: "A lid keeps the cup warm." }], said: "", names }).marks.filter(m => m.is === "number").map(m => text.slice(m.from, m.to)); };
+  eq("said by its name: nothing is orange", [orange("Smith-Lee 2021、García 2023 和王小明 2022 在找到的段落里没有相关内容。<guess/>"), orange("Garcia（2023）和 Smith-Lee 等人（2021）没有提到。<guess/>")], [[], []]);
+  eq("the year of another one, or a year without its name, is still looked for", [orange("Garcia 2021 没有提到。<guess/>"), orange("一项 2023 的研究没有提到。<guess/>")], [["2021"], ["2023"]]);
+}

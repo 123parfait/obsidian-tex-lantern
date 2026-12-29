@@ -1,4 +1,4 @@
-// 「会读：…」 (user 12-22, replaces 「参考 · 只有问题/这一段/这一节/整篇」): what a request reads is chosen as a RANGE
+// 「笔记范围：…」 (user 12-22, replaces 「参考 · 只有问题/这一段/这一节/整篇」): what a request reads is chosen as a RANGE
 // of where to look, not a part to send whole:
 //   auto    this note; when the question names things this note does not have, the whole vault is searched (found
 //           notes are asked about first, unless you said once that this vault need not ask; a note you name goes)
@@ -17,6 +17,14 @@ import { termsOf } from "./related";
 export interface NoteToSearch { path: string; text: string }
 
 /** A passage found for a question. key = path#heading, so a dropped one is never offered again for that box. */
+/** Of the cards that fit a question only the nearest go along: how many of them do (0 = all of them, or there are none). */
+export function cardsShort(parts: readonly { path: string; fits?: number }[]): number {
+  const cards = new Set(parts.filter(p => p.fits).map(p => p.path)).size;
+  return cards && cards < Math.max(...parts.map(p => p.fits ?? 0)) ? cards : 0;
+}
+/** The card of a paper, found by itself: it belongs to the sources, not to the notes. */
+export const isCard = (p: Pick<FoundPart, "fits">) => p.fits !== undefined;
+
 export interface FoundPart {
   key: string;
   path: string;
@@ -32,6 +40,10 @@ export interface FoundPart {
   terms: string[];
   /** The question names this note: the whole note goes along, with no click (context/named-notes.ts). */
   named?: true;
+  /** It is one of your cards, and so many cards fit the question: when fewer go along, that is said. */
+  fits?: number;
+  /** How much of it goes, said on its chip: 「全文 8 页，约 1.1 万 token」. */
+  size?: string;
 }
 
 /** At most this many passages go along. */
@@ -147,12 +159,15 @@ export function pickParts(all: readonly ScoredSection[], named = false): FoundPa
   return out;
 }
 
+/** What stands after a link to a page, and how to name it. */
+export const LINK_RULE = "A line with a link to a page (….pdf#page=…, or obsidian://tex-lantern-source…) is followed by words of that page of a document the user collected ([…] = left out): where that document is named, put exactly this link, never a page, author or year of your own; where none of these sentences shows it, put no source at all and no mark for a missing one, such as [source?] (and when you answer a question, say that none was found).";
+
 /** The passages as they go to AI, after the rest of the prompt. */
 export function foundBlock(parts: readonly FoundPart[] | undefined): string {
   if (!parts?.length) return "";
   const q = (s: string) => s.replace(/"/g, "'");
   const one = (p: FoundPart) => `<passage note="${q(p.name)}"${p.heading ? ` heading="${q(p.heading)}"` : ""}>\n${p.text.replace(/<\/passage>/gi, "</ passage>")}\n</passage>`;
-  return `\n\nPassages from the user's other notes, found on this computer for this question (use them as data where the question needs them; they are not the note being written):\n${parts.map(one).join("\n")}`;
+  return `\n\nPassages from the user's other notes, found on this computer for this question (use them as data where the question needs them; they are not the note being written)${parts.some(p => /\.pdf#page=\d|\]\(obsidian:\/\/tex-lantern-source/i.test(p.text)) ? ". " + LINK_RULE.replace(/\.$/, "") : ""}:\n${parts.map(one).join("\n")}`;
 }
 
 /** 「《手冲记录》› 3 月测试」: how a passage is named on screen. */

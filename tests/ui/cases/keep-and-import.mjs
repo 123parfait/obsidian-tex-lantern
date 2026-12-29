@@ -24,7 +24,7 @@ async function seed(L) {
   await page.shot("");
   await page.click(".tl-panel-export"); await sleep(200);
   const n = await L("notices");
-  eq("panel: export writes one backup file", /TeX Lantern (讨论备份|discussions backup)/.test(n.at(-1) ?? ""), true);
+  eq("panel: export writes one backup file", /TeX Lantern\/(讨论备份|Discussion backups)\//.test(n.at(-1) ?? ""), true);
   await page.close();
 }
 { // import with differences: the modal

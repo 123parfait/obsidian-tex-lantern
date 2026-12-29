@@ -2,8 +2,7 @@
 // you keep writing. Each one stays at its own request: a small mark at the end of that line says how far it is, and
 // its answer only shows when the cursor comes back there. Nothing is ever put into the note by itself: Tab takes an
 // answer (one undo gives the request back), Esc cancels, and changing or deleting the request cancels too.
-// With no tasks, nothing here runs: no timer, no AI program, no work per keystroke beyond one empty-list check.
-// This is where a request comes in (what was typed → what is asked). The other layers each do one job:
+// With no tasks, nothing here runs. This is where a request comes in (what was typed → what is asked). The others:
 //   discussion  discuss/rounds.ts       the answers of a request (versions, pieces taken)
 //               discuss/talks.ts        what each discussion remembers (its own rounds only)
 //   context     context/request.ts      what goes along with it (the part of the note, the prompt)
@@ -17,7 +16,7 @@ import type { Suggestion } from "../core";
 import { aiOffFor } from "../context/privacy";
 import { addAnswer, addQuestion, step } from "../discuss/rounds";
 import { Talks } from "../discuss/talks";
-import { targetEffect } from "../editor/sel-guard";
+import { type SelRange, targetEffect } from "../editor/sel-guard";
 import { type Ghost, setEffect } from "../editor/state";
 import { anchorTalk } from "../editor/talk-anchors";
 import { foldTalk, openTalk } from "../editor/talk-ui";
@@ -40,7 +39,7 @@ import type { TaskHost } from "./task-host";
 import { typedRequest } from "./task-typed";
 import { giveWay } from "./task-hosts";
 import { TakeStash } from "./take-stash"; import { SourceFinder, isOld } from "./source-find";
-import { gateOf, mayPut } from "./gate-ways"; import { NumberGate } from "./number-gate"; import { quotedIn } from "./task-prompt";
+import { gateOf, mayPut, withUse } from "./gate-ways"; import { NumberGate } from "./number-gate"; import { quotedIn } from "./task-prompt"; import { joinThing, keptOf } from "./thing-talk";
 import { BoxHow, BoxRefusal, boxSpec } from "./task-box";
 import { revive } from "./task-revive";
 import { watchPicking } from "../editor/talk-pick";
@@ -61,7 +60,7 @@ export class TaskService {
   readonly needs = new TaskNeeds({ board: () => this.board, mayAsk: () => this.host.mayAsk(false), aiOff: p => aiOffFor(p, this.host.settings().aiOffPaths), redraw: talk => this.places.redraw(talk) }); // what AI said it lacks from other notes (task-need.ts)
 
   constructor(readonly host: TaskHost) {
-    this.sources = new SourceFinder(host, path => this.history.store.adoptsIn(path));
+    this.sources = withUse(new SourceFinder(host, path => this.history.store.adoptsIn(path)), this);
     this.places = new TaskPlaces(() => this.board, state => host.noteOf(state), talk => this.history.lose(talk), t => ({ answer: this.talks.forNote(t.talk, t.id, answerOf(t)), rests: this.talks.roundOf(t.talk, t.id, answerOf(t)) }));
     // A discussion still at work, with a follow-up typed and not sent, or with an answer not looked at, is never let go
     this.talks = new Talks({ busy: talk => this.board.busy(talk) || this.follow.holds(talk) || this.follow.floats.has(talk) || !!this.talks.get(talk)?.unread, changed: talk => this.history.changed(talk), stay: talk => this.follow.floats.has(talk) });
@@ -80,7 +79,7 @@ export class TaskService {
       settle: (t, answer, short, more) => {
         // AI asked back: its question waits for your reply (never an answer to take)
         if (more.asked) addQuestion(t, answer); else addAnswer(t, answer, short);
-        this.talks.answered(t.talk, t.note, t.id, t.asking, answer, { asked: !!more.asked, deep: t.mode === "deep", quote: t.quote, read: t.read?.filter(r => t.sent?.some(x => x.path === r.path && (x.heading ?? "") === r.heading)), scope: t.scope, sources: more.sources, marks: more.marks, loose: more.loose, think: more.think, partly: t.partly });
+        this.talks.answered(t.talk, t.note, t.id, t.asking, answer, keptOf(t, more, this.talks.get(t.talk)?.rounds ?? []));
         if (more.seen) this.talks.saw(t.talk, more.seen); const need = more.need ? this.needs.needed(t, more.need) : Promise.resolve();
         this.follow.answered(t);
         // Asked in the box of an answer you took: the discussion keeps the round (said on its line until you look); one AI said lacks something stays while 给 / 不给 waits
@@ -98,7 +97,7 @@ export class TaskService {
     });
     this.stash = new TakeStash(this.board, this.talks, answerOf);
     // A change may be typed right after the request of a task that has an answer (";;换成标幺值")
-    setMarkRules({ open: id => this.board.get(id)?.state === "ready", follows: text => startsRequest(text, host.settings().askTrigger) });
+    setMarkRules({ open: id => this.board.get(id)?.state === "ready", follows: text => startsRequest(text, host.settings().askTrigger), cells: id => !!this.board.get(id)?.cells });
   }
 
   /** Answers whose place was lost: the command "Bring back the latest AI answer" offers them. */
@@ -135,10 +134,11 @@ export class TaskService {
    * note is not changed, only a point is put there. Returns the task, or why it was not sent (an AI_OFF-style code).
    */
   // Nothing opens here: its 灯痕 says it is thinking. Only the box you ask in lets a question's box stay open (box-send.ts)
-  sendAt(view: EditorView, pos: number, request: string, deep: boolean, pics?: PicsChoice, sel?: { from: number; to: number }, how?: BoxHow): Task | BoxRefusal {
+  sendAt(view: EditorView, pos: number, request: string, deep: boolean, pics?: PicsChoice, sel?: SelRange, how?: BoxHow): Task | BoxRefusal {
     const marks = view.state.field(taskMarks, false);
     const spec = marks ? boxSpec(this.host, view.state, pos, request, deep, sel, how) : "PLACE";
     if (typeof spec === "string") return spec;
+    joinThing(spec, view.state, sel, this);
     giveWay(this, (marks ?? []).filter(m => m.point && m.from === pos));
     this.fresh = deep && !sel ? this.pictures.plan(view.state.doc, pos, pos, pics) : null;
     const t = this.add(spec);
@@ -172,6 +172,7 @@ export class TaskService {
 
   /** "Put into note" in a discussion, and choosing one of its rounds (task-talks.ts). */
   put(view: EditorView, talk: number, index?: number, text?: string): boolean { return this.desk.put(view, talk, index, text); }
+  pin(talk: number, index: number) { const did = this.talks.pin(talk, index); this.places.redraw(talk); return did; }
   pick(talk: number, to: number | "prev" | "next"): boolean { return this.desk.pick(talk, to, t => this.places.redraw(t)); }
 
   // ---- what you do with a task -----------------------------------------------------------------------------------
@@ -182,9 +183,10 @@ export class TaskService {
   taken(id: number, view?: EditorView, from?: number, to?: number) {
     const t = this.board.get(id);
     if (!t) return;
-    this.talks.taken(t.talk, id, answerOf(t));
+    const at = view && from !== undefined && to !== undefined && to > from ? { from, to } : undefined;
+    this.talks.taken(t.talk, id, answerOf(t), at && view?.state.sliceDoc(from, to));
     this.board.remove(id);
-    if (view && from !== undefined && to !== undefined && to > from && this.talks.get(t.talk)) view.dispatch({ effects: [anchorTalk.of({ talk: t.talk, from, to }), foldTalk.of(t.talk)] });
+    if (view && at && this.talks.get(t.talk)) view.dispatch({ effects: [anchorTalk.of({ talk: t.talk, ...at }), foldTalk.of(t.talk)] });
   }
   /**
    * Esc on a task that is waiting, working or failed. A change being made to an answer only stops that change (the
@@ -236,10 +238,8 @@ export class TaskService {
   /** Read the kept discussions (start-up), then bring back those of the notes already open. */
   async loadHistory() { await this.history.load(); for (const v of [...this.places.views]) this.restore(v); }
 
-  // ---- what shows at the cursor ----------------------------------------------------------------------------------
   /** Gray text that would send a request: one more line says what goes along (or that AI is off here). */
   sendLine(state: EditorState, items: Suggestion[]): Suggestion[] { return this.desk.sendLine(state, items); }
-
   /** The gray text for the task whose request the cursor is on, or for a request about selected text; else null. */
   ghost(state: EditorState): Ghost | null {
     const g = taskGhostAt(this.ghostDeps(), state);
@@ -252,7 +252,7 @@ export class TaskService {
   answerAt(state: EditorState, id: number) { const s = answerAway(this.ghostDeps(), state, id); return s && this.desk.boxOf(state, s) ? null : s; }
   private ghostDeps(): TaskGhostDeps {
     const host = this.host;
-    return { get: id => this.board.get(id), roundOf: t => this.talks.roundOf(t.talk, t.id, answerOf(t)), from: this.sources, offer: talk => this.needs.offer(talk), trigger: () => host.settings().askTrigger, aiOn: () => host.aiOn(),
+    return { ...host.drawings && { drawings: host.drawings }, get: id => this.board.get(id), ...this.talks.ofTask(answerOf), from: this.sources, hands: (id, now) => this.desk.hands(id, now), offer: talk => this.needs.offer(talk), trigger: () => host.settings().askTrigger, aiOn: () => host.aiOn(),
       preview: host.settings().showPreview && host.preview ? (st, items) => host.preview?.(st, items) : null };
   }
 }

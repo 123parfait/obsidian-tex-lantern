@@ -1,12 +1,13 @@
 // Tab on a rewrite of selected text (editor/review.ts): the changes go in, all in one step, without those you put back.
+import { isolateHistory } from "@codemirror/commands";
 import { Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { isolateHistory } from "@codemirror/commands";
 import type { Suggestion } from "../core";
+import type { ChangeHost } from "./change-review";
+import { clearEffect } from "./state";
 import type { TaskService } from "../services/task-service";
 import { picksOf } from "./review";
 import { withChanges } from "./review-hunks";
-import { clearEffect } from "./state";
 import { type PendingHost, dropPending } from "./talk-pending";
 import { openTalk } from "./talk-ui";
 import { aiWrote } from "./trace-mark";
@@ -23,6 +24,10 @@ export function takeRewrite(view: EditorView, tasks: TaskService, s: Suggestion)
   if (s.task !== undefined) tasks.taken(s.task, view, from, from + text.length);
   return true;
 }
+
+/** AI's table or flowchart went in: its answer counts as taken. */
+export const changeHost = (tasks: () => TaskService): ChangeHost => ({ taken: (view, owner, from, to) => { if (typeof owner === "number") tasks().taken(owner, view, from, to); else tasks().desk.tookOver(view, owner.talk, owner.round, from, to); },
+  swap: (owner, text) => (typeof owner === "number" ? null : tasks().desk.swapOver(owner.talk, owner.round, text)) });
 
 /** 待插入 (editor/talk-pending.ts): written the same way as 插入正文 in the discussion; 回到摘选 opens its box again. */
 export const pendingHost = (tasks: () => TaskService): PendingHost => ({

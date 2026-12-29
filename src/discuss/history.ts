@@ -9,6 +9,7 @@ import { AdoptBook } from "./adopt-book";
 import { ADOPT_MARK, type FileRead, KeptTalk, fileOf, fileText, readFile } from "./history-format";
 import { FileMore } from "./file-more";
 import { withIds } from "./round-id";
+import { settleAdopt } from "./last-wins";
 import { RoundBook, mergeCopy, movedSources } from "./round-merge";
 import { charsOf, searchKept } from "./history-search";
 export type { KeptAdopt, KeptRound, KeptTalk, KeptPlace } from "./history-format";
@@ -94,9 +95,10 @@ export class History extends AdoptBook {
     for (const a of adopts) {
       const here = this.adopts.get(a.id);
       if (here && a.extra && !loading) here.extra = a.extra; // never changed here: the file has the latest of it
-      if (this.gone.since(ADOPT_MARK + a.id, a.at) || (!loading && here)) continue;
-      if (fileOf(a.note) !== name || !loading) { this.touched.add(name); this.touch(a.note); }
-      this.adopts.set(a.id, a);
+      const now = here ? settleAdopt(loading ? a : here, loading ? here : a) : a; // 已核对: the last word on either device
+      if (this.gone.since(ADOPT_MARK + a.id, a.at) || (!loading && here && now === here && settleAdopt(a, here) === a)) continue;
+      if (fileOf(a.note) !== name || !loading || now !== a) { this.touched.add(name); this.touch(now.note); }
+      this.adopts.set(a.id, now);
     }
     for (const t of talks) {
       const had = this.talks.get(t.key);

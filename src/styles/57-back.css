@@ -1,0 +1,9 @@
+/* 「‹ 返回」 at the top left of a small window (ui/back-button.ts) */
+.tl-back.clickable-icon { display: flex; width: fit-content; height: auto; align-items: center; gap: 2px; margin: -4px 0 8px -6px; padding: 2px 8px 2px 4px; color: var(--text-muted); font-size: var(--font-ui-small); font-weight: normal; background: none; box-shadow: none; }
+.tl-back.clickable-icon:hover, .tl-back.clickable-icon.is-active { color: var(--text-normal); background: var(--background-modifier-hover); }
+.tl-back-icon { display: flex; }
+.tl-back-icon svg { width: 16px; height: 16px; }
+/* in the row of the search field, before what you type */
+.tl-search-from { display: flex; align-items: center; }
+.tl-search-from > .tl-back.clickable-icon { flex: none; margin: 0 0 0 12px; }
+.tl-search-from > input.prompt-input { flex: 1; min-width: 0; }

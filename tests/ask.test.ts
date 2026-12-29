@@ -1,7 +1,7 @@
 // ";;request" + Tab: the editor as an input box (services/ask.ts).
 import { eq } from "./harness";
-import { addRule, askItems, askPrompt, askedOn, bareItems, bareOn, changeIn, continuePrompt, countChars, followPrompt, lineFormulaItems, lineSpokenItems, needsContext, placeOf, readAskAnswer, rewritePrompt, ruleIn, selectionItems, startsRequest, tooLongItems, tooLongOn } from "../src/services/ask";
-import { AiMemory } from "../src/learning/ai-memory";
+import { addRule, askItems, askPrompt, askedOn, bareItems, bareOn, changeIn, continuePrompt, countChars, followPrompt, lineFormulaItems, lineSpokenItems, placeOf, readAskAnswer, rewritePrompt, ruleIn, selectionItems, startsRequest, tooLongItems, tooLongOn } from "../src/services/ask";
+import { AiMemory, basisOf } from "../src/learning/ai-memory";
 import { fakeApp } from "./fake-app";
 import { migrateSettings, triggerProblem } from "../src/settings/settings";
 
@@ -12,15 +12,15 @@ eq("asked: custom trigger", askedOn("//表格", "//")?.request, "表格");
 eq("rule: 以后…", ruleIn("以后电角度用 θ"), "电角度用 θ");
 eq("rule: from now on…", ruleIn("from now on write vectors in bold"), "write vectors in bold");
 eq("rule: an ordinary request is not a rule", ruleIn("三阶矩阵"), null);
-eq("context: words about the text need it too (0.5.0: ;; may translate, polish, sum up, go on)", [needsContext("翻译成英文"), needsContext("summarize this"), needsContext("润色这段"), needsContext("续写"), needsContext("三阶矩阵")], [true, true, true, true, false]);
-eq("context: 对上式求导 depends on the text", [needsContext("对上式求导"), needsContext("derivative of the formula above"), needsContext("项目计划表")], [true, true, false]);
 eq("rules: newest last, no duplicates", addRule(["a", "b"], "a"), ["b", "a"]);
 {
   const p = askPrompt("对上式求导", "前文 $y=x^2$", false, ["电角度用 θ"]);
   eq("prompt: rules and the text before go along when needed", [p.includes("- 电角度用 θ"), p.includes("$y=x^2$")], [true, true]);
   eq("prompt: words are allowed now, chat is not", [/translate, polish, a short summary/.test(p), /Do not translate/.test(p), /No greeting/.test(p)], [true, false, true]);
-  eq("prompt: only the last lines go along", askPrompt("翻译这段", "远".repeat(5000) + "近处", false, []).length < 3700, true);
-  eq("prompt: the text before stays home when not needed", askPrompt("项目计划表", "secret text", false, []).includes("secret text"), false);
+  eq("prompt: only the last lines go along", askPrompt("翻译这段", "远".repeat(5000) + "近处", false, []).split("远").length - 1 < 1500, true);
+  // user 12-29: no list of words decides any more whether the note is needed
+  for (const r of ["项目计划表", "求三组的平均值", "把这些数据做成表格", "写出它的导数", "make a table of the three runs"]) eq(`prompt: the text before always goes along (${r})`, askPrompt(r, "text before", false, []).includes("text before"), true);
+  eq("prompt: AI is told to leave it aside when the request is about something else, and that it is not the whole note", [/something else, leave it aside/.test(askPrompt("a", "b", false, [])), /not the whole note/.test(askPrompt("a", "b", false, [])), /leave it aside/.test(askPrompt("a", " \n", false, []))], [true, true, false]);
 }
 eq("answer: ```markdown wrapper removed", readAskAnswer("```markdown\n| a |\n```"), "| a |");
 eq("answer: a mermaid block stays", readAskAnswer("```mermaid\ngraph LR\n```"), "```mermaid\ngraph LR\n```");
@@ -46,7 +46,12 @@ eq("answer: a mermaid block stays", readAskAnswer("```mermaid\ngraph LR\n```"), 
   memory.remember("ask", "x-y 的图像", "b", "");
   memory.remember("ask", "(x+1)^2 展开写", "c", "");
   eq("math in the request: letter for letter", [items("15x 的图像")[0].id, items("xy 的图像")[0].id, items("x+1^2 展开写")[0].id, items("(x+1)^2 展开写")[0].id], ["ask", "ask", "ask", "remembered-ask"]);
-  eq("about the text above: never from memory", (memory.remember("ask", "对上式求导", "x", ""), items("对上式求导")[0].id), "ask");
+  const at = (r: string, goesWith: string) => askItems({ start: 0, request: r }, 0, r.length + 2, { words: {}, memory, aiOn: true, goesWith: () => goesWith })[0].id;
+  memory.remember("ask", "求三组的平均值", "12.3 g", "", undefined, basisOf("甲：12.1 g、12.3 g、12.5 g"));
+  eq("taken before: only where the same text stands before it", [at("求三组的平均值", "甲：12.1 g、12.3 g、12.5 g\n"), at("求三组的平均值", "乙：1 g、2 g、3 g"), at("求三组的平均值", "")], ["remembered-ask", "ask", "ask"]);
+  memory.remember("ask", "求三组的平均值", "2 g", "", undefined, basisOf("乙：1 g、2 g、3 g"));
+  eq("taken before: one for each text, neither pushes the other out", [memory.find("ask", "求三组的平均值", basisOf("甲：12.1 g、12.3 g、12.5 g"))?.tex, memory.find("ask", "求三组的平均值", basisOf("乙：1 g、2 g、3 g"))?.tex], ["12.3 g", "2 g"]);
+  eq("one kept before 12-29 (what it was sent with is not known) comes back only where there is no text", [at("项目计划表", ""), at("项目计划表", "别的笔记")], ["remembered-ask", "ask"]);
 }
 {
   const app = fakeApp();
@@ -98,7 +103,7 @@ eq("asked: a space after ;; is the same request", askedOn(";; dq方程", ";;")?.
   eq("deep: nothing local answers it; the hint says what Tab does and that it costs more", [it.map(x => x.id), /Tab/.test(it[0].hint), /额度/.test(it[0].hint), it[0].keepHint], [["ask-deep"], true, true, true]);
   eq("deep: AI off → says so", items({ start: 0, request: "证明它", deep: true }, 0, 6, { words: {}, memory: mem, aiOn: false }).map(x => x.id), ["ask-off"]);
   const p = deepPrompt("证明它收敛", "前文" + "x".repeat(20000), "后文" + "y".repeat(20000), false, ["电角度用 θ"], "");
-  eq("deep prompt: the note around the place, capped on both sides; the rules go along", [p.includes("⟨HERE⟩后文"), p.includes("前文"), p.length < 14200, p.includes("电角度用 θ"), p.endsWith("Request: 证明它收敛")], [true, false, true, true, true]);
+  eq("deep prompt: the note around the place, capped on both sides; the rules go along", [p.includes("⟨HERE⟩后文"), p.includes("前文"), p.length < 15600, p.includes("电角度用 θ"), p.endsWith("Request: 证明它收敛")], [true, false, true, true, true]);
   eq("deep prompt: asks for sentences and paragraphs that can be kept on their own (not inside a formula)", [p.includes("read well on its own"), deepPrompt("化简", "$a", "$", true, []).includes("read well on its own")], [true, false]);
   eq("deep prompt: inside a formula → LaTeX only", deepPrompt("化简", "$a", "$", true, []).includes("no $ signs"), true);
 }
@@ -133,12 +138,12 @@ eq("count: spaces and line breaks are not counted", countChars("你 好\nab"), 4
 }
 {
   const c = continuePrompt("远".repeat(5000) + "近处的话", "后面" + "尾".repeat(2000), ["电角度用 θ"]);
-  eq("continue: only the last lines, the place marked, rules along", [c.includes("近处的话⟨HERE⟩后面"), c.length < 3600, c.includes("- 电角度用 θ")], [true, true, true]);
+  eq("continue: only the last lines, the place marked, rules along", [c.includes("近处的话⟨HERE⟩后面"), c.split("远").length - 1 < 1500, c.includes("- 电角度用 θ")], [true, true, true]);
   const r = followPrompt({ request: "换成标幺值", deep: false, math: false }, ["术语不翻"]);
   eq("follow-up: one prompt for a question and for a change; AI tells which", [/answer only that/.test(r), /new version of that answer in full/.test(r), /not clear which, answer the question/.test(r), r.endsWith("Request: 换成标幺值"), r.includes("- 术语不翻")], [true, true, true, true, true]);
   eq("follow-up (quick): no part of the note unless it is handed over", [r.includes("⟨HERE⟩"), followPrompt({ request: "x", deep: false, math: false, before: "前文", after: "后文" }, []).includes("前文⟨HERE⟩后文")], [false, true]);
   const d = followPrompt({ request: "详细解释", deep: true, math: false, before: "整篇笔记", after: "后文", selected: "选中的字", quote: "指着的那句" }, []);
-  eq("follow-up (deep): the note around, the selected text and the part pointed at go along, and it thinks", [d.includes("整篇笔记⟨HERE⟩后文"), /Think it through/.test(d), d.includes('"""选中的字"""'), d.includes('"""指着的那句"""')], [true, true, true, true]);
+  eq("follow-up (deep): the note around, the selected text and the part pointed at go along; how hard it thinks is no matter of words", [d.includes("整篇笔记⟨HERE⟩后文"), !/check every step/.test(d), d.includes('"""选中的字"""'), d.includes('"""指着的那句"""')], [true, true, true, true]);
   const w = rewritePrompt({ request: "翻译成英文", text: "今天天气很好", deep: false, math: false, before: "别的段落" }, "text", ["术语不翻"]);
   eq("rewrite: only the selection goes along", [w.includes('"""今天天气很好"""'), w.includes("翻译成英文"), w.includes("别的段落"), w.includes("- 术语不翻")], [true, true, false, true]);
   eq("rewrite: in a formula → LaTeX only; in a table → rows", [/no \$ signs/.test(rewritePrompt({ request: "化简", text: "a+a", deep: false, math: true }, "math", [])), /table rows/.test(rewritePrompt({ request: "x", text: "| a |", deep: false, math: false }, "table", []))], [true, true]);
@@ -191,4 +196,13 @@ eq("count: spaces and line breaks are not counted", countChars("你 好\nab"), 4
   eq("plain line: math in words becomes a fraction locally", ["x 的平方除以 2", "x squared over 2"].map(l => top(l)?.insert.includes("\\frac{x^{2}}{2}")), [true, true]);
   eq("plain line: a sentence stays quiet", [top("我觉得二分之一的人都来了"), top("三十除以12，")].map(x => x?.id ?? null), [null, null]);
   eq("spoken line: equation on its own line is a block", lineSpokenItems("a plus b equals c", "", 17)[0]?.insert, "$$\na + b = c\n$$");
+}
+
+// ---- as much as was said, and the answer first (user 12-29): asked of every AI in one sentence each, never by a list of words
+{
+  const { rewritePrompt, followPrompt, deepPrompt } = await import("../src/context/prompts"), { citeRules } = await import("../src/context/cite");
+  const change = rewritePrompt({ request: "写正式一点", text: "没有那么苦", deep: false, math: false }, "text", []), go = (deep: boolean, selected?: string) => followPrompt({ request: "再短一点", deep, math: false, ...(selected ? { selected } : {}) }, []);
+  eq("a change to your words claims just what they claim, also going on with it", [change, go(false, "没有那么苦"), go(false)].map(p => p.includes("claims just what the old one claims")), [true, true, false]);
+  eq("what is taken from a text says as much as the text", [true, false].map(quick => citeRules([{ kind: "note", name: "n", path: "n.md", text: "x" }], { quick }).includes("as much as the words copied for it")), [true, true]);
+  eq("a question: answered in the first sentence, no heading over a few paragraphs", [deepPrompt("为什么", "", "", false, [], ""), go(true)].map(p => [p.includes("in the first sentence"), p.includes("gets no heading at all")]), [[true, true], [true, true]]);
 }

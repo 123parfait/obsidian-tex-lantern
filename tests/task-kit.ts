@@ -2,7 +2,8 @@
 // editor watch, on a real CodeMirror state with undo history. The AI is answered by hand (sent[i].ok / .no).
 import { anchors } from "../src/editor/anchor-field";
 import { review } from "../src/editor/review";
-import { pendingHost } from "../src/editor/review-host";
+import { changeReview } from "../src/editor/change-review";
+import { pendingHost, changeHost } from "../src/editor/review-host";
 import { pending, pendingTab } from "../src/editor/talk-pending";
 import { TRACE, aiWrote, traceMarks } from "../src/editor/trace-mark";
 import { anchorsIn } from "../src/editor/anchor-field";
@@ -19,6 +20,7 @@ import { takeUndo } from "../src/editor/task-undo";
 import { makeKeymap } from "../src/editor/keys";
 import { attachPreview } from "../src/editor/widget";
 import { closedTask, taskMarks, taskRev } from "../src/editor/task-marks";
+import { movedText } from "../src/editor/anchor-back";
 import { talkAnchors, talkLives } from "../src/editor/talk-anchors";
 import { TaskWatch, shownTask, taskDecorations } from "../src/editor/task-view";
 import { makeSelGuard, selHold, selTarget } from "../src/editor/sel-guard";
@@ -74,7 +76,10 @@ export function setup() {
   };
   /** Other notes of the vault, by path (a test puts them in): where a quoted sentence stands is read from them. */
   const notes = new Map<string, string>(), reads: string[] = [];
+  /** The cards of documents, by the link to the document. */
+  const cards = new Map<string, string>();
   const tasks = new TaskService({
+    cardName: link => cards.get(link) ?? "",
     readNote: async path => { reads.push(path); return notes.get(path) ?? null; },
     historyIo: {
       readAll: async () => new Map(hist.files),
@@ -110,7 +115,7 @@ export function setup() {
   const field = makeGhostField(plugin as never), stays = makeStays({ on: () => s.enabled, answerAt: plugin.answerAt }, field);
   const keys = makeKeymap(plugin as never, field); // sets acceptNow (Tab) and dismissNow (Esc)
   const host = { get: (id: number) => tasks.board.get(id), attach: (v: EditorView) => tasks.attach(v), detach: (v: EditorView) => tasks.detach(v), seen: (m: Parameters<TaskService["seen"]>[0], d: Parameters<TaskService["seen"]>[1]) => tasks.seen(m, d),
-    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), untake: (id: number) => tasks.stash.untake(id), retake: (id: number) => tasks.stash.retake(id), stands: (s: { talk: number; on: readonly string[]; off: readonly string[] }) => tasks.talks.stands(s.talk, s.on, s.off), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "", look: (id: number) => look(tasks, id) };
+    lost: (ids: number[], v: EditorView) => tasks.lost(ids, v), untake: (id: number) => tasks.stash.untake(id), retake: (id: number) => tasks.stash.retake(id), stands: (s: { talk: number; on: readonly string[]; off: readonly string[]; puts?: Readonly<Record<string, string>> }) => tasks.talks.stands(s.talk, s.on, s.off, s.puts), restore: (v: EditorView) => tasks.restore(v), noteOf: (st: EditorState) => paths.get(st.facet(noteKey)) ?? "", look: (id: number) => look(tasks, id) };
   const guard = makeSelGuard({ on: () => guardOn.value, trigger: () => s.askTrigger });
   const guardOn = { value: true };
 
@@ -119,7 +124,7 @@ export function setup() {
     const key = {};
     paths.set(key, note);
     const v = {
-      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, talkLives.of(id => !!tasks.talks.get(id)), takeUndo, talkUiExt(id => tasks.board.get(id)?.talk), guard, keys, anchors(), stays, review(plugin, field, stays), pending(pendingHost(() => tasks)), traceMarks(traces)] }),
+      state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), noteKey.of(key), field, taskMarks, closedTask, taskRev, talkAnchors, movedText, talkLives.of(id => !!tasks.talks.get(id)), takeUndo, talkUiExt(id => tasks.board.get(id)?.talk), guard, keys, anchors(), stays, review(plugin, field, stays), changeReview(plugin, field, stays, changeHost(() => tasks)), pending(pendingHost(() => tasks)), traceMarks(traces)] }),
       composing: false, dom: { isConnected: true, closest: () => null, querySelector: () => null }, dispatches: 0, key,
       dispatch(...specs: (TransactionSpec | Transaction)[]) {
         v.dispatches++;
@@ -128,7 +133,7 @@ export function setup() {
         v.state = tr.state;
         // what the editor's trace plugin does (editor/trace-mark.ts): AI wrote in → its record
         const w = tr.annotation(aiWrote), had = anchorsIn(start);
-        if (w) for (const id of anchorsIn(tr.state).keys()) if (id.startsWith(TRACE) && !had.has(id)) traces.wrote(view, w, id.slice(TRACE.length));
+        if (w) for (const id of anchorsIn(tr.state).keys()) if (id.startsWith(TRACE) && !had.has(id)) traces.wrote(view, w, id.slice(TRACE.length), tr);
         watch.update({ startState: start, state: v.state, docChanged: tr.docChanged });
       },
       focus() {},
@@ -177,7 +182,7 @@ export function setup() {
     };
     return e;
   }
-  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn, pic, may, hist, traces, goneNotes, notes, reads };
+  return { tasks, sent, editor, plugin, s, taken, failures: () => failures, paths, guardOn, pic, may, hist, traces, goneNotes, notes, cards, reads };
 }
 import { Facet } from "@codemirror/state";
 export const noteKey = Facet.define<object, object>({ combine: v => v[0] ?? {} });

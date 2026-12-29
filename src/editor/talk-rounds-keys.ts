@@ -5,6 +5,7 @@ import { pickItems } from "../tasks/pick";
 import { isHelp, typedKey } from "./ime";
 import { focusIn } from "./talk-focus";
 import { keptCount, pickKey, pickingOf, setPicking } from "./talk-pick";
+import { pickOption } from "./talk-options";
 import { foldTalk } from "./talk-ui";
 import { removeByKey } from "./talk-remove";
 import { dropPending, pendingField, setPending } from "./talk-pending";
@@ -17,6 +18,7 @@ const VIM_KEYS: Record<string, string> = { h: "ArrowLeft", j: "ArrowDown", k: "A
 export function onKey(c: Ctx, e: KeyboardEvent, redraw: (v: TalkView) => void) {
   if (e.isComposing) return; // an input method is still choosing: its keys are not ours
   const { host, talk, dom } = c, v = host.view(talk);
+  if (/^[1-4]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && pickOption(c, +e.key - 1)) { e.preventDefault(); e.stopPropagation(); return; }
   const answers = v.rounds.map((r, i) => (r.asked ? -1 : i)).filter(i => i >= 0), held = v.held.map(h => h.id);
   const cur = onHeld.get(talk), hi = cur === undefined ? -1 : held.indexOf(cur), picked = v.rounds.findIndex(r => r.shown);
   const typed = typedKey(e), plain = !e.ctrlKey && !e.metaKey && !e.altKey;

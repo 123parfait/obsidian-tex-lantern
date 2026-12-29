@@ -40,3 +40,6 @@ export function commandOf(s: Holder, id: string, model: string): string {
   // A path from before the programs had one each: kept when it is this program's
   return programIn(s.aiCommand).startsWith(id === "acp" ? model || "gemini" : id) ? s.aiCommand : "";
 }
+
+/** A saved list of texts by name read back safely (keys, the model 「复核」 asks, by AI): what is not a text is left out. */
+export const textsBy = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries(Object.assign({}, v)).filter((e): e is [string, string] => typeof e[1] === "string"));

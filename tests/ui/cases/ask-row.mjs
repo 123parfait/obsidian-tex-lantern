@@ -1,4 +1,4 @@
-// The row of words under the request box: 会读 range, thinking, 发送预览, and what is really sent.
+// The row of words under the request box: 笔记范围 range, thinking, 发送预览, and what is really sent.
 // variants: zh en
 import { start } from "../kit.mjs";
 const { page, L, sleep, eq, EN, finish } = await start("plugin", { width: 790, height: 560 });
@@ -10,10 +10,10 @@ await page.keyboard.type(";;;"); await sleep(150);
 eq("request open with the row under it", [(await L("q", ".tl-askbox-ref")).length, (await L("q", ".tl-askbox-think"))[0], (await L("q", ".tl-askbox-sent")).length], [1, EN ? "Thinking · Auto ⌄" : "思考 · 自动 ⌄", 1]);
 await page.keyboard.type("为什么成立"); await sleep(80);
 const ref0 = (await L("q", ".tl-askbox-ref"))[0];
-eq("auto label: 会读：自动（先这一篇）", ref0, EN ? "Reads: auto (this note first) ⌄" : "会读：自动（先这一篇） ⌄");
+eq("auto label: 笔记范围：自动（先这一篇）", ref0, EN ? "Notes: auto (this note first) ⌄" : "笔记范围：自动（先这一篇） ⌄");
 await page.keyboard.down("Alt"); await page.keyboard.press("ArrowDown"); await page.keyboard.up("Alt"); await sleep(80);
 const rows = await page.evaluate(() => [...document.querySelectorAll(".menu .menu-item")].map(e => e.textContent));
-eq("Alt+↓: the 会读 menu alone (4 ranges, 先问我 / 不用问, + the AI-off words, no thinking in it), auto ticked", [rows.length, rows[0].startsWith("✓")], [9, true]);
+eq("Alt+↓: the 笔记范围 menu alone (4 ranges, 先问我 / 不用问, + the AI-off words, no thinking in it), auto ticked", [rows.length, rows[0].startsWith("✓")], [9, true]);
 await page.shot("scope-menu");
 await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await sleep(80);
 const ref1 = (await L("q", ".tl-askbox-ref"))[0];
@@ -43,7 +43,7 @@ await page.shot("after");
   for (const w of [560, 400, 300, 220, 170]) { await width(w + "px"); eq(`${w} px wide: one line, 发送 and × at its end`, await row(), fine); await page.shot("narrow-" + w); }
   await page.click(".tl-askbox-more"); await sleep(150);
   const under = await page.evaluate(() => [...document.querySelectorAll(".menu .menu-item")].map(e => e.textContent));
-  eq("what gave way is under ···: 会读, 思考, 发送预览", (EN ? ["Reads · ", "Thinking · ", "Preview"] : ["会读 · ", "思考 · ", "发送预览"]).map(x => under.some(y => y.includes(x))), [true, true, true]);
+  eq("what gave way is under ···: 笔记范围, 思考, 发送预览", (EN ? ["Notes · ", "Thinking · ", "Preview"] : ["笔记范围 · ", "思考 · ", "发送预览"]).map(x => under.some(y => y.includes(x))), [true, true, true]);
   await page.keyboard.press("Escape"); await sleep(100);
   await width("260px"); await page.evaluate(() => { document.activeElement.blur(); }); await sleep(100); await L("cur", 3); await sleep(300);
   eq("the cursor somewhere else: 还没发 does not push them out", [await row(), (await L("q", ".tl-askbox-back")).length], [fine, 1]);

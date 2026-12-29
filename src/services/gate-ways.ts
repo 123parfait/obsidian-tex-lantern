@@ -6,8 +6,9 @@ import { clearKept } from "../editor/talk-pick";
 import { dropPending } from "../editor/talk-pending";
 import { T } from "../i18n";
 import { answerOf } from "../tasks/types";
-import { FreshGate, type OtherAsk } from "./fresh-gate";
+import { FreshGate } from "./fresh-gate";
 import { redoRound } from "./redo";
+import type { SourceFinder } from "./source-find";
 import type { TaskService } from "./task-service";
 import type { MayPut } from "./task-talks";
 
@@ -22,9 +23,15 @@ function redo(t: TaskService, view: EditorView | null, talk: number, round: numb
 
 export const gateOf = (t: TaskService) => {
   const task = (id: number) => { const x = t.board.get(id); return x && { x, r: t.talks.roundOf(x.talk, id, answerOf(x)) }; };
-  return new FreshGate({ get sources() { return t.sources; }, ask: a => { t.host.askStale?.(a); }, canAsk: () => !!t.host.askStale, get askOther() { const h = t.host; return h.askOther && ((a: OtherAsk) => h.askOther?.(a)); }, roundOf: id => task(id)?.r, keptOf: id => t.kept.all().find(k => k.id === id)?.rests,
+  return new FreshGate({ get sources() { return t.sources; }, ask: a => { t.host.askStale?.(a); }, canAsk: () => !!t.host.askStale, roundOf: id => task(id)?.r, keptOf: id => t.kept.all().find(k => k.id === id)?.rests,
     redo: (view, id) => { const a = task(id); if (a?.r) redo(t, view, a.x.talk, t.talks.get(a.x.talk)?.rounds.indexOf(a.r) ?? -1); } });
 };
+
+/** 「用 88 ℃」 pressed: the round has it from then on, and is drawn again wherever it shows. */
+export function withUse(s: SourceFinder, t: TaskService): SourceFinder {
+  s.use = (all, these) => { const talk = t.talks.use(all, these); if (talk !== undefined) t.places.redraw(talk); };
+  return s;
+}
 
 /** A round of a discussion, from wherever it is put in. `view` = where it goes; its own place may be in another note. */
 export const mayPut = (t: TaskService, home: (view: EditorView, talk: number) => EditorView | null = v => v): MayPut => (view, talk, round, text, again) => {

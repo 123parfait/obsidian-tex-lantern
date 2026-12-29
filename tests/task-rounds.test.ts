@@ -61,7 +61,7 @@ await (async () => {
     await new Promise(r => setTimeout(r, 30));
     eq("round: nothing is sent by typing", sent.length, 1);
     eq("round: Tab asks for the next version", [e.tab(), sent.length, sent[1].how.kind], [true, 2, "quick"]);
-    eq("round: the discussion so far and what is said now go along (a quick one takes no part of the note)", [sent[1].prompt.includes("\\hat y"), sent[1].prompt.includes("换成标幺值"), sent[1].prompt.includes("# 损失函数"), sent[1].prompt.includes("均方误差公式"), /new version of that answer in full/.test(sent[1].prompt)], [true, true, false, true, true]);
+    eq("round: the discussion so far and what is said now go along (with the lines right around it)", [sent[1].prompt.includes("\\hat y"), sent[1].prompt.includes("换成标幺值"), sent[1].prompt.includes("# 损失函数"), sent[1].prompt.includes("均方误差公式"), /new version of that answer in full/.test(sent[1].prompt)], [true, true, true, true, true]);
     eq("round: what you typed is part of the request now", [e.doc.slice(e.marks[0].from, e.marks[0].to), e.marks[0].base, e.ghost?.id, /在改/.test(e.ghost?.hint ?? "")], [first + ";;换成标幺值", undefined, "task-run", true]);
     eq("round: Esc while it changes stops that change only, the answer is back", [e.esc(), sent[1].stopped, tasks.board.list()[0].state, e.ghost?.id, e.ghost?.insert.includes("\\hat y")], [true, 1, "ready", "task", true]);
     // a deep change on the same answer
