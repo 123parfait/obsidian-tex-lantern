@@ -15,7 +15,7 @@ eq("a minus, a number, one formula in a sentence: words", ["-3 ℃", "3.5 g", "$
 
 const answer = "萃取率 21%。", mark = (is: Mark["is"], more = {}): Mark => ({ from: 4, to: 7, is, ...more });
 eq("all found: nothing said", answerWords({ answer, marks: [mark("source", { ids: [1] })], sources: [] }), { warn: [], says: [] });
-eq("found nowhere: said, in orange", answerWords({ answer, marks: [mark("number")] }).warn, ["AI 写的 21% 在笔记里找不到"]);
+eq("found nowhere: said, in orange", answerWords({ answer, marks: [mark("number")] }).warn, ["读过的笔记里没找到 21%"]);
 eq("a quote that was not found", answerWords({ answer, marks: [mark("lost")] }).warn.length, 1);
 eq("common knowledge: told quietly", answerWords({ answer, marks: [mark("known")] }), { warn: [], says: ["数字来自常识，没对照过"] });
 

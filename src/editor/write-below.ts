@@ -1,4 +1,4 @@
-// Writing on under a discussion box, or an answer of AI that shows (user 12-27: a click on the empty space below it did nothing, the way there was the
+// Writing on under a discussion box, a request not sent yet, or an answer of AI that shows (user 12-27: a click on the empty space below it did nothing, the way there was the
 // lantern's line and then Enter). A click there, or ↓ while AI thinks, goes to the next line. Where the box is under the
 // note's last line, an empty line is made for it, and goes again when you leave it without a word: a click changes nothing.
 import { type Extension, StateEffect, StateField, Transaction } from "@codemirror/state";
@@ -27,14 +27,14 @@ export function writeBelow(view: EditorView, pos: number) {
 
 /** Its box, or its answer, at the note's last line, when the click was below it. */
 function boxAbove(view: EditorView, y: number): boolean {
-  const boxes = Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".tl-talk.is-open, .tl-ans, .tl-ans-line")), last = boxes[boxes.length - 1];
+  const boxes = Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".tl-talk.is-open, .tl-ans, .tl-ans-line, .tl-askbox")), last = boxes[boxes.length - 1];
   return !!last && y > last.getBoundingClientRect().bottom && view.state.doc.lineAt(view.posAtDOM(last)).number === view.state.doc.lines;
 }
 
 export const writeOnBelow = (): Extension => [madeLine,
   EditorView.domEventHandlers({
     mousedown: (e, view) => {
-      if (e.button !== 0 || e.shiftKey || view.state.readOnly || (e.target as HTMLElement).closest?.(".tl-talk") || !boxAbove(view, e.clientY)) return false;
+      if (e.button !== 0 || e.shiftKey || view.state.readOnly || (e.target as HTMLElement).closest?.(".tl-talk, .tl-askbox") || !boxAbove(view, e.clientY)) return false;
       e.preventDefault();
       writeBelow(view, view.state.doc.length);
       return true;

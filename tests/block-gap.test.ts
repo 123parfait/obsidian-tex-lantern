@@ -34,3 +34,4 @@ await (async () => {
   k.tasks.put(e.v as never, talk);
   eq(";;; put into the note after words: the same", [e.doc, e.anchors.map(a => e.doc.slice(a.from, a.to))], ["想清楚。\n\n" + FLOW, [FLOW]]);
 })();
+eq("0.5.5: a line under a drawing that names its numbers from nowhere is not the start of your sentence", [gap(FLOW + "\n\n这些数字没有来源：90", "前。", "后。"), gap("看图：\n\n" + FLOW + "\n\n就这样", "", "后。"), gap("用 ``` 包起来", "", "后。")], [["\n\n", "\n\n"], ["", "\n\n"], ["", ""]]);

@@ -1,5 +1,5 @@
 // Stage 3 S9: the selection toolbar on an AI answer (design baseline 1.0, "选中就地改"; order text → tables → AI
-// answers → formulas, formulas in 0.5.4). Words of an answer selected with the mouse, or by a long press on a phone:
+// answers → formulas, formulas in 0.5.5). Words of an answer selected with the mouse, or by a long press on a phone:
 // a small bar right above them, the same look as the bar in the note. ✦ = asks AI (only when you press it).
 // A selection that lies wholly inside a formula gets no bar (its own bar comes with formula editing).
 import { T } from "../i18n";

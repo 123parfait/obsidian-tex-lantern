@@ -22,6 +22,7 @@ import { closedTask, openTask } from "./task-marks";
 import { tookAt } from "./task-undo";
 import { makeTaskKeys } from "./task-keys";
 import { takeRewrite } from "./review-host";
+import { takeChange } from "./change-review";
 import { aiWrote } from "./trace-mark";
 /** How many times the "Tab jumps to the next spot" note is shown after taking a template. */
 const SLOT_TIP_TIMES = 3;
@@ -68,10 +69,11 @@ function specialTab(ctx: KeyCtx, view: EditorView, s: Suggestion): boolean | nul
   if (s.id === "task-box") return taskKeys.boxTab(view, s); // its discussion box is open: Tab takes the chosen answer there
   if (s.id === "ai-wait" || s.id === "task-run" || s.id === "task-queue") return true; // AI is still writing: Tab waits for the whole answer
   // ";;" with nothing asked yet: Tab has nothing to send (it must not indent the line either)
-  // AI lacks something found outside the range (会读): Tab lets it read that
+  // AI lacks something found outside the range (笔记范围): Tab lets it read that
   if (s.id === "task-need" && s.task !== undefined) { const t = plugin.tasks.board.get(s.task); if (t) plugin.tasks.needs.act(t.talk, true); return true; }
   if (s.id === "task" && !s.insert) return true; // AI changed nothing
-  if (s.id === "ask-here" || s.id === "ask-long" || s.id === "task-change" || s.id === "task-ask") return true; // a question from AI is never put into the note
+  if (s.id === "ask-here" || s.id === "ask-long" || s.id === "task-change") return true;
+  if (s.id === "task-ask") return taskKeys.askTab(view, s); // a question from AI is never put into the note
   // AI is not on: Tab opens its setup (it used to indent the line); AI off in this folder: Tab does nothing
   if (s.id === "ask-off") { plugin.openAiSetup(); return true; }
   if (s.id === "ask-off-here") return true;
@@ -99,7 +101,9 @@ function putIn(ctx: KeyCtx, view: EditorView, s: Suggestion, g: Ghost | null): b
   const boxes = stopsAfter(text, at).map(p => s.from + p);
   // AI rewrote selected text: the changes you see go in. All of them put back = as Esc
   if (s.changes) return takeRewrite(view, plugin.tasks, s) || plugin.dismissNow(view);
-  // …but one with a table goes in as a whole: numbers of yours it changes are named first (services/number-gate.ts)
+  // …a table or a drawing: it goes over the one there, as drawn
+  if (s.thing) return takeChange(view, s.thing);
+  // …but one with a table among other words goes in as a whole: numbers of yours it changes are named first (services/number-gate.ts)
   if (s.drop && s.task !== undefined && !s.math && !plugin.tasks.numbers.pass({ old: view.state.sliceDoc(s.from, s.drop.from), neu: text, asked: plugin.tasks.board.get(s.task)?.asking ?? "", r: s.taskUi?.rests }, () => putIn(ctx, view, s, g), () => view.focus())) return true;
   // The request typed for selected text goes first, outside undo: one Ctrl+Z then gives back the text alone
   if (s.drop) view.dispatch({ changes: s.drop, annotations: Transaction.addToHistory.of(false) });

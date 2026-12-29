@@ -3,8 +3,9 @@
 // where AI is off; the files sit in the plugin's own folder (one per note) and are never read into a prompt from here.
 import { History, KeptTalk } from "../discuss/history";
 import { type KeptAdopt, exportText, readExport, readExportAdopts, readFile } from "../discuss/history-format";
+import { settleRounds } from "../discuss/last-wins";
 import { carryRounds } from "../discuss/round-merge";
-import { type ClashChoice, type ImportPlan, copyKey, importPlan } from "../discuss/history-merge";
+import { type ClashChoice, type ImportPlan, importPlan, takeImport } from "../discuss/history-merge";
 import { keptIn } from "../editor/talk-pick";
 import { forgetAllReviews } from "../editor/review-keep";
 
@@ -130,8 +131,8 @@ export class TaskHistory extends OpenTalks {
       note: t.note, paths, source: opener?.source ?? before?.source ?? "", seen: t.seen,
       ...(opener?.boxed || before?.boxed ? { boxed: true } : {}),
       ...(this.floating(talk) ? placed(before?.place) : placed(placeNow(this.d.placeOf?.(talk)) ?? before?.place)),
-      ...(this.floating(talk) && before?.lost ? { lost: true } : {}), ...(before?.title ? { title: before.title } : {}),
-      rounds: carryRounds(t.rounds.map(({ task: _asked, ...r }) => r), before?.rounds ?? []), ...(before?.extra ? { extra: before.extra } : {}),
+      ...(this.floating(talk) && before?.lost ? { lost: true } : {}), ...(before?.title ? { title: before.title } : {}), ...(before?.titleAt ? { titleAt: before.titleAt } : {}),
+      rounds: settleRounds(carryRounds(t.rounds.map(({ task: _asked, ...r }) => r), before?.rounds ?? []), before?.rounds ?? []), ...(before?.extra ? { extra: before.extra } : {}),
       ...(t.pick !== undefined ? { pick: t.pick } : {}),
       ...picksOf(t.rounds, keptIn(talk)),
       // Not looked at yet: an answer in its box, or the answer of its request (its 灯痕 stays "new" after a restart)
@@ -188,14 +189,7 @@ export class TaskHistory extends OpenTalks {
    * (one open now is never replaced under you: the file's copy is kept next to it). Returns how many were written.
    */
   importApply(plan: ImportPlan, choose: (i: number) => ClashChoice): number {
-    let n = 0;
-    const put = (t: KeptTalk) => { if (this.store.put(t, true)) n++; }, renamed = new Map<string, string>();
-    plan.fresh.forEach(put);
-    plan.clash.forEach(({ theirs }, i) => {
-      const c = choose(i);
-      if (c === "theirs" && !this.live(theirs.key)) put(theirs);
-      else if (c !== "mine") { const key = copyKey(theirs.key, k => !!this.store.get(k)); renamed.set(theirs.key, key); put({ ...theirs, key }); }
-    });
+    const { n, renamed } = takeImport(plan, choose, { put: t => this.store.put(t, true), has: k => !!this.store.get(k), live: k => this.live(k) });
     this.store.mergeAdopts(this.importAdopts, renamed, true); // 两份都留: what the copy wrote in points at the copy
     this.importAdopts = [];
     this.saveSoon(true); this.d.refind?.();

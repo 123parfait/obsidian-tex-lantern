@@ -1,6 +1,9 @@
 // Pictures of the vault for a deep request: found by their link the way Obsidian finds them, read from disk, and
 // made smaller when a side is longer than LONG_SIDE (nothing is downloaded, nothing is written into the vault).
 // Also which AI can see pictures (found out by the Check button, or by a refusal) and what pictures cost with it.
+import { cardNameOf } from "./card-face";
+import { drawingHost } from "./drawings";
+import { papersIn } from "./find-host";
 import type { AiPick } from "../ai/which";
 import { noteTrouble } from "../platform/trouble";
 import type { App, TFile } from "obsidian";
@@ -57,6 +60,10 @@ export function pictureHost(getApp: () => App, settings: () => CoachSettings, sa
   };
 
   return {
+    drawings: drawingHost(getApp), // the ones AI makes (0.5.5)
+    cardName: (link: string, note: string) => cardNameOf(getApp(), link, note),
+    papers: (note: string, scope: string) => papersIn(getApp(), note, scope),
+    noteName: (path: string, note: string) => { const f = getApp().vault.getFileByPath(path); return f ? getApp().metadataCache.fileToLinktext(f, note) : path.replace(/\.md$/i, ""); },
     async loadPictures(note: string, embeds: readonly Embed[]): Promise<AskImage[]> {
       const out: AskImage[] = [];
       for (const e of embeds) {

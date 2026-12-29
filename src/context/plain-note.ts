@@ -87,6 +87,19 @@ function marksAt(t: string, i: number, from: number, end: number): number {
 /** A quoted sentence as it is shown: without the marks, on one line. */
 export const shownQuote = (quote: string) => plainNote(quote).text.replace(/\s+/g, " ").trim();
 
+/** Signs of a formula as you read them. */
+const SIGNS: [RegExp, string][] = [
+  [/\\(?:text|mathrm|mathbf|mathit|operatorname)\s*\{([^{}]*)\}/g, "$1"], [/\\(?:left|right)\b\s*/g, ""], [/\\[,;:! ]|\\q?quad\b|~/g, " "], [/\^\s*(?:\{\s*\\circ\s*\}|\\circ(?![a-z]))/g, "°"],
+  ...([["pm", "±"], ["mp", "∓"], ["times", "×"], ["cdot", "·"], ["leq?", "≤"], ["leqslant", "≤"], ["geq?", "≥"], ["geqslant", "≥"], ["neq?", "≠"], ["approx", "≈"], ["simeq", "≃"], ["sim", "~"], ["mu", "μ"], ["sigma", "σ"], ["alpha", "α"], ["beta", "β"], ["gamma", "γ"], ["Delta", "Δ"], ["Omega", "Ω"], ["to", "→"], ["rightarrow", "→"]] as const)
+    .map(([w, s]): [RegExp, string] => [new RegExp(`\\\\${w}(?![A-Za-z])`, "g"), s]),
+];
+/** …for you to read: a row of a table with its bars ("5 | 10.4", not "5 10.4"), "10.2 ± 0.27" for "10.2 \\pm 0.27". Only shown so, never compared. */
+export function quoteToRead(quote: string): string {
+  const row = quote.trim(), cells = row.startsWith("|") && !row.includes("\n") ? row.replace(/^\||\|$/g, "").split("|").map(shownQuote).filter(Boolean) : null;
+  const up = (t: string) => t.replace(/\^(?:\{([-−+]?\d+)\}|(\d))/g, (_: string, a?: string, b?: string) => [...(a ?? b ?? "")].map(c => "⁰¹²³⁴⁵⁶⁷⁸⁹"["0123456789".indexOf(c)] ?? (c === "+" ? "⁺" : "⁻")).join(""));
+  return up(SIGNS.reduce((t, [re, to]) => t.replace(re, to), cells ? cells.join(" | ") : shownQuote(quote))).replace(/ {2,}/g, " ").trim();
+}
+
 /** A note made ready to look sentences up in (once, for all of them). */
 export interface NoteText { md: string; plain: PlainNote; folded: Folded }
 export const readyNote = (md: string): NoteText => { const plain = plainNote(md); return { md, plain, folded: fold(plain.text) }; };
@@ -96,7 +109,8 @@ export const readyNote = (md: string): NoteText => { const plain = plainNote(md)
  * something by itself (or is a whole line of its own); without that it is no evidence, wherever it stands.
  */
 export function quoteInNote(n: NoteText, quote: string): { at: { from: number; to: number }[]; enough: boolean } {
-  const words = shownQuote(quote), { text, at } = n.plain, found = findQuote({ text }, words, n.folded);
+  // (compared with its line breaks: "pres-\nently" is one word only there)
+  const words = shownQuote(quote), { text, at } = n.plain, found = findQuote({ text }, plainNote(quote).text, n.folded);
   const whole = (f: { from: number; to: number }) => {
     const a = text.lastIndexOf("\n", f.from - 1) + 1, b = text.indexOf("\n", f.to), rest = text.slice(a, f.from) + text.slice(f.to, b < 0 ? text.length : b);
     return !/[\p{L}\p{N}]/u.test(rest);

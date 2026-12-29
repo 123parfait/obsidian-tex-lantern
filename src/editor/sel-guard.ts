@@ -15,6 +15,7 @@ import { DEFAULT_TRIGGER, countChars, startsRequest } from "../context/request-l
 import { openBoxFor } from "./ask-box";
 import { mayTakeSelectionKey } from "./guard";
 import { clearEffect, setEffect, suggestOpen } from "./state";
+export type { SelRange } from "./table-pick";
 
 /** Texts here name Tab and Esc: shown as the keys you chose, or as the ✓ / ✕ buttons on a phone. */
 const T = (zh: string, en: string) => withKeys(plainT(zh, en));

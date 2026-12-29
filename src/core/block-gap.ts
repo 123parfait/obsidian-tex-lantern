@@ -6,6 +6,8 @@ const TABLE = /^\s*\|/;
 const STARTS = /^\s{0,3}(?:\||`{3,}|~{3,}|\$\$|>|#{1,6}\s|(?:[-*+]|\d{1,9}[.)])\s+\S)/;
 /** The last line of such a block (a closing ``` or $$ stands alone). */
 const ENDS = /^\s*(?:\||`{3,}\s*$|~{3,}\s*$|.*\$\$\s*$|>|#{1,6}\s|(?:[-*+]|\d{1,9}[.)])\s+\S)/;
+/** Words after a drawing or code (0.5.5: the line that names its numbers from nowhere): not the start of your sentence. */
+const UNDER = /^\s{0,3}(?:`{3,}|~{3,})[^\n]*\n(?:[^]*\n)?\s{0,3}(?:`{3,}|~{3,})\s*\n/m;
 /** Only the sign of a list item, a to-do or a quote so far, or a row of a table: what goes in belongs to it. */
 const HELD = /^\s*(?:(?:>\s*)*(?:(?:[-*+]|\d{1,9}[.)])\s+(?:\[.\]\s*)?)?$|\|)/;
 
@@ -18,6 +20,6 @@ export function blockGap(text: string, at: Around): { lead: string; tail: string
   const inText = !!at.before.trim();
   if (!first || (inText && HELD.test(at.before))) return { lead: "", tail: "" };
   const lead = inText ? (STARTS.test(first) ? "\n\n" : "") : TABLE.test(first) && at.prev?.trim() ? "\n" : "";
-  const tail = at.after.trim() ? (ENDS.test(last) ? "\n\n" : "") : TABLE.test(last) && at.next?.trim() ? "\n" : "";
+  const tail = at.after.trim() ? (ENDS.test(last) || UNDER.test(text) ? "\n\n" : "") : TABLE.test(last) && at.next?.trim() ? "\n" : "";
   return { lead, tail };
 }

@@ -5,5 +5,6 @@ import { intents } from "./intents";
 import { markdown } from "./markdown";
 import { math } from "./math";
 import { practice } from "./practice";
+import { quickType } from "./quick-type";
 
-export const FOUND = [fix, formulaGuess, intents, markdown, math, practice];
+export const FOUND = [fix, formulaGuess, intents, markdown, math, practice, quickType];

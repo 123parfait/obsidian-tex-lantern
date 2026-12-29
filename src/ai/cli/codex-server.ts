@@ -4,6 +4,7 @@
 // goes on the web, no sub-agents, none of your MCP servers. Measured with a stand-in model server: the fixed part of a
 // request fell from about 37,000 to about 3,600 characters (~10k → ~1k tokens). The pool (warm-pool.ts) makes it
 // plainer, or falls back to one `codex exec` per request, when a Codex version refuses any of this.
+import { SYSTEM } from "../system-line";
 import { noteTrouble } from "../../platform/trouble";
 import { ChildProcess, node } from "../../platform/node";
 import { platform } from "../../platform";
@@ -15,7 +16,7 @@ import { CODEX_FLOOR, CODEX_OFF, agentsRefused, userMcpServers, withoutAgents } 
 import { onText } from "./on-text";
 
 /** What every request starts with, in place of Codex's own agent instructions. */
-export const CODEX_INSTRUCTIONS = "You write Markdown and LaTeX for notes in Obsidian. Reply with exactly what the user's message asks for and nothing else. Never use tools.";
+export const CODEX_INSTRUCTIONS = SYSTEM;
 
 /** Second line of an isolated conversation (Codex wants one there). */
 const NO_TOOLS_HERE = "Answer directly: there are no tools in this conversation.";

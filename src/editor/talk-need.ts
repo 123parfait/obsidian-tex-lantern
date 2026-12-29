@@ -1,4 +1,4 @@
-// Under AI's 「还缺：…」 (「会读」 layer 2, user 12-22): what was found for it on this computer outside the range you
+// Under AI's 「还缺：…」 (「笔记范围」 layer 2, user 12-22): what was found for it on this computer outside the range you
 // chose, and whether AI may read it: the chip of the request box (「＋ 带上「X」再答」: one click and AI goes on), 先看看
 // (opens that note there, in a new tab), 不带，直接答, and 「这个笔记库以后都不用问」.
 // Keys: ↑ from the empty line to ask in, ← → from one to the other, Enter does it, Esc (or ↓) back to the line.

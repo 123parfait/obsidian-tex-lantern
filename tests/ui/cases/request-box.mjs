@@ -74,9 +74,9 @@ eq("16 Shift+Enter is a new line in the question", (await box())?.text, "第一�
 await press("Tab"); eq("17 Tab moves to the row, does not send", [(await L("sent")).length, (await L("focusCls")).includes("tl-askbox-kind")], [0, true]);
 await press("ArrowDown"); eq("row ↓ on 插入/提问 switches it", (await box())?.deep, true);
 await press("ArrowRight"); eq("row → to 参考", (await L("focusCls")).includes("tl-askbox-ref"), true);
-await press("ArrowDown"); eq("row ↓ on 参考 takes the next range", (await L("q", ".tl-askbox-ref"))[0], "会读：这一篇 ⌄");
+await press("ArrowDown"); eq("row ↓ on 参考 takes the next range", (await L("q", ".tl-askbox-ref"))[0], "笔记范围：这一篇 ⌄");
 await press("Enter"); eq("row Enter opens the 参考 menu (Obsidian menu, ticked)", (await L("menu")).find(t => t.startsWith("✓")), "✓ 这一篇");
-await press("ArrowDown"); await press("Enter"); eq("menu ↓ Enter picks", (await L("q", ".tl-askbox-ref"))[0], "会读：这个文件夹 · 这一篇 ⌄");
+await press("ArrowDown"); await press("Enter"); eq("menu ↓ Enter picks", (await L("q", ".tl-askbox-ref"))[0], "笔记范围：这个文件夹 · 这一篇 ⌄");
 eq("…the keys are back on 参考", (await L("focusCls")).includes("tl-askbox-ref"), true);
 await press("ArrowRight"); await press("ArrowDown"); eq("row ↓ on 思考: 自动 → 快", (await L("q", ".tl-askbox-think"))[0], "思考 · 快 ⌄");
 await press("Enter"); eq("Enter on 思考 opens its menu", (await L("menu")).length, 3);

@@ -6,7 +6,8 @@ const { page, L, sleep, eq, EN, PHONE, shot, finish } = await start("plugin", ph
 const NOW = Date.UTC(2026, 11, 27, 22, 17), H = 3600e3, win = (minutes, left, at, of = "", day = false) => ({ minutes, of, left, resets: { at, day } });
 const press = async (...ks) => { for (const k of ks) { await page.keyboard.press(k); await sleep(60); } };
 const text = sel => page.evaluate(s => [...document.querySelectorAll(s)].map(e => e.innerText.replace(/\s*\n\s*/g, " ").trim()), sel);
-const card = async () => (await text(".tl-quota"))[0] ?? null;
+// (opened from the light's menu it begins with 「返回」; by a command, as on the phone, it has none)
+const card = async () => { const t = (await text(".tl-quota"))[0]; if (t !== undefined && /^(返回|Back) /.test(t) === !!PHONE) return "no or a wrong way back: " + t; return t?.replace(/^(返回|Back) /, "") ?? null; };
 const height = () => page.evaluate(() => Math.round(document.querySelector(".tl-quota").getBoundingClientRect().height));
 const open = async () => { if (PHONE) await L("cmd", "quota"); else { await page.click(".tl-light"); await sleep(150); await press("ArrowDown", "ArrowDown", "ArrowDown", "Enter"); } await sleep(120); };
 const W = { claude: { kind: "windows", windows: [win(300, 68, NOW + 83 * 60e3), win(10080, 82, NOW + 58.72 * H)] }, codex: { kind: "windows", windows: [win(300, 12, NOW + 38 * 60e3), win(10080, 64, NOW + 112.2 * H)] } };

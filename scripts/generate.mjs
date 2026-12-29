@@ -1,5 +1,6 @@
 // Files made from folders, so that a new part of the plugin only needs its own files (two people adding two things
 // never edit the same list). npm test, npm run build and npm run test:ui run this first; CI runs it with --check.
+// styles.css goes into the release only, like main.js: it is not kept in git, so --check has nothing to compare.
 //   styles.css            all of src/styles/*.css, in the order of their names (a later file wins over an earlier one)
 //   src/features/list.ts  every folder in src/features (its index.ts exports the Feature, named like the folder)
 // Nothing is looked up while the plugin runs: what is in the folders is written into the code here, before the build.
@@ -25,6 +26,6 @@ const check = process.argv.includes("--check");
 let stale = false;
 for (const [file, text] of [["styles.css", styles()], ["src/features/list.ts", features()]]) {
   if (existsSync(join(root, file)) && read(file) === text) continue;
-  if (check) { stale = true; console.error(`${file} is not up to date: run npm run generate and commit it`); } else { writeFileSync(join(root, file), text); console.log("written: " + file); }
+  if (check && file !== "styles.css") { stale = true; console.error(`${file} is not up to date: run npm run generate and commit it`); } else { writeFileSync(join(root, file), text); console.log("written: " + file); }
 }
 if (stale) process.exit(1);

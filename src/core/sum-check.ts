@@ -9,7 +9,7 @@ import { belong, counted, fitted, goesBy, isSpan, ofMany } from "./spans";
 import { HOW_MANY, UNIT, combined, convert, isCounter, isHowMany, powers, sameUnit, unitOf, withEach } from "./units";
 
 /** What it came to: how it is shown, the result, and the numbers that went in. bad = why it does not count. */
-export type SumResult = { shown: string; result: Num; used: Num[]; /** One number of the text divided by another, not rounded: what a ratio and "16 倍" may come from. */ quotient?: number; /** "500 g / 18 g = 27": how many whole ones, said without what is left over. */ whole?: true } | { bad: "form" | "from" | "value" };
+export type SumResult = { shown: string; result: Num; used: Num[]; /** One number of the text divided by another, not rounded: what a ratio and "16 倍" may come from. */ quotient?: number; /** "500 g / 18 g = 27": how many whole ones, said without what is left over. */ whole?: true } | { bad: "form" | "from" | "value"; /** What it really comes to. */ right?: { shown: string; text: string } };
 
 type Token = { op: string } | { num: Num };
 interface Value { v: number; unit: string; /** Multiplied by a bare 100: a share already said in percent. */ hundred?: boolean; /** A number of the text goes in. */ real?: boolean; /** One such divided by another, and nothing done to it after. */ quotient?: boolean; /** How much more, not how much. */ more?: boolean }
@@ -101,6 +101,13 @@ const SIGNS: Record<string, string> = { "+": " + ", "-": " − ", "*": " × ", "
  * undefined = it is not there. Bare numbers may stand for themselves only as 1, 100, or how many numbers went in.
  */
 export function checkSum(said: string, find: (n: Num) => Num | undefined): SumResult {
+  // ("℃" where the sum or the texts write it so)
+  let sign = said.includes("℃");
+  const got = check(said, n => { const x = find(n); sign ||= !!x?.text.includes("℃"); return x; }), as = (s: string) => (sign ? s.replace(/°C/g, "℃") : s);
+  if ("bad" in got) return got.right ? { ...got, right: { shown: as(got.right.shown), text: as(got.right.text) } } : got;
+  return { ...got, shown: as(got.shown) };
+}
+function check(said: string, find: (n: Num) => Num | undefined): SumResult {
   const s = plainSum(said), first = read(s, find), less = s.replace(MANY, "$1");
   // "27 次 × 18 g/次": how many of something says nothing about units
   return "bad" in first && less !== s ? better(read(less, find), first) : first;
@@ -174,7 +181,11 @@ function one(left: Token[], want: Num, from: From, each: boolean, loose?: Readon
   // "= 45 片": how many there are, no 45 g
   if (want.of && [...powers(got.unit)].some(([form, n]) => n > 0 && !isCounter(form))) return { bad: "value" };
   // What AI left out: "(90 ℃ − 68 ℃) / 10 = 2.2 ℃" where the text says 10 分钟 is so much each minute
-  const out = new Set(used.flatMap(n => { const x = from.get(n)!; return [...(each ? x.each ?? [] : []), ...(x.unit && isSpan(x.unit) && (!n.unit || isCounter(x.unit)) ? [x.unit] : [])]; }));
+  // (268 元 for 5 L: so many 元 each L. The answer has to say so, core/spans.ts)
+  const by = !each && want.unit && left.filter(t => "op" in t).length === 1 && got.quotient && used.length === 2 ? used.map(unit).filter(u => u && !/[/·]/.test(u) && powers(got.unit).get(u) === -1) : [];
+  const out = new Set(used.flatMap(n => { const x = from.get(n)!; return [...(each ? x.each ?? [] : []), ...(x.unit && isSpan(x.unit) && (!n.unit || isCounter(x.unit)) ? [x.unit] : [])]; }).concat(by));
+  // 27 人 of 332 份: a share of how many there are, whatever they are called
+  if (percent && got.unit && left.some(t => isOp(t, "/")) && used.length > 1 && [...powers(got.unit)].every(([u]) => isCounter(u))) got = { ...got, unit: "", ...(nums.some(n => n.value === 100) ? { hundred: true } : {}) };
   const fit = got.unit && !percent ? fitted(got.unit, to, out) : undefined, raw = got.unit;
   if (fit) got = { ...got, unit: fit.unit };
   // "60 km/h", "3000 元/月" for so long, and 2 kW for 3 小时: what they go by is in the sum too, and gone from the result
@@ -185,8 +196,8 @@ function one(left: Token[], want: Num, from: From, each: boolean, loose?: Readon
   const near = Math.abs(v - want.value) <= want.step / 2 * (1 + 1e-9), exact = Math.abs(v - want.value) <= 1e-9 * Math.max(1, Math.abs(v));
   // 500 g by 18 g each is 27.8: said as 27 (or 28) whole ones, it is shown what it comes to
   const whole = !exact && !!got.quotient && !got.unit && (!to || isHowMany(to)) && want.step === 1 && v >= 1 && Math.abs(v - want.value) < 1;
-  if (!near && !whole) return { bad: "value" };
   const text = (n: Num, u: string) => n.text + (n.unit || n.of || !u ? "" : (u === "%" ? "" : " ") + u), end = to || got.unit;
   const shown = left.map((t, i) => ("num" in t ? text(t.num, from.get(t.num)?.unit ?? "") : t.op === "-" && (i === 0 || (left[i - 1] as { op?: string }).op === "(") ? "−" : SIGNS[t.op])).join("");
+  if (!near && !whole) { const right = Number.isFinite(v) ? `${Number(v.toFixed(Math.max(0, Math.round(-Math.log10(want.step))) + (Number.isInteger(v) ? 0 : 1)))}${/^[%‰]$/.test(end) || !end ? "" : " "}${end}` : ""; return { bad: "value", ...(right ? { right: { shown: `${shown} = ${right}`, text: right } } : {}) }; }
   return { shown: `${shown} ${whole ? `≈ ${Number(v.toFixed(1))} →` : exact ? "=" : "≈"} ${text(want, end)}${over?.length ? "/" + over.join("·") : ""}`, result: { ...want, ...(end ? { unit: end } : {}), ...(got.more ? { more: true } : {}), ...(over ? { over: [...over, ...(loose ?? [])], each: over, spans: [...out, ...gone], many: [...powers(raw)].filter(([u, n]) => n > 0 && isCounter(u)).map(([u]) => u), long: used.map(n => from.get(n)!).filter(x => x.unit && isSpan(x.unit)) } : {}) }, used, unit: raw, ...(got.quotient ? { quotient: got.v } : {}), ...(whole ? { whole } : {}) };
 }

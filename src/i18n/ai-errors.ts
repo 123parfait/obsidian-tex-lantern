@@ -18,6 +18,8 @@ export function aiErrorText(code: string): string {
     case "SERVER_BUSY": return T("TeX Lantern：AI 服务那边现在太忙或出了问题，过一会儿再试", "TeX Lantern: the AI service is busy or having trouble right now — try again in a moment");
     case "FILTERED": return T("TeX Lantern：这家服务的内容审核把这次请求拦下了，换个说法再试", "TeX Lantern: the service's content check stopped this request — try other words");
     case "TOO_LONG": return T("TeX Lantern：回答太长，没写完。把要求写小一点，或分几次要", "TeX Lantern: the answer got too long to finish — ask for less, or in parts");
+    case "UNREADABLE": return T("TeX Lantern：AI 这次的回答读不出来，笔记没有改，再试一次", "TeX Lantern: this answer of AI could not be read, your note stays as it was — try again");
+    case "DRAWING": return T("TeX Lantern：AI 写的图画不出来，没有放进来", "TeX Lantern: the drawing AI wrote cannot be drawn, so it is not offered");
     case "EMPTY": return T("TeX Lantern：AI 这次什么都没写出来，再试一次", "TeX Lantern: AI wrote nothing this time — try again");
     case "MODEL_UNAVAILABLE": return T("TeX Lantern：AI 程序说你的账号用不了它的模型，多半是程序太旧了。点右下角的 ⚠ AI 更新它，或在设置 → 高级 → 模型里换一个", "TeX Lantern: the AI program says your account cannot use its model — it is most likely out of date. Click ⚠ AI at the bottom right to update it, or pick another model under Settings → Advanced → Model");
     case "CODEX_TOO_OLD": return T("TeX Lantern：这个 Codex 版本太旧，关不掉它运行命令和联网的能力，为了你的笔记不被读取，没有发出去。点右下角 ⚠ AI 更新 Codex", "TeX Lantern: this Codex is too old to start without running commands or searching the web, so to keep your notes unread nothing was sent. Click ⚠ AI at the bottom right to update Codex");
@@ -44,7 +46,9 @@ export function aiShortText(code: string): string {
     case "TOO_FAST": return T("问得太频繁", "too many requests");
     case "FILTERED": return T("被 AI 拦下了", "refused by AI");
     case "empty": case "EMPTY": return T("没有回答", "no answer");
+    case "DRAWING": return T("图画不出来", "cannot be drawn");
     case "TOO_LONG": return T("内容太长", "too long");
+    case "UNREADABLE": return T("回答读不出来", "answer not readable");
     case "busy": return T("AI 正忙", "AI is busy");
     default: return T("没问成", "failed");
   }
@@ -60,7 +64,7 @@ export function aiHintText(code: string): string {
     case "NO_NOTE": return T("⚠ 没发出去：找不到它属于哪篇笔记", "⚠ Not sent: it is not clear which note it belongs to");
     case "busy": return T("⚠ AI 还在回答上一个", "⚠ AI is still answering the last one");
     case "BAD_KEY": case "NO_ADDRESS": case "NO_CREDIT": case "TOO_FAST": case "NOT_FOUND":
-    case "NO_MODEL": case "BAD_ADDRESS": case "NO_NETWORK": case "SERVER_BUSY": case "FILTERED": case "EMPTY": case "TOO_LONG":
+    case "NO_MODEL": case "BAD_ADDRESS": case "NO_NETWORK": case "SERVER_BUSY": case "FILTERED": case "EMPTY": case "TOO_LONG": case "UNREADABLE": case "DRAWING":
       return "⚠ " + aiErrorText(code).replace(/^TeX Lantern[^：:]*[：:]\s*/, "");
     default: return T("⚠ AI 出错了：", "⚠ AI error: ") + code.replace(/\s+/g, " ").slice(0, 80);
   }

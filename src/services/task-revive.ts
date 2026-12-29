@@ -9,7 +9,7 @@ import { setPending } from "../editor/talk-pending";
 import type { KeptTalk } from "../discuss/history";
 import type { KeptPlace } from "../discuss/history-format";
 import type { Talks } from "../discuss/talks";
-import { asPut } from "../discuss/to-note";
+import { stood } from "../discuss/to-note";
 import { type Held, answerRange, relocate, together } from "../discuss/relocate";
 import { findAnchor, noteSum } from "../core/anchor";
 import { headingsAt } from "../context/identity";
@@ -81,7 +81,7 @@ export function revive(view: EditorView, d: ReviveHost): boolean {
       continue;
     }
     // Its answer went in: found by that answer, or by the text before it (you may have changed the answer since)
-    const took = [...k.rounds].reverse().find(r => !r.asked && r.taken), last = took ? asPut(took) : "";
+    const took = [...k.rounds].reverse().find(r => !r.asked && r.taken), last = took ? stood(took) : "";
     const range = last ? answerAt(doc, k, last, held, headsAt) : null;
     if (!range) { if (!tab) d.history.lose(k.key, unsure(doc, k, last, held, headsAt)); continue; }
     effects.push(bringTaken(d, k, note, range));

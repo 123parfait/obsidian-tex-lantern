@@ -20,7 +20,12 @@ await L("read", (await L("talks"))[1]); await sleep(50); await L("cur", doc.leng
 eq("states: new, read, failed, thinking (it waited its turn)", await L("kinds"), ["fresh", "kept", "fail", "think"]);
 eq("no lines under places at all, only 灯痕 (user 12-20)", (await L("lines")).length, 0);
 const words = () => page.$$eval(".cm-content .tl-lamp-at", es => es.map(e => e.querySelector(".tl-lamp-word")?.textContent ?? ""));
-eq("words stand beside a new answer only (user 12-25)", await words(), [EN ? "ready, click to read" : "好了，点开看", "", "", ""]);
+const R = EN ? "ready" : "好了", N = EN ? "failed" : "没成功", K = EN ? "thinking" : "正在想";
+eq("beside each: its question and how far it is; the one you read is the lantern alone (user 12-28)", await words(), ["ε-δ 定义怎么理解" + R, "", "举个例子" + N, "为什么" + K]);
+const looks = () => page.$$eval(".cm-content .tl-lamp-at", es => es.map(e => ({ ground: getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)", beat: getComputedStyle(e.querySelector(".tl-lamp")).animationName, h: e.closest(".cm-line").getBoundingClientRect().height })));
+const looked = await looks(), plain = await page.evaluate(() => [...document.querySelectorAll(".cm-line")].at(-1).getBoundingClientRect().height);
+eq("a ground = waits for your click; at work has none, and its lantern breathes", looked.map(x => [x.ground, x.beat === "tl-lamp-breathe"]), [[true, false], [false, false], [true, false], [false, true]]);
+eq("no line is taller for it", looked.map(x => Math.round(x.h - plain)), [0, 0, 0, 0]);
 await page.shot("2-default");
 await L("show", "all"); await L("redraw"); await sleep(150);
 const dots = await L("dots");

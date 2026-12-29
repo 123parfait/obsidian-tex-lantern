@@ -14,7 +14,7 @@ export function contextRows(tab: ContextRowsHost): Row[] {
   const save = () => { void p.saveNow(); };
   const t = s.askTrigger;
   const rows: Row[] = [{ name: T("AI 上下文", "AI context"), heading: true, desc: T(
-    `发给 AI 的有：你写的要求、这一整篇笔记（代码块也在内；很长的笔记发提问处前 9000 字、后 3000 字）、「会读」列出的其他笔记段落、同一个讨论里前面几轮的问答，以及下面打开的几项。选中文字提问时，笔记里只发选中的那一段。停顿后自动猜公式只发光标前最多 300 字，不会在代码块和属性区里自动发送。图片只在 ${t}${t.slice(-1)}（深度）时才带，发之前会先告诉你。`,
+    `发给 AI 的有：你写的要求、这一整篇笔记（代码块也在内；很长的笔记发提问处前 9000 字、后 3000 字）、「笔记范围」列出的其他笔记段落、同一个讨论里前面几轮的问答，以及下面打开的几项。选中文字提问时，笔记里只发选中的那一段。停顿后自动猜公式只发光标前最多 300 字，不会在代码块和属性区里自动发送。图片只在 ${t}${t.slice(-1)}（深度）时才带，发之前会先告诉你。`,
     `What goes to AI: your request, this whole note (code blocks too; of a very long note, 9,000 characters before and 3,000 after the place you ask at), the passages of other notes listed under “Reads”, the earlier rounds of the same discussion, and what is turned on below. Asking about selected text sends only that part of the note. A formula guessed by itself after a pause sends at most 300 characters before the cursor, and never starts in code blocks or properties. Pictures only go with ${t}${t.slice(-1)} (deep), and you are told before they are sent.`) }];
   const toggle = (key: keyof AboutOpts, name: [string, string], desc: [string, string]) => rows.push({ name: T(...name), desc: T(...desc),
     build: st => void st.addToggle(x => x.setValue(s.aiContext[key]).onChange(v => { s.aiContext[key] = v; save(); })) });
@@ -40,6 +40,12 @@ export function contextRows(tab: ContextRowsHost): Row[] {
         b.setDisabled(false).setButtonText(T("检测", "Check"));
       }));
     } });
+  rows.push({ name: T("提问前先查论文", "Look in your papers first"),
+    desc: T(`有资料卡片时，每次 ${deepKey} 提问都先在这台电脑上查这些论文的全文，只带上有关的段落。每次多一次很小的 AI 请求（问该找哪些词）。关掉以后，只有加出处和问到论文时才查。`, `With cards of your sources there, every ${deepKey} question first searches the full text of those papers on this computer; only the passages that matter go along. Each time one small AI request more (for the words to look for). Off: only when you ask for a source or about papers.`),
+    build: st => void st.addToggle(x => x.setValue(s.papersFirst).onChange(v => { s.papersFirst = v; save(); })) });
+  rows.push({ name: T("资料卡片放在哪个文件夹", "Folder for the cards of your sources"),
+    desc: T("「整理资料」做的卡片和表格放在这里。已有的卡片不会自己搬过来。", "Where the cards and the table of your sources are kept. Cards you have already are not moved."),
+    build: st => void st.addText(x => x.setPlaceholder(T("我的资料/卡片", "My sources/Cards")).setValue(s.paperFolder).onChange(v => { const to = v.trim().replace(/^\/+|\/+$/g, ""); if (!to.split("/").includes("..")) { s.paperFolder = to; save(); } })) });
   return rows;
 }
 

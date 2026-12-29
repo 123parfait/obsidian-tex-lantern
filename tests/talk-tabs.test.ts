@@ -9,6 +9,7 @@ import { TalkTabs, isFree } from "../src/services/talk-tabs";
 import { moveKept, renameKept } from "../src/services/history-edit";
 import { talkBlockHost } from "../src/services/task-hosts";
 import { sentText } from "../src/services/follow-sent";
+import { changeOf, takeChange } from "../src/editor/change-review";
 import { FREE_NOTE } from "../src/discuss/free-note";
 import type { EditorView } from "@codemirror/view";
 
@@ -85,6 +86,17 @@ await (async () => {
   eq("linked: it stands at the cursor in the note", e.marks.map(m => [m.from, !!m.point]), [[e.doc.length, true]]);
   eq("linked: still the same record (no second one)", one.tasks.history.store.size, 1);
   eq("never sent anything by itself", one.sent.length, sentBefore);
+
+  // 替换选中文字 on a table: what changes in it is shown over it first, and the discussion still has no place (user 12-26 千万不能擅自改内容)
+  const TBL = "| 杯子 | 温度 |\n| --- | --- |\n| 纸杯 | 70 ℃ |", e3 = one.editor("前文\n\n" + TBL + "\n\n后文", 0, "a.md"); await tick();
+  const free = tabs2.fresh(false);
+  one.tasks.talks.answered(free, one.tasks.talks.get(free)!.note, 9001, "列成表", TBL.replace("70 ℃", "75 ℃"));
+  last = e3.view;
+  e3.view.dispatch({ selection: { anchor: 4, head: 4 + TBL.length } });
+  host2.insert(e3.view, free); (choose as unknown as (i: number) => void)(0);
+  eq("替换选中的表格: shown first, nothing written", [!!changeOf(e3.view.state), e3.doc.includes("70 ℃")], [true, true]);
+  takeChange(e3.view);
+  eq("替换选中的表格: taken → in, marked as taken, still with no place", [e3.doc.includes("75"), e3.doc.includes("70 ℃"), one.tasks.talks.get(free)?.rounds[0].taken, tabs2.floating(free), !!tabs2.viewFor(free)], [true, false, true, true, false]);
   one.tasks.stop(); await tick();
 })();
 

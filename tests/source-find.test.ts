@@ -2,6 +2,7 @@
 // never read; nothing is read again while a note did not change.
 import { eq } from "./harness";
 import { anchorOf } from "../src/core/anchor";
+import { oneLine } from "../src/core/one-line";
 import type { Source } from "../src/core/source";
 import { type PlaceHost, SourceFinder, whereNow } from "../src/services/source-find";
 
@@ -20,6 +21,12 @@ eq("no place was kept (it stood twice): both, said so", [whereNow(NOTE, src("水
 const second = withPlace(NOTE, "水温 92 °C。", NOTE.lastIndexOf("水温"), ["四月"]);
 eq("twice, but it is known which: that one", whereNow(NOTE, second).at, [[NOTE.lastIndexOf("水温"), NOTE.lastIndexOf("水温") + 9]]);
 eq("twice, and what stood around it is gone: not guessed", whereNow("水温 92 °C。\n\n改了\n\n水温 92 °C。", second).is, "many");
+{
+  // a word broken at the end of a line of a PDF (user 12-29: called changed, and nothing had changed)
+  const page = "The stain-\nless cup has an air-\ngap; the air-gap keeps it warm.\nNew line.", said = oneLine(page.slice(0, page.indexOf("New")), page);
+  eq("as one line: the word put together, a hyphen of its own kept", said, "The stainless cup has an air-gap; the air-gap keeps it warm.");
+  eq("…found again, also as it was kept before, with a space", [said, "The stain- less cup has an air- gap; the air-gap keeps it warm.", "The stain- less mug has an air- gap;"].map(q => whereNow(page, src(q)).is), ["same", "same", "changed"]);
+}
 eq("the same words left once: that is it", whereNow("别的。\n\n水温 92 °C。\n", second).is, "same");
 
 await (async () => {
@@ -53,3 +60,9 @@ await (async () => {
   notes.set("手冲.md", NOTE);
   eq("a record of before 0.5.3: only the note and its heading", f.now(src(""))?.is, "place");
 })();
+{
+  const { mended } = await import("../src/core/one-line"), { accented } = await import("../src/papers/pdf-text");
+  eq("a page as AI reads it: the word is whole, the lines stay", mended("The stain-\nless cup\nhas an air-\ngap; an air-gap."), "The stainless\ncup\nhas an air-gap;\nan air-gap.");
+  eq("three dots of a print are one sign, a dot at the end stays", oneLine("5 . . . 20 mm. New"), "5 … 20 mm. New");
+  eq("a name kept with its accent beside the letter", [accented("´Swierk"), accented("M¨uller"), accented("Smith")], ["Świerk", "Müller", "Smith"]);
+}

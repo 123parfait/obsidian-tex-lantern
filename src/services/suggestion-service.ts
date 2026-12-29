@@ -12,6 +12,8 @@ import { Habits, contextKey } from "../learning/habits";
 import { ownFor, ownItems } from "../learning/own-words";
 import { applyStyle } from "../learning/style";
 import { AiMemory, Remembered, intentOf } from "../learning/ai-memory";
+import { QUICK_BEFORE } from "../context/prompts";
+import { textBefore } from "../context/request";
 import { kindOf, level, noteSeen, quietRule, sureNow } from "../learning/mastery";
 import { LANG, T, withKeys } from "../i18n";
 import { type TextAt, textAt } from "./text-at";
@@ -47,6 +49,9 @@ export interface SuggestionDeps {
 }
 
 /** Where a formula for these words can come from without asking AI (empty lists = nowhere). */
+/** The part of the note a ";;" typed after `before` takes along (context/request.ts); off = where `before` starts in the note. */
+const goesWith = (before: string, off: number) => (off ? before.slice(-QUICK_BEFORE) : textBefore({ length: before.length, sliceString: (a, b) => before.slice(a, b) }, before.length, QUICK_BEFORE));
+
 export interface LocalFormula { own: { name: string; tex: string }[]; named: { name: string; tex: string }[]; learned: { tex: string }[]; kept: Remembered | null }
 
 export class SuggestionService {
@@ -93,7 +98,7 @@ export class SuggestionService {
     // ";;request": the editor as an input box (services/ask.ts) — nothing else on this line
     const lines = this.d.lineRequests?.() ?? true;
     const asked = lines && !fm && (ctx.zone === "text" || ctx.zone === "math") ? askedOn(lineBefore, this.d.settings().askTrigger) : null;
-    if (asked) return { items: askItems(asked, pos - lineBefore.length + asked.start, pos, { words: this.d.settings().habits.words, memory: this.d.memory(), aiOn: this.d.aiAskOn?.() ?? false, ownLine: !lineBefore.slice(0, asked.start).trim() && !lineAfter.trim(), inMath: ctx.zone === "math" }), ctx, fm: false };
+    if (asked) return { items: askItems(asked, pos - lineBefore.length + asked.start, pos, { words: this.d.settings().habits.words, memory: this.d.memory(), aiOn: this.d.aiAskOn?.() ?? false, ownLine: !lineBefore.slice(0, asked.start).trim() && !lineAfter.trim(), inMath: ctx.zone === "math", goesWith: () => goesWith(textBefore.slice(0, textBefore.length - lineBefore.length + asked.start), off) }), ctx, fm: false };
     // ";;" alone (nothing asked yet): one line says what it can do right here
     const bare = lines && !fm && (ctx.zone === "text" || ctx.zone === "math") ? bareOn(lineBefore, this.d.settings().askTrigger) : null;
     const long = lines && !asked && !bare && !fm && (ctx.zone === "text" || ctx.zone === "math") ? tooLongOn(lineBefore, this.d.settings().askTrigger) : null;

@@ -10,3 +10,5 @@ export const askedAgain = (rounds: readonly R[], i: number) => !!rounds[i].asked
 /** The rounds that count, in order. */
 export const countedRounds = <T extends R>(rounds: readonly T[]): T[] => rounds.filter((_r, i) => !askedAgain(rounds, i));
 export const roundCount = (rounds: readonly R[]) => countedRounds(rounds).length;
+/** The number the round at place `i` goes by wherever it is named (「第 3 轮」): one that is not counted has the number of its question. */
+export const roundNo = (rounds: readonly R[], i: number) => rounds.slice(0, i).filter((_r, k) => !askedAgain(rounds, k)).length + 1;

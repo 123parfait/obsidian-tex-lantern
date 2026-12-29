@@ -177,7 +177,7 @@ function setup() {
   const s8 = state.update({ changes: { from: 0, to: doc.length, insert: "all new" } }).state;
   eq("marks: the whole note replaced loses it", s8.field(taskMarks), []);
   eq("marks: nothing lost when nothing changed", lostMarks(state.field(taskMarks), s2.field(taskMarks)), []);
-  eq("marks: cursor on the request (inside it or at its end, not in front of it)", [markAt(state.field(taskMarks), from), markAt(state.field(taskMarks), from + 1)?.id, markAt(state.field(taskMarks), to)?.id, markAt(state.field(taskMarks), to + 1)], [null, 1, 1, null]);
+  eq("marks: cursor on the request (inside it or at its end, not in front of it)", [markAt(state.field(taskMarks), from, state.doc), markAt(state.field(taskMarks), from + 1, state.doc)?.id, markAt(state.field(taskMarks), to, state.doc)?.id, markAt(state.field(taskMarks), to + 1, state.doc)], [null, 1, 1, null]);
   const s9 = state.update({ changes: { from: to, insert: "的行列式" } }).state;
   eq("marks: writing on at its end changes the request → lost", s9.field(taskMarks), []);
   const s10 = state.update({ changes: { from: to, insert: "\n- " } }).state;

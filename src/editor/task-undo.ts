@@ -33,11 +33,14 @@ export function tookAt(view: { state: EditorState }, id: number, talk: number | 
 export const untookTask = StateEffect.define<Took>({ map: mapTook });
 
 /** A round put into the note from its box: the rounds (by id) that stand in the note from now on, and those whose text went for it. */
-export interface Swap { talk: number; on: readonly string[]; off: readonly string[] }
+export interface Swap { talk: number; on: readonly string[]; off: readonly string[]; /** How they stand in the note, when that is not the answer itself (a table with your own changes kept). */ puts?: Readonly<Record<string, string>> }
 export const swapRounds = StateEffect.define<Swap>();
-interface Put { id?: string; taken: boolean }
+interface Put { id?: string; taken: boolean; put?: string }
 /** What putting `r` in (in the place of `out`) changes; a round that stood there already is not taken away by an undo. */
-export const swapOf = (talk: number, r: Put, out: readonly Put[] = []): Swap => ({ talk, on: r.taken || !r.id ? [] : [r.id], off: out.flatMap(x => (x.id ? [x.id] : [])) });
+export function swapOf(talk: number, r: Put, out: readonly Put[] = [], put?: string): Swap {
+  const puts = Object.fromEntries([{ ...r, put }, ...out].flatMap(x => (x.id && x.put !== undefined ? [[x.id, x.put]] : [])));
+  return { talk, on: r.taken || !r.id ? [] : [r.id], off: out.flatMap(x => (x.id ? [x.id] : [])), ...(Object.keys(puts).length ? { puts } : {}) };
+}
 
 /** What the last transaction undid or redid, for the task service (read by the editor watch in task-view.ts). */
 export interface UndoneTakes { untook: readonly Took[]; retook: readonly Took[]; swaps: readonly Swap[] }
@@ -61,7 +64,7 @@ export const takeUndo: Extension = [
     for (const e of tr.effects) {
       if (e.is(tookTask)) out.push(untookTask.of(e.value));
       else if (e.is(untookTask)) out.push(tookTask.of(e.value));
-      else if (e.is(swapRounds)) out.push(swapRounds.of({ talk: e.value.talk, on: e.value.off, off: e.value.on }));
+      else if (e.is(swapRounds)) out.push(swapRounds.of({ ...e.value, on: e.value.off, off: e.value.on }));
     }
     return out;
   }),

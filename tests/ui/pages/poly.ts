@@ -20,6 +20,7 @@ P.empty = function () { this.innerHTML = ""; };
 (window as any).createDiv = (o?: any) => make("div", o);
 (window as any).createSpan = (o?: any) => make("span", o);
 (window as any).activeDocument = document;
+(window as any).activeWindow = window;
 P.toggleClass = function (c: string, on: boolean) { this.classList.toggle(c, on); };
 P.setCssProps = function (p: Record<string, string>) { for (const k in p) this.style.setProperty(k, p[k]); };
 (window as any).createEl = (t: string, o?: any) => make(t, o);

@@ -1,0 +1,62 @@
+// 0.5.5 灯笺 · flowcharts: pick boxes in the drawing, type over the words of one, remove one, ✦ for what is between two.
+// variants: zh en dark
+import { start } from "../kit.mjs";
+const { page, L, sleep, eq, ok, EN, finish } = await start("plugin", { width: 900, height: 620 });
+const press = async (k, ms = 120) => { await page.keyboard.press(k); await sleep(ms); };
+const flow = "flowchart TD\n  A[倒入热水] --> B[每分钟记温度]\n  B --> C[画出曲线]";
+const doc = "# 冷却实验\n\n```mermaid\n" + flow + "\n```\n\n下一段。";
+const box = i => L("at", ".cm-lang-mermaid g.pele-node rect", i);
+const picked = () => page.evaluate(() => [...document.querySelectorAll(".tl-flow-picked")].map(e => e.textContent));
+const bar = () => page.evaluate(() => [...document.querySelectorAll(".tl-selbar-btn")].map(e => e.textContent));
+const undo = async () => { await page.keyboard.down("Control"); await page.keyboard.press("z"); await page.keyboard.up("Control"); await sleep(150); };
+await L("aiOn"); await L("drawTables", true); await L("set", doc); await sleep(150);
+
+await page.mouse.click(...await box(1)); await sleep(150);
+eq("a click picks the box; the code stays shut", [await picked(), await L("openedCode")], [["每分钟记温度"], false]);
+eq("the bar: words, remove, ✦", await bar(), EN ? ["Edit text", "Remove", "✦Lantern"] : ["改字", "删除", "✦灯笼"]);
+await page.mouse.click(...await box(1)); await sleep(120);
+eq("again: let go, no bar", [await picked(), await bar()], [[], []]);
+await page.mouse.click(...await box(1), { count: 2 }); await sleep(200);
+eq("double click: its words, ready to type over", await page.evaluate(() => [document.activeElement?.className, document.activeElement?.value]), ["tl-flow-input", "每分钟记温度"]);
+await page.keyboard.type("每 2 分钟记温度"); await page.shot("1-words"); await press("Enter", 200);
+const doc2 = doc.replace("每分钟", "每 2 分钟");
+eq("Enter: only those words changed in the code", await L("doc"), doc2);
+await page.evaluate(() => document.querySelector(".cm-content").focus()); await undo();
+eq("one Ctrl+Z: as before", await L("doc"), doc);
+await L("set", doc2); await sleep(150);
+await page.mouse.click(...await box(0), { count: 2 }); await sleep(150); await page.keyboard.type("不要"); await press("Escape", 150);
+eq("Esc: nothing changed", await L("doc"), doc2);
+
+await page.mouse.click(...await box(1)); await sleep(80); await page.mouse.click(...await box(2)); await sleep(150);
+eq("another one clicked: only that one (user 12-28)", await picked(), ["画出曲线"]);
+await page.mouse.click(...await box(1)); await sleep(80); await page.keyboard.down("Control"); await page.mouse.click(...await box(2)); await page.keyboard.up("Control"); await sleep(150);
+eq("two boxes picked with Ctrl: remove and ✦", [await picked(), (await bar()).length], [["每 2 分钟记温度", "画出曲线"], 2]);
+await page.shot("2-two");
+await page.mouse.click(...await L("at", ".tl-selbar-btn", 1)); await sleep(150);
+await page.keyboard.type("中间加一步校验"); await page.shot("3-request"); await press("Enter", 200);
+const sent = (await L("sentAll")).at(-1) ?? "";
+ok("sent: the whole block, the ids of the picked boxes", sent.includes(flow.replace("每分钟", "每 2 分钟")) && sent.includes("picked only the boxes with the ids B, C"));
+await L("ok", "中间加一步校验", "```mermaid\nflowchart TD\n  A[倒开水] --> B[每 2 分钟记温度]\n  B --> N[和第二支温度计核对]\n  N --> C[画出曲线]\n```"); await sleep(200);
+await L("cur", doc2.indexOf("\n```\n") + 4); await sleep(350);
+eq("ready: the new chart in its place, only the new box green, nothing written", [await page.evaluate(() => [...document.querySelectorAll(".tl-tr g.pele-node")].map(g => g.textContent + (/16a34a/.test(g.querySelector("rect").getAttribute("style")) ? "*" : ""))), await L("doc")], [["倒入热水", "每 2 分钟记温度", "和第二支温度计核对*", "画出曲线"], doc2]);
+eq("under it only the keys and what cannot be seen: AI also changed a box you did not pick", (await L("q", ".tl-tr .tl-ans-line")).map(t => t.replace(/\s+/g, "")), [EN ? "TabuseitEscleaveitAIalsochanged1thingyoudidnotpick:keptasyours" : "Tab用Esc不要没选中的部分AI也动了1处，已保持原样"]);
+await page.shot("4-review");
+await press("Tab", 250);
+eq("Tab: written, the box you did not pick as you had it", await L("doc"), doc2.replace("  B --> C[画出曲线]", "  B --> N[和第二支温度计核对]\n  N --> C[画出曲线]"));
+await sleep(100);
+await page.mouse.click(...await box(2)); await sleep(150); await page.mouse.click(...await L("at", ".tl-selbar-btn", 1)); await sleep(200);
+ok("remove: the neighbours are joined", /B --> C/.test(await L("doc")) && !/N\[/.test(await L("doc")), await L("doc"));
+await page.shot("5-removed");
+// The same few keys as everywhere: Esc lets go of a picked box, Delete takes it away, and never a letter elsewhere
+const then = await L("doc"); await L("cur", 4);
+await page.mouse.click(...await box(1)); await sleep(150); await press("Escape", 150);
+eq("Esc: let go, no bar, nothing changed", [await picked(), await bar(), await L("doc") === then], [[], [], true]);
+await page.mouse.click(...await box(1)); await sleep(150); await press("Delete", 250);
+const less = await L("doc");
+ok("Delete: that box, not the letter at the cursor", less.startsWith("# 冷却实验\n") && !/B\[/.test(less) && /A\[.*--> C/.test(less.replace(/\n/g, " ")), less);
+await page.evaluate(() => document.querySelector(".cm-content").focus()); await undo();
+eq("one Ctrl+Z: it is back", await L("doc"), then);
+const svg = await page.evaluate(() => { const r = document.querySelector(".cm-lang-mermaid svg").getBoundingClientRect(); return [r.x + 10, r.y + 10]; });
+await page.mouse.click(...svg); await sleep(100);
+eq("beside the boxes: Obsidian's own click", await L("openedCode"), true);
+await finish();

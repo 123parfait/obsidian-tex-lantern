@@ -157,6 +157,13 @@ export function chosenPart(a: HTMLElement, talk: number, answer: string): string
   return s?.picked.size && items ? joinPicked(withEdits(items, editsOf(talk, answer)), s.picked) : "";
 }
 
+/** The items the mouse selection touches, else the ones you kept ([] = neither): what 「复核选中」 looks at. */
+export function chosenItems(a: HTMLElement, talk: number, answer: string): number[] {
+  const sel = a.ownerDocument.getSelection(), range = sel && !sel.isCollapsed && sel.rangeCount && selectedIn(a) ? sel.getRangeAt(0) : null;
+  const touched = range ? Array.from(a.querySelectorAll<HTMLElement>(".tl-talk-s")).filter(el => range.intersectsNode(el)).map(el => Number(el.dataset.k)) : [];
+  return touched.length ? touched : [...kept.get(talk)?.get(answer)?.picked ?? []];
+}
+
 export interface PickCtx {
   dom: HTMLElement; body: HTMLElement; a: HTMLElement; talk: number; answer: string;
   /** Where what is kept goes, in words (「公式下方」). */

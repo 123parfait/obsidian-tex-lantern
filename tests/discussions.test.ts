@@ -63,11 +63,11 @@ import { sentText } from "../src/services/follow-sent";
   // each about a sixth of what goes whole: the 7th does not fit any more
   talks.remove(1);
   for (let i = 1; i <= 7; i++) talks.answered(1, "a.md", i, "q" + i, "x".repeat(RECALL_WHOLE / 6));
-  eq("left out: one round", [sent(1).includes("(1 round between [1] and [2] left out here)\n\n[2] Asked: q3"), sent(1).split(said).length], [true, 2]);
+  eq("left out: one round", [sent(1).includes("(1 round between [1] and [3] left out here)\n\n[3] Asked: q3"), sent(1).split(said).length], [true, 2]);
   for (let i = 8; i <= 40; i++) talks.answered(1, "a.md", i, "q" + i, "x".repeat(RECALL_WHOLE / 6));
-  eq("left out: how many, right where they are missing", sent(1).includes("(34 rounds between [1] and [2] left out here)\n\n[2] Asked: q36"), true);
+  eq("left out: how many, right where they are missing", sent(1).includes("(34 rounds between [1] and [36] left out here)\n\n[36] Asked: q36"), true);
   eq("left out: never taken for not said, never filled in, a question back when nothing can be said without it", ["never say that it was not discussed", "never fill it in", "were not sent to you this time", "Never use <need> for it", "<ask>"].every(x => sent(1).includes(x)), true);
-  eq("left out: a round that is in the prompt already does not count", talks.recall(1, r => r.request === "q40").map(r => r.gap ?? 0), [0, 33, 0, 0, 0, 0]);
+  eq("left out: a round that is in the prompt already does not count", talks.recall(1, { skip: r => r.request === "q40" }).map(r => r.gap ?? 0), [0, 33, 0, 0, 0, 0]);
   // Older rounds come along from the newest back, without a hole: a correction is never missing next to the old value
   for (let i = 1; i <= 12; i++) talks.answered(6, "a.md", i, "q" + i, i === 5 ? "x".repeat(2900) : i > 7 ? "x".repeat(700) : "short");
   eq("left out: as many of the newest as fit, none skipped", [talks.recall(6).map(x => x.request), talks.recall(6)[1].gap], [["q1", ...[6, 7, 8, 9, 10, 11, 12].map(i => "q" + i)], 4]);
@@ -126,7 +126,7 @@ await (async () => {
     // An empty line between: a new discussion
     e.type("\n\n;;列三个待办");
     tasks.send(e.view, e.doc.lastIndexOf(";;"), "列三个待办");
-    eq("talk: after an empty line → a new discussion, nothing from the other one", [sent[3].prompt.includes("Earlier in this discussion"), sent[3].prompt.includes("Hello")], [false, false]);
+    eq("talk: after an empty line → a new discussion, nothing said in the other one", [sent[3].prompt.includes("Earlier in this discussion"), sent[3].prompt.includes("Asked: ")], [false, false]);
     // Text on the same line before ;; is not a follow-up either
     sent[3].ok("- [ ] 一\n- [ ] 二\n- [ ] 三"); await tick();
     e.tab();
@@ -196,5 +196,5 @@ await (async () => {
   for (let i = 2; i <= 9; i++) { tasks.followUp(e.view, talk, "step " + i); await tick(); sent[i - 1].ok("Done " + i + "." + " More.".repeat(190)); await tick(); await tick(); }
   const preview = sentText(tasks.follow, e.view, talk, "and then?");
   tasks.followUp(e.view, talk, "and then?"); await tick();
-  eq("long discussion: the preview is what is sent", [preview === sent[9]?.prompt, preview.includes("(3 rounds between [1] and [2] left out here)")], [true, true]);
+  eq("long discussion: the preview is what is sent", [preview === sent[9]?.prompt, preview.includes("(3 rounds between [1] and [5] left out here)")], [true, true]);
 })();

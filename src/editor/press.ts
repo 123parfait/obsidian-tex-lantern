@@ -5,15 +5,19 @@ import type { EditorView } from "@codemirror/view";
 
 const SLIPPED = 24; // px: the finger moved on, it was a swipe and not a press
 
-/** Call `run` when `el` is pressed. note = the editor that keeps the keyboard. */
-export function press(el: HTMLElement, run: () => void, note?: EditorView) {
+/** Something that opens a menu: only when the mouse is let go. Opened on the press, that same button let go closed the menu again (user 12-28). */
+export const pressMenu = (el: HTMLElement, run: () => void) => press(el, run, undefined, true);
+
+/** Call `run` when `el` is pressed. note = the editor that keeps the keyboard; up = with a mouse only when it is let go there. */
+export function press(el: HTMLElement, run: () => void, note?: EditorView, up = false) {
   const quiet = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
   let from: { x: number; y: number } | null = null;
   el.addEventListener("pointerdown", e => {
     if (e.pointerType === "touch") { e.stopPropagation(); return; }
     quiet(e);
-    if (!e.button) run(); // the right button opens a menu, where there is one
+    if (!e.button && !up) run(); // the right button opens a menu, where there is one
   });
+  if (up) el.addEventListener("click", e => { quiet(e); run(); }); // (a finger's click never comes: its touchend is taken)
   el.addEventListener("mousedown", quiet);
   el.addEventListener("touchstart", e => {
     quiet(e);
@@ -30,6 +34,11 @@ export function press(el: HTMLElement, run: () => void, note?: EditorView) {
     if (note) keepIn(note);
   });
   el.addEventListener("touchcancel", () => { from = null; });
+}
+
+/** The same inside gray text, which is drawn anew by what you press: on the last event of the press, or that one would hit what stands there then. */
+export function pressLast(el: HTMLElement, run: () => void) {
+  el.addEventListener("mousedown", e => { e.preventDefault(); e.stopPropagation(); if (!e.button) run(); });
 }
 
 /** Nothing has the keyboard any more: back into the note. Something else has it now (a window that opened): left alone. */

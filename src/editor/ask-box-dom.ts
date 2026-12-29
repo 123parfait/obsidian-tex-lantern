@@ -10,11 +10,14 @@ import { type CtlOpts, type CtlRow, ctlRow } from "./ask-ctl";
 import { touchRow } from "./ask-composer";
 import type { RefScope } from "../context/scope";
 import { asksFirst } from "../context/read-range";
+import { isCard } from "../context/find-parts";
 import { type FoundRows, foundRows } from "./ask-found";
 import { draftOf, lastDraft, onlySigns, setDraft } from "./ask-drafts";
 import { boxKeys } from "./ask-box-keys";
+import { askDrop } from "./ask-drop";
 import { stillAsking } from "./ask-stray";
 import { press } from "./press";
+import { wantsPapers, wantsSource } from "../papers/cite";
 import { followGrowth } from "./box-place";
 import { Notice } from "obsidian";
 
@@ -49,7 +52,8 @@ function signWord(host: AskBoxHost, deep: boolean) { const t = host.trigger() ||
 function fill(c: Ctl, box: Box, host: AskBoxHost, view: EditorView) {
   c.dom.toggleClass("is-deep", box.deep);
   c.sign.setText(signWord(host, box.deep));
-  const ask = box.sel ? (box.deep ? T("这段想弄明白什么，或要怎么改？", "What about this part, or how to change it?") : T("要怎么改选中的文字？", "How should the selected text change?"))
+  const ask = box.sel ? (box.deep ? T("这段想弄明白什么，或要怎么改？", "What about this part, or how to change it?") : box.sel.nodes ? T("这几个框要怎么改？", "How should these boxes change?") : box.sel.cells ? T("这几格要怎么改？", "How should these cells change?")
+    : T("要怎么改选中的文字？", "How should the selected text change?"))
     : box.deep ? T("想弄明白什么？", "What do you want to understand?") : T("要插入什么？", "What should go in here?");
   const d = draftOf(c.note, c.id);
   // Said by the placeholder alone: an aria-label shows as a black tip of Obsidian over the answer, wherever the mouse rests
@@ -69,7 +73,7 @@ export interface Live {
 }
 
 const reqNow = ({ c }: Live, b: Box): AskRequest => ({ pos: b.pos, deep: b.deep, text: c.input.value.trim(), note: c.note, ...(b.sel ? { sel: b.sel } : {}), ...(c.scope !== "auto" ? { ref: c.scope } : {}),
-  ...(b.deep && c.think ? { think: c.think } : {}), ...(c.found?.list(c.scope).length ? { found: c.found.list(c.scope) } : {}) });
+  ...(b.deep && c.think ? { think: c.think } : {}), ...(c.found?.list(c.scope).length ? { found: c.found.list(c.scope) } : {}), ...(c.found?.chosen().out.length ? { without: c.found.chosen().out } : {}) });
 
 export function build(view: EditorView, box: Box, host: AskBoxHost): Ctl {
   const dom = createDiv({ cls: "tl-askbox" + (platform.touch ? " is-touch" : "") });
@@ -92,11 +96,13 @@ export function build(view: EditorView, box: Box, host: AskBoxHost): Ctl {
     const find = host.find.bind(host);
     const ask = host.readAsk;
     c.found = foundRows(dom, { find: (text, scope) => find(view.state, text, scope), where: p => host.whereFound?.(view.state, p) ?? "", asks: scope => asksFirst(scope, ask?.on() ?? true),
+      papers: (text, scope, goes) => host.papers?.(view.state, text, scope, goes) ?? { most: 0, list: [] },
       names: (text, scope) => host.names?.(view.state, text, scope) ?? false, ...(ask ? { never: () => ask.set(false) } : {}), changed: () => { keepDraft(c, live.cur()?.deep); c.row?.redraw(); } });
     dom.insertBefore(c.found.el, c.row.el); // right under the question: in sight also in a narrow note or at the bottom of the window
     c.found.el.addEventListener("keydown", e => c.row?.keys?.(e));
   }
   boxKeys(live, { send, useDraft: () => useDraft(live) });
+  if (host.linkOf) askDrop({ dom, input, link: a => host.linkOf?.(view.state, a) ?? null, say: t => say.setText(t) });
   foldAway(live);
   followGrowth(view, dom);
   return c;
@@ -125,7 +131,7 @@ function useDraft({ view, host, c, cur, fit }: Live) {
 /** Enter / 发送: the question goes as it is now (once: a second press while it goes does nothing). */
 function sender(live: Live) {
   const { view, host, c, cur } = live, { input, say } = c;
-  let sending = false;
+  let sending = false, noDocs = "";
   return (fromKey: boolean) => {
     const b = cur();
     if (!b || sending) return;
@@ -140,6 +146,19 @@ function sender(live: Live) {
     const go = () => {
       const b2 = cur();
       if (!b2) { sending = false; return; }
+      // A source is asked for and no document goes along: said before anything is spent; Enter once more sends it so
+      if (b2.sel && c.found && wantsSource(input.value) && !c.found.list(c.scope).length && !c.found.searches(input.value, c.scope) && noDocs !== input.value) {
+        noDocs = input.value; sending = false; c.found.openSources();
+        say.setText(c.found.chips().length ? T("还没带上资料，没法找出处：点一下下面要查的那几份（再按一次 Enter 就照这样发）", "No document goes along, so there is nothing to look in: click the ones below to look in (Enter once more sends it as it is)")
+          : T("没有找到相关的资料，没法找出处（再按一次 Enter 就照这样发）", "None of your documents seems to be about this, so there is nothing to look in (Enter once more sends it as it is)"));
+        return;
+      }
+      if (c.found && wantsPapers(input.value) && c.found.lacks(input.value, c.scope) && !c.found.searches(input.value, c.scope) && noDocs !== input.value) {
+        noDocs = input.value; sending = false; c.found.openSources();
+        say.setText(c.found.chips().length ? T("你要的资料还没带上：点一下下面要带的（再按一次 Enter 就照这样发）", "None of the documents you ask for goes along: click the ones below to take (Enter once more sends it as it is)")
+          : T("一份资料都没带上：你的卡片里没有和问题对得上的词。写上要找的内容或资料名再发（再按一次 Enter 就照这样发）", "No document goes along: none of your cards has the words of your question. Write what to look for, or their names (Enter once more sends it as it is)"));
+        return;
+      }
       const went = host.send(view, reqNow(live, b2));
       if (went === true) { setDraft(c.note, { box: c.id, text: "" }); closeBox(view, "sent"); }
       else { sending = false; say.setText(went); offerSetup(live); }
@@ -186,7 +205,7 @@ function rowOpts(live: Live, send: (fromKey: boolean) => void): CtlOpts {
     ...(host.readAsk ? { ask: { on: () => host.readAsk?.on() ?? true, set: (v: boolean) => { host.readAsk?.set(v); c.found?.redraw(); } } } : {}),
     chips: () => c.found?.chips() ?? [],
     pick: s => { c.scope = s; c.found?.update(input.value, s, true); },
-    refText: () => { const b = cur(); return (b && host.refLabel?.(view.state, b.pos, c.scope, b.sel, c.found?.list(c.scope).length ?? 0)) ?? ""; },
+    refText: () => { const b = cur(); return (b && host.refLabel?.(view.state, b.pos, c.scope, b.sel, c.found?.list(c.scope).filter(p => !isCard(p)).length ?? 0)) ?? ""; },
     think: () => c.think ?? "auto",
     setThink: t => { c.think = t; },
     ...(host.showSent ? { sent: () => {

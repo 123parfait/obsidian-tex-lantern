@@ -43,7 +43,7 @@ export function downKey(plugin: TalkKeyHost, view: EditorView): boolean {
 }
 /** ↓ at an answer of AI that shows behind your words: past all of it, to the next line, and the answer stays (editor/stays.ts). */
 function pastAnswer(plugin: TalkKeyHost, view: EditorView, head: number): boolean {
-  const mark = view.state.doc.lineAt(head).to === head ? markAt(view.state.field(taskMarks, false) ?? [], head) : null;
+  const mark = view.state.doc.lineAt(head).to === head ? markAt(view.state.field(taskMarks, false) ?? [], head, view.state.doc) : null;
   if (!mark || !plugin.tasks.answerAt(view.state, mark.id)) return false;
   writeBelow(view, head);
   return true;

@@ -1,4 +1,4 @@
-// Code review 12-22 (「会读」): a follow-up goes on with the range of its discussion (这一篇 = what AI says it lacks is
+// Code review 12-22 (「笔记范围」): a follow-up goes on with the range of its discussion (这一篇 = what AI says it lacks is
 // only offered, never sent unasked); a range not known = offered too; another note found is checked again right
 // before anything is sent (AI turned off for its folder meanwhile = nothing leaves).
 import { eq } from "./harness";
@@ -69,13 +69,13 @@ await (async () => {
     eq("no asking, but AI is off in that folder: never sent, never offered", [leaked(two.k), two.k.sent.length], [false, 1]);
   }
   {
-    // chosen on the follow-up's own 「会读」
+    // chosen on the follow-up's own 「笔记范围」
     const { k, e } = mk(), t = k.tasks.sendAt(e.view, 7, "q", true, undefined, undefined, note) as Task, box = talkBlockHost(k.tasks);
     await wait(); k.sent[0].ok("Answer."); await wait();
     const r = box.range?.(t.talk), was = r?.current();
     r?.pick("vault");
     k.tasks.follow.followUp(e.view, t.talk, "more"); await wait(); k.sent[1].ok("<need>x</need>"); await wait();
-    eq("follow-up: 「会读」 says the range of the discussion, and a new choice counts", [was, box.range?.(t.talk)?.current(), leaked(k)], ["note", "vault", true]);
+    eq("follow-up: 「笔记范围」 says the range of the discussion, and a new choice counts", [was, box.range?.(t.talk)?.current(), leaked(k)], ["note", "vault", true]);
   }
   {
     // 12-26: the offer came only for the first question that lacked something, later ones got none

@@ -28,7 +28,7 @@ export class CoachSettingTab extends PluginSettingTab {
   /** Draw the page again after a change that alters other rows. */
   refresh() {
     if (requireApiVersion("1.13.0")) this.update();
-    else this.display();
+    else this.drawRows();
   }
 
   /** Fill one Setting from a row (both ways of drawing use this). */
@@ -61,8 +61,9 @@ export class CoachSettingTab extends PluginSettingTab {
     return out;
   }
 
-  /** Obsidian before 1.13 calls this. */
-  display() {
+  /** Obsidian before 1.13 calls this (our own code calls drawRows: display is on its way out, and the community scan says so). */
+  display() { this.drawRows(); }
+  private drawRows() {
     const { containerEl } = this;
     containerEl.empty();
     for (const r of this.rows()) {

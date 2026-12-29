@@ -1,7 +1,7 @@
 // 0.5.3: what an answer rests on is compared by the plugin (user 12-24: nothing made up). A quoted sentence is there
 // word for word or it is not; a number with its unit is in what was sent, or worked out from it; a sum is done again.
 import { eq } from "./harness";
-import { citeRules, hideTags, readFixes, readTags } from "../src/context/cite";
+import { citeRules, hideTags, readTags } from "../src/context/cite";
 import { plainNote, quoteInNote, readyNote, sentenceAt, shownQuote } from "../src/context/plain-note";
 import { type Sent, inNote, piecesOf, sentEarlier, sentFound, sentHere } from "../src/context/sent";
 import { bareNumbers, numbersIn, sameNumber, turnedInto } from "../src/core/numbers";
@@ -16,8 +16,9 @@ import { checkAnswer, piecesWithTags, textOf } from "../src/services/answer-chec
   eq("quote: full-width signs, spaces and the full stop make no difference", at("手冲三次,萃取率19.8％、20.1％、20.4％。"), ["手冲三次，萃取率 19.8%、20.1%、20.4%"]);
   eq("quote: over a line break", at("平均下来是 20.1%"), ["平均下来\n是 20.1%"]);
   eq("quote: a word broken over two lines, a ligature, a long dash", at("The extraction was cooperative, 3-5 min (fine)."), ["The extrac-\ntion was co-operative, 3–5 min (ﬁne)"]);
-  eq("quote: one other character, and it is not there", [at("手冲两次，萃取率 19.8%"), at("手冲三次，萃取率 19.9%"), at("the extraction was")], [[], [], []]);
+  eq("quote: one other character, and it is not there", [at("手冲两次，萃取率 19.8%"), at("手冲三次，萃取率 19.9%"), at("the extractions was")], [[], [], []]);
   eq("quote: never from the middle of a number or a word", [at("20.1 克"), at("9.8%"), at("xtraction was")], [[], [], []]);
+  eq("quote: a hyphen and a space where the line broke; a dash after a word is no such hyphen", [findQuote({ text: "all M-\ncores are thin" }, "all M- cores are thin").length, findQuote({ text: "Abstract- This paper is short" }, "This paper is short").length], [1, 1]);
   eq("quote: spaces between two numbers count", findQuote({ text: "3 5 杯" }, "35 杯"), []);
   eq("quote: ² is not 2", findQuote({ text: "x² = 5" }, "x2 = 5"), []);
   eq("quote: which page, and over two pages (for a PDF)", findQuote({ text: "one page here\ntwo pages now", pages: [0, 14] }, "here two").map(x => [x.page, x.pageEnd]), [[1, 2]]);
@@ -64,7 +65,7 @@ import { checkAnswer, piecesWithTags, textOf } from "../src/services/answer-chec
   // The text says 10 分钟: "/ 10 = 2.2 ℃" only left "per minute" out (user test 12-25); added up, minutes stay no degrees
   const cup = numbersIn("纸杯 90 ℃，10 分钟后 68 ℃", { words: true }), cups = (s: string) => { const r = checkSum(s, n => cup.find(x => sameNumber(n, x) || (n.unit === undefined && n.value === x.value))); return "bad" in r ? r.bad : r.shown; };
   eq("sum: a rate said without its \"per minute\" counts", [cups("(90 ℃ - 68 ℃) / 10 = 2.2 ℃"), cups("(90 - 68) / 10 = 2.2"), cups("(90 ℃ - 68 ℃) / 10 = 2.3 ℃"), cups("90 ℃ + 10 = 100 ℃"), cups("(90 ℃ - 68 ℃) / 10 = 2.2 g")],
-    ["(90 ℃ − 68 ℃) ÷ 10 min = 2.2 ℃/min", "(90 °C − 68 °C) ÷ 10 min = 2.2 °C/min", "value", "value", "value"]);
+    ["(90 ℃ − 68 ℃) ÷ 10 min = 2.2 ℃/min", "(90 ℃ − 68 ℃) ÷ 10 min = 2.2 ℃/min", "value", "value", "value"]);
   eq("sum: never run as code, never divided by nothing", [sum("alert(1) = 3"), sum("15 g / (20.1% - 20.1%) = 3 g"), sum("20.1%"), sum("20.1% = 20%")], ["form", "value", "form", "form"]);
 }
 
@@ -77,7 +78,6 @@ import { checkAnswer, piecesWithTags, textOf } from "../src/services/answer-chec
   eq("tags: never seen while the answer is written, not even begun", seen.filter(s => /[<>]|src|calc|guess|known|三次/.test(s)), []);
   eq("tags: an answer that says nothing of the kind stays as it is", [readTags("a < b, <b>x</b>\n").text, readTags("One. Two").tags], ["a < b, <b>x</b>\n", []]);
   eq("tags: Latin sentences keep the space between them", readTags("One. <src n='1'>one</src> Two.<guess/> Three").text, "One. Two. Three");
-  eq("tags: the places written anew", [...readFixes("x <fix k=\"2\">b<guess/></fix><fix k=1>a</fix>")], [[2, "b<guess/>"], [1, "a"]]);
   const pieces = piecesWithTags(r.text, r.tags);
   eq("tags: each one belongs to the part right before it", [textOf(pieces) === r.text, pieces.map(p => [p.src.trim().slice(0, 4), p.tags.map(t => t.kind).join(",")])], [true, [["手冲是 ", "src"], ["法压低。", "guess"], ["| a ", "src,calc"], ["完。", "known"]]]);
 }
@@ -96,8 +96,12 @@ const check = (raw: string, over: Partial<Parameters<typeof checkAnswer>[1]> = {
   const Q = "手冲**三次**，萃取率 19.8%、20.1%、20.4%。", R = "| 法压壶第一次 | 18.6% |";
   const ok = check(`手冲平均 20.1%。<src n="2">手冲三次，萃取率 19.8%、20.1%、20.4%</src><calc>(19.8+20.1+20.4)/3 = 20.1%</calc> 法压是 18.6%。<src n="3">| 法压壶第一次 | 18.6% |</src> 可能是泡得久。<guess/>`);
   eq("answer: sentences, a sum, a guess", [ok.quotes, ok.marks, ok.sums, ok.wrong], [[Q, R], [["source", "手冲平均 20.1%。", [1]], ["source", "法压是 18.6%。", [2]], ["guess", "可能是泡得久。", []]], ["(19.8% + 20.1% + 20.4%) ÷ 3 = 20.1%"], []]);
+  // (12-29: "none of them gives a value" was right, and was called without a source)
+  eq("answer: nothing there to quote: said by AI, with no source and no warning", [check("都没有写水的硬度。<src none/> 手冲平均 20.1%。<guess/>").marks, check("都没有写水的硬度。<src none></src>").wrong], [[["absent", "都没有写水的硬度。", []], ["guess", "手冲平均 20.1%。", []]], []]);
   eq("answer: one character changed in the quotation: not a source", check(`手冲更稳定。<src n="2">手冲四次，萃取率 19.8%、20.1%、20.4%</src>`), { text: "手冲更稳定。", quotes: [], marks: [["lost", "手冲更稳定。", []]], sums: [], wrong: ["quote"] });
-  eq("answer: the right words under the wrong number, or a number that was never sent", [check(`手冲更稳定。<src n="3">手冲三次，萃取率 19.8%、20.1%、20.4%</src>`).wrong, check(`手冲更稳定。<src n="7">手冲三次，萃取率 19.8%、20.1%、20.4%</src>`).marks[0][0]], [["quote"], "lost"]);
+  // (0.5.5, 12-29: AI counted the texts wrong in 3 of 24 right answers, and 10 of its sentences were called not found)
+  eq("answer: the right words under the wrong number: the text they stand in is their source", [3, 7].map(n => { const got = check(`手冲更稳定。<src n="${n}">手冲三次，萃取率 19.8%、20.1%、20.4%</src>`); return [got.wrong, got.marks[0][0], got.quotes[0].includes("20.4%")]; }), [[[], "source", true], [[], "source", true]]);
+  eq("answer: words that stand in none of the texts, whatever number is given", [3, 7].map(n => check(`手冲更稳定。<src n="${n}">手冲四次，萃取率 19.8%、20.1%、20.4%</src>`).marks[0][0]), ["lost", "lost"]);
   const bad = check(`法压是 18.9%。<src n="3">| 法压壶第一次 | 18.6% |</src>`);
   eq("answer: a number changed by one digit is marked, the source stays", [bad.marks, bad.wrong], [[["source", "法压是 18.9%。", [1]], ["number", "18.9%", []]], ["number"]]);
   eq("answer: the same number with another unit is marked", check(`法压是 18.6 g。<src n="3">| 法压壶第一次 | 18.6% |</src>`).marks.at(-1), ["number", "18.6 g", []]);
@@ -147,7 +151,7 @@ const check = (raw: string, over: Partial<Parameters<typeof checkAnswer>[1]> = {
   eq("the numbers before a unit at the end of a row still share it", numbersIn("19.8、20.1、20.4 %, 3–5 分钟, 7, 8").map(n => `${n.value} ${n.unit}`), ["19.8 %", "20.1 %", "20.4 %", "3 min", "5 min"]);
 }
 
-// Numbers no unit follows (12-25): a table made from "小红 85" had [数字待查] in every cell
+// Numbers no unit follows (12-25): a table made from "小红 85" had a mark in every cell
 {
   const table = (head: string, ...cells: string[]) => `| 项 | ${head} |\n|---|---|\n` + cells.map((c, i) => `| 第${i + 1}行 | ${c} |\n`).join("");
   const bad = (answer: string, text: string, typed = "做成表格") => { const r = check(answer, { sent: [{ kind: "note", path: "a.md", name: "a", text }], said: typed, typed }); return r.marks.filter(m => m[0] === "number").map(m => m[1]); };
@@ -156,7 +160,7 @@ const check = (raw: string, over: Partial<Parameters<typeof checkAnswer>[1]> = {
   eq("typed: yours with the unit of its place; not one of another unit, not how many", [bad(table("温度（℃）", "85", "90"), "温度 80 ℃", "把 90 改成 85"), bad("温度是 85 ℃。", "温度 80 ℃", "改成 85"), bad(table("温度（℃）", "85"), "温度 80 ℃", "萃取率 85%"), bad(table("萃取率（%）", "20"), "萃取率 19 %", "列 20 条")], [[], [], ["85"], ["20"]]);
   eq("bare: names, addresses and list numbers are none; a grouped number is read both ways", [bareNumbers("M20 https://a.b/77 v1.2\n3. 甲 4").map(n => n.value), bareNumbers("1,200").map(n => n.value)], [[4], [1200, 1, 200]]);
   eq("bare: a mean of them is worked out again", check("平均见表。<calc>(90+85)/2 = 87.5</calc>\n\n" + table("分数", "87.5"), { sent: [{ kind: "note", path: "a.md", name: "a", text: "小明 90，小红 85" }] }).wrong, []);
-  eq("bare: a unit in the notes comes before a bare one", check("平均 88.5 ℃。<calc>(92+85)/2 = 88.5 ℃</calc>", { sent: [{ kind: "note", path: "a.md", name: "a", text: "第一次 92，后来 92 ℃ 和 85 ℃" }], said: "92", typed: "92" }).sums, ["(92 °C + 85 °C) ÷ 2 = 88.5 ℃"]);
+  eq("bare: a unit in the notes comes before a bare one", check("平均 88.5 ℃。<calc>(92+85)/2 = 88.5 ℃</calc>", { sent: [{ kind: "note", path: "a.md", name: "a", text: "第一次 92，后来 92 ℃ 和 85 ℃" }], said: "92", typed: "92" }).sums, ["(92 ℃ + 85 ℃) ÷ 2 = 88.5 ℃"]);
   const t0 = Date.now(), long = Array.from({ length: 20000 }, (_, i) => 100 + (i % 900)).join(",");
   eq("bare: a long pasted list, no wait", [bad(table("值", "100", "99"), long + "\n" + "（".repeat(20000)), Date.now() - t0 < 3000], [["99"], true]);
 }
@@ -168,6 +172,6 @@ const check = (raw: string, over: Partial<Parameters<typeof checkAnswer>[1]> = {
   eq("ratio: it holds when the division does, whichever number is said first, also from two units", ["粉水比是 1:16。" + src + "<calc>240 g / 15 g = 16</calc>", "粉水比是 1:16。<calc>15/240 = 0.0625</calc>", "水粉比是 16：1。<calc>240/15 = 16</calc>", "人数比是 1:2。<calc>20/10 = 2</calc>", "比是 1:16。<calc>240 mL / 15 g = 16</calc>", "比是 2:3。<calc>10/15 = 0.67</calc>"].map(bad), [[], [], [], [], [], []]);
   eq("ratio: rounded as it is written, or as the sum says it", ["比是 1:16.7。<calc>250 g / 15 g = 16.67</calc>", "比是 1:17。<calc>250 g / 15 g = 17</calc>", "比是 1:16.8。<calc>250 g / 15 g = 16.67</calc>", "比是 1:1。<calc>20/15 = 1.33</calc>"].map(bad), [[], [], ["1:16.8"], ["1:1"]]);
   eq("ratio: both numbers in the sentence it is from, of one unit", ["粉水比是 15:240。" + src, "比是 15:30。" + src, "粉水比是 15:250。" + src].map(bad), [[], ["15:30"], ["15:250"]]);
-  eq("ratio: a wrong one is still marked: another number, no sum, a sum that does not hold, a sum that is no division", ["粉水比是 1:15。" + src + "<calc>240 g / 15 g = 16</calc>", "粉水比是 1:16。" + src, "粉水比是 1:15。<calc>240 g / 15 g = 15</calc>", "比是 1:225。<calc>240 g - 15 g = 225 g</calc>", "比是 1:8。<calc>240 g / 15 g / 2 = 8</calc>"].map(bad), [["1:15"], ["1:16"], ["1:15"], ["1:225"], ["1:8"]]);
+  eq("ratio: a wrong one is still marked: another number, no sum (a right one needs none), a sum that does not hold, a sum that is no division", ["粉水比是 1:15。" + src + "<calc>240 g / 15 g = 16</calc>", "粉水比是 1:16。" + src, "粉水比是 1:15。<calc>240 g / 15 g = 15</calc>", "比是 1:225。<calc>240 g - 15 g = 225 g</calc>", "比是 1:8。<calc>240 g / 15 g / 2 = 8</calc>"].map(bad), [["1:15"], [], ["1:15"], ["1:225"], ["1:8"]]);
   eq("times as much: from a division of two of its numbers, no other sum", ["水是粉的 16 倍。" + src + "<calc>240/15 = 16</calc>", "水是粉的 16 倍。<calc>240 g / 15 g = 16 倍</calc>", "水是粉的 15 倍。" + src + "<calc>240/15 = 16</calc>", "多了 225 倍。<calc>240 g - 15 g = 225 g</calc>", "平均 15 倍。<calc>(10 + 20)/2 = 15</calc>"].map(bad), [[], [], ["15 倍"], ["225 倍"], ["15 倍"]]);
 }

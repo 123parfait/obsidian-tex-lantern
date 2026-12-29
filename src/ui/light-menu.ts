@@ -27,7 +27,7 @@ function named(name: string, gray: string): string | DocumentFragment {
   return f;
 }
 
-type Host = AiCtx & Pick<ShellCtx, "app" | "manifest" | "paintLight">;
+type Host = AiCtx & Pick<ShellCtx, "app" | "manifest" | "paintLight" | "openSources">;
 
 /** What is left at the AI in use, if that is known already ("" = not): nothing is asked for a menu or for pointing at the light. An older number says from when it is. */
 export function quotaNow(p: Pick<AiCtx, "aiService">, now = Date.now()): string {
@@ -46,15 +46,19 @@ function marksMenu(plugin: Host, m: Menu): Menu {
 export function openLightMenu(plugin: Host, light: HTMLElement, pause: () => void) {
   const view = editorNow(plugin.app), talks = view?.state.facet(pastHostOf)?.rows(view).length ?? 0, on = plugin.settings.enabled;
   const r = light.getBoundingClientRect(), at = { x: r.left, y: r.top - 4 }, m = new Menu();
+  // (the small windows below have 「‹ 返回」, back to here; a menu closes on the very click that opens it, so a moment later)
+  const back = () => { window.setTimeout(() => openLightMenu(plugin, light, pause), 0); };
   m.addItem(i => i.setTitle(named(T("本篇的讨论", "This note's discussions"), talks ? String(talks) : "")).setIcon(TALK_ICON).setSection("find").setDisabled(!view).onClick(() => { if (view) togglePast(view, true); }));
-  m.addItem(i => i.setTitle(T("搜索讨论", "Search discussions")).setIcon("search").setSection("find").onClick(() => { openSearch(view); }));
+  m.addItem(i => i.setTitle(T("搜索讨论", "Search discussions")).setIcon("search").setSection("find").onClick(() => { openSearch(view, back); }));
   m.addItem(i => {
     i.setTitle(named(T("灯痕", "Lantern marks"), lampShowLabel(plugin.settings.lampShow))).setIcon("eye").setSection("find");
     const sub = (i as unknown as { setSubmenu?(): Menu }).setSubmenu?.(); // in Obsidian, not in its published types
     if (sub) marksMenu(plugin, sub); else i.onClick(() => { marksMenu(plugin, new Menu()).showAtPosition(at); });
   });
+  const sources = plugin.openSources;
+  if (sources) m.addItem(i => i.setTitle(T("整理资料…", "Sort your sources…")).setIcon("library").setSection("find").onClick(() => { sources(back); }));
   const q = quotaNow(plugin);
-  m.addItem(i => i.setTitle(named(T("额度", "Quota"), q)).setIcon("gauge").setSection("plugin").onClick(() => { openQuota(plugin, light); }));
+  m.addItem(i => i.setTitle(named(T("额度", "Quota"), q)).setIcon("gauge").setSection("plugin").onClick(() => { openQuota(plugin, light, undefined, back); }));
   m.addItem(i => i.setTitle(on ? T("暂停 TeX Lantern", "Pause TeX Lantern") : T("继续 TeX Lantern", "Resume TeX Lantern")).setIcon(on ? "pause" : "play").setSection("plugin").onClick(pause));
   m.addItem(i => i.setTitle(T("设置", "Settings")).setIcon("settings").setSection("plugin").onClick(() => {
     const s = (plugin.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;

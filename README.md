@@ -105,11 +105,21 @@ Ask in one paragraph, then ask again in another, and keep writing, even in a dif
 
 #### Answers say which sentence they rest on
 
-When AI uses your notes, the answer lists what it rests on: the note, the heading and the sentence. Click one and that note opens with the sentence lit. The plugin, not AI, compares every quote word for word and every number with its unit, and does the sums again; what does not match is shown in orange and goes into your note as "number?". What AI worked out itself, or calls common knowledge, says so. "Same as in the notes" does not mean the note is right.
+When AI uses your notes, the answer lists what it rests on: the note, the heading and the sentence. Click one and that note opens with the sentence lit. The plugin, not AI, compares every quote word for word and every number with its unit, and does the sums again; a number found nowhere is orange and goes into your note as "21%〔unverified〕", a small tag while you edit that says why when you click it. One that does not match comes with the sentence that says otherwise, and one click takes the number that stands there. What AI worked out itself, or calls common knowledge, says so. "Same as in the notes" does not mean the note is right.
 
 #### Change a selection
 
 Select a sentence and type `;;` (or click a ✦ button on the toolbar), write `make it shorter`, and press <kbd>Enter</kbd>. When the answer is ready, its changes show right in the sentence, your words struck through and the new ones in green, and nothing is written yet: <kbd>Tab</kbd> takes them, <kbd>Esc</kbd> leaves them, a click on a change puts your words back there. A number you did not ask to change is orange. Once it is written, one undo restores the original.
+
+### Turn a pile of PDFs into one table
+
+Choose **Sort your sources…** in the menu of the TeX lantern at the bottom right and pick one or more PDFs, in your vault or anywhere on your computer: they are read where they are, never copied, renamed, moved or deleted. They are counted on your device first, without AI, and you see about how much it will use. Then AI reads the whole paper (of a very long one the parts that matter: beginning, methods, results, limitations, conclusion) and fills in a card: question, main result, method, key data, limitations. Everything on it comes with the exact sentence and its page, compared by the plugin; a line without a sentence of the paper is left out, a number that is not in its sentence is marked. "My notes" is yours alone to write.
+
+All cards stand in one Obsidian table (Bases): title, file name, main result, my notes. A click on the title opens the PDF, a click on a number opens its page. Stop whenever you like: nothing is read twice, and a cell you changed by hand is never written over.
+
+Then ask where you write: `;;;` and "which paper says a lid keeps it warm", or select a sentence and write "add a source". You see the sentence it rests on before <kbd>Tab</kbd> puts it in. The PDFs themselves are searched on your device, not only the cards, and only the passages found go to AI. It says whether the paper supports your sentence, supports half of it or says the opposite; your sentence itself is never changed, only the link is added.
+
+Cards, table and drawings are ordinary files in one folder, "TeX Lantern". Without the plugin you can still read all of them; only the links to PDFs outside your vault need it.
 
 ### Which AIs it works with
 
@@ -121,7 +131,7 @@ Claude Code, Codex, other ACP command-line AIs (Gemini CLI, GitHub Copilot CLI a
 - On desktop, setup can launch Claude Code or Codex to check sign-in. Clicking **Install** or **Sign in** in the settings opens a terminal that runs the official install or sign-in command. When enabled, these tools contact their providers to generate answers. Each request runs them in an empty temporary folder with their file, command and web-search tools turned off.
 - API keys are kept in Obsidian's secret storage, never in the plugin's settings file.
 - Pictures go to AI only when you paste or drop them into a discussion follow-up, or when you set **Pictures nearby** to **Always send them**. Pictures from the web are never downloaded.
-- Outside the vault, the plugin uses the system temporary directory for CLI instructions and output, and for a smaller copy of a picture handed to Codex (deleted after the request). It may read Codex’s `config.toml` to identify MCP servers to disable for its requests.
+- Outside the vault, the plugin uses the system temporary directory for CLI instructions and output, and for a smaller copy of a picture handed to Codex (deleted after the request). It reads a PDF outside the vault only when you picked it yourself in the system's file window, and keeps its place on this device only. It may read Codex’s `config.toml` to identify MCP servers to disable for its requests.
 
 [Practice](INSTALL.md#first-start) · [Keys](INSTALL.md#everyday-use) · [Formula editing](INSTALL.md#writing-formulas) · [Platforms](INSTALL.md#platforms) · [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [AGPL-3.0](LICENSE)
 

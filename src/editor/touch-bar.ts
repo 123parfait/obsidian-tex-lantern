@@ -10,9 +10,10 @@ import { askAfterSign, askBoxField } from "./ask-box";
 import { barSource } from "./ghost-field";
 import { matrixAt } from "./matrix-cells";
 import { KEYS_OPEN, keysHeight, keysTop, onKeys, overKeys } from "./over-keys";
+import { ownBar, ownBarField } from "./own-bar";
 import { press } from "./press";
 import { type Ghost, suggestOpen } from "./state";
-import { type BarModel, ghostBar, placesBar } from "./touch-acts";
+import { type BarModel, ghostBar, pickedBar, placesBar } from "./touch-acts";
 
 /** A low keyboard counts as a real one only once the on-screen one had time to come up (ms). */
 const COMES_UP = 800;
@@ -42,6 +43,7 @@ class TouchBar {
   private since = 0;
   private later = 0;
   private matrix = false;
+  private model: BarModel | null = null;
   private stop: () => void;
   constructor(readonly view: EditorView, private plugin: GhostCtx, private field: StateField<Ghost | null>) {
     this.stop = onKeys(view.dom.win ?? window, () => this.sync());
@@ -50,9 +52,10 @@ class TouchBar {
 
   /** The bar as it should be now. It changes in the same step as the note: a press finds the button it sees. */
   sync() {
-    const { view } = this, model = view.hasFocus && !suggestOpen() ? barModel(this.plugin, this.field, view) : null;
+    const { view } = this, own = ownBar(view.state) ?? pickedBar(view.state);
+    const model = own ?? (view.hasFocus && !suggestOpen() ? barModel(this.plugin, this.field, view) : null);
     if (!model) { this.close(); return; }
-    if (!this.strip) { this.strip = overKeys(view.dom.ownerDocument, "tl-bar"); this.since = Date.now(); this.matrix = false; this.reveal(); }
+    if (!this.strip) { this.strip = overKeys(view.dom.ownerDocument, "tl-bar"); this.since = Date.now(); this.matrix = false; if (!own) this.reveal(); }
     const matrix = !!matrixAt(view.state);
     if (matrix && !this.matrix) this.reveal();
     this.matrix = matrix;
@@ -60,24 +63,28 @@ class TouchBar {
     window.clearTimeout(this.later);
     if (low && !keys) this.later = window.setTimeout(() => this.sync(), COMES_UP + 50);
     const now = sig(model, keys);
+    this.model = model;
     if (now === this.sig) return;
     this.sig = now;
-    this.draw(this.strip.el, model, keys);
+    this.draw(this.strip.el, model, keys, !own);
   }
 
-  private draw(el: HTMLElement, m: BarModel, keys: boolean) {
+  private draw(el: HTMLElement, m: BarModel, keys: boolean, writing: boolean) {
     el.empty();
     el.setAttribute("role", "toolbar");
     const back = m.acts.filter(a => a.kind === "back"), rest = m.acts.filter(a => a.kind !== "back");
     const button = (a: BarModel["acts"][number]) => {
+      const i = m.acts.indexOf(a);
       const b = el.createDiv({ cls: `tl-bar-b is-${a.kind}${a.off ? " is-off" : ""}`, attr: { role: "button", ...(a.label ? { "aria-label": a.label } : {}) } });
       b.createSpan({ text: a.text });
       if (keys && a.key) b.createEl("kbd", { text: a.key });
-      press(b, () => { if (!a.off) a.run(this.view); }, this.view);
+      // (what it does now, not when it was drawn; the keyboard only stays where it was wanted: not for a picked box)
+      press(b, () => { const x = this.model?.acts[i]; if (x && !x.off) x.run(this.view); }, writing ? this.view : undefined);
     };
     back.forEach(button);
-    el.createSpan({ cls: "tl-bar-words", text: m.words });
+    const words = el.createSpan({ cls: "tl-bar-words", text: m.words });
     rest.forEach(button);
+    if (!writing && words.scrollWidth > words.clientWidth) words.empty(); // no room beside the buttons: no half words
   }
 
   /** The line you are in stays in sight above the bar; a matrix as a whole, with room under it, as far as there is any. */
@@ -102,7 +109,7 @@ class TouchBar {
 
 /** Only for phones and tablets (editor-setup.ts). */
 export function touchBar(plugin: GhostCtx, field: StateField<Ghost | null>): Extension {
-  return [ViewPlugin.define(view => new TouchBar(view, plugin, field)),
+  return [ownBarField, ViewPlugin.define(view => new TouchBar(view, plugin, field)),
     // Going to a place scrolls it above the bar, not under it
     EditorView.scrollMargins.of(view => {
       const top = keysTop(view.dom.ownerDocument), area = view.scrollDOM.getBoundingClientRect();

@@ -43,3 +43,17 @@ export function importPlan(talks: readonly KeptTalk[], kept: (key: string) => Ke
 export function copyKey(key: string, taken: (key: string) => boolean): string {
   for (let i = 1; ; i++) { const k = `${key}-copy${i === 1 ? "" : i}`; if (!taken(k)) return k; }
 }
+
+/** What you chose for an import, written: the new ones, and each different one as you chose (one open now is never replaced under you: a copy next to it). renamed = the copies' new names. */
+export function takeImport(plan: ImportPlan, choose: (i: number) => ClashChoice, to: { put(t: KeptTalk): boolean; has(key: string): boolean; live(key: string): boolean }): { n: number; renamed: Map<string, string> } {
+  const renamed = new Map<string, string>();
+  let n = 0;
+  const put = (t: KeptTalk) => { if (to.put(t)) n++; };
+  plan.fresh.forEach(put);
+  plan.clash.forEach(({ theirs }, i) => {
+    const c = choose(i);
+    if (c === "theirs" && !to.live(theirs.key)) put(theirs);
+    else if (c !== "mine") { const key = copyKey(theirs.key, k => to.has(k)); renamed.set(theirs.key, key); put({ ...theirs, key }); }
+  });
+  return { n, renamed };
+}

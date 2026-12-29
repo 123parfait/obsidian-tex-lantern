@@ -12,14 +12,15 @@
 // (";；") count the same. An input method that commits several signs at once is read after it committed, never while
 // it composes. Pasted text never opens it, and neither do code, formulas, the properties block, addresses and paths.
 // Only signs typed one right after the other count: a ";" typed long ago or pasted is never taken out of the note.
-import type { AskFirst } from "../context/read-range";
-import type { RefScope } from "../context/scope";
-import type { ThinkPick } from "../tasks/types";
-import type { FoundPart } from "../context/find-parts";
+import type { SelRange } from "./table-pick";
 import { EditorSelection, type EditorState, type Extension, Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { platform } from "../platform";
+import type { FoundPart } from "../context/find-parts";
+import type { AskBoxHost } from "./ask-host";
+export type { AskBoxHost, AskRequest } from "./ask-host";
 import { strayKeys } from "./ask-stray";
+import { pastedSigns } from "./pasted-sign";
 import { reveal } from "./box-place";
 import { tablesDrawn } from "./guard";
 import { noteAround } from "./table-cell";
@@ -28,44 +29,9 @@ import { BoxWidget, ctls, keepDraft } from "./ask-box-dom";
 import { composer } from "./ask-composer";
 import { onlySigns } from "./ask-drafts";
 import { signJustTyped, typedTrigger } from "./ask-trigger";
+import { afterThing, thingIn } from "./thing";
 import { placeAllows, signsOf, triggerAtEnd } from "./ask-sign";
 export { placeAllows, signsOf, triggerAtEnd };
-
-/** What the box needs of whoever uses it. */
-export interface AskBoxHost {
-  /** The trigger set by you (default ";;"). */
-  trigger(): string;
-  /** The request is sent from the place `pos`: true = it went (the box closes), a string = why not (the box stays). */
-  send(view: EditorView, req: AskRequest): true | string;
-  /** Which note the editor shows (drafts are kept per note). */
-  noteOf(state: EditorState): string;
-  /** May a request start here (beyond the place rules below, e.g. AI turned off)? Default yes: the box says why later. */
-  allowedAt?(state: EditorState, pos: number): boolean;
-  /** Opens the AI setup, while no AI is set up yet (else undefined); `back` when it closes (the request is written on). */
-  setup?(): ((back: () => void) => void) | undefined;
-  /** Is AI there to be asked from this note, so that a button may offer it? Default yes. */
-  offersAt?(state: EditorState): boolean;
-  /** "会读：这一篇 + 2 段" under the box (null = nothing to say); found = passages of other notes kept. */
-  refLabel?(state: EditorState, pos: number, scope: RefScope, sel: { from: number; to: number } | undefined, found: number): string | null;
-  /** The ranges to read (会读 ▾ under the box), each with a word on it; none = no choice offered. */
-  scopes?(state: EditorState): { scope: RefScope; label: string; hint: string }[];
-  /** Passages of other notes for this question in this range, found on this computer (none = never looked for). */
-  find?(state: EditorState, text: string, scope: RefScope): Promise<FoundPart[]>;
-  /** Whether 自动 asks before a note it found goes along, and changing that. */
-  readAsk?: AskFirst;
-  /** The question names a note of this range (known at once, nothing is read). */
-  names?(state: EditorState, text: string, scope: RefScope): boolean;
-  /** Where a found passage is, said next to it (「同一个文件夹」). */
-  whereFound?(state: EditorState, part: FoundPart): string;
-  /** 📎 on a phone or tablet: Obsidian's own list of notes; the chosen one goes along (a string = why it cannot). */
-  pickNote?(state: EditorState, done: (part: FoundPart | string) => void): void;
-  /** 查看发送内容: show exactly what would be sent now; `back` when it closes (the request is written on). */
-  showSent?(view: EditorView, req: AskRequest, back: () => void): void;
-  /** The box opened or closed (for the bunny, hints, counters). */
-  changed?(view: EditorView, open: boolean): void;
-}
-
-export interface AskRequest { pos: number; deep: boolean; text: string; note: string; sel?: { from: number; to: number }; /** What part of the note goes along (chosen under the box; left out = auto). */ ref?: RefScope; /** 思考, if chosen, for ";;;" only (left out = 自动). */ think?: ThinkPick; /** Passages of other notes that go along. */ found?: FoundPart[] }
 
 export interface Box {
   id: number;
@@ -75,7 +41,7 @@ export interface Box {
   /** The signs you typed, exactly ("；；", ";;；"): what Esc on an empty box writes back. */
   typed: string;
   /** Opened on selected text (editor/sel-guard.ts): the request changes [from, to), the box is right after it. */
-  sel?: { from: number; to: number };
+  sel?: SelRange;
   /** Opened by a button or a command, no signs typed: none are ever written back. */
   quiet?: true;
   /** The cursor or selection of the note when it opened: the same one = you did not leave the box (ask-stray.ts). */
@@ -101,8 +67,9 @@ export const askBoxField = StateField.define<Box | null>({
     if (box && tr.effects.some(e => e.is(backEffect) && e.value === box?.id)) box = { ...box, at: tr.newSelection };
     else if (box?.at && tr.docChanged) box = { ...box, at: box.at.map(tr.changes) };
     if (box && tr.docChanged) {
-      const pos = tr.changes.mapPos(box.pos, 1);
-      const sel = box.sel && { from: tr.changes.mapPos(box.sel.from, 1), to: tr.changes.mapPos(box.sel.to, -1) };
+      // It goes on behind what you write in front of it, but stays at its line: an Enter there opens a line under the box
+      const near = tr.changes.mapPos(box.pos, -1), after = tr.changes.mapPos(box.pos, 1), pos = box.sel || tr.newDoc.sliceString(near, after).includes("\n") ? near : after;
+      const sel = box.sel && { ...box.sel, from: tr.changes.mapPos(box.sel.from, 1), to: tr.changes.mapPos(box.sel.to, -1) };
       box = { ...box, pos, ...(sel ? { sel: sel.to > sel.from ? sel : undefined } : {}) };
     }
     return box;
@@ -143,16 +110,18 @@ export function closeBox(view: EditorView, how: "restore" | "one" | "keep" | "le
     view.focus();
     return;
   }
+  // asked about a table or a drawing: the cursor goes on after it (in it, Obsidian would open its text or its cells)
+  const thing = b.sel ? thingIn(view.state.doc, b.sel.from, b.sel.to) : null, at = thing?.to === b.pos ? afterThing(view.state.doc, thing) : b.pos;
   view.dispatch({
     effects: closeEffect.of(b.id),
     // "input", not "input.type": the signs written back are plain text, a ";" typed after them is not a new trigger
-    ...(back ? { changes: { from: b.pos, insert: back }, selection: { anchor: b.pos + back.length }, userEvent: "input" } : { selection: { anchor: Math.min(b.pos, view.state.doc.length) } }),
+    ...(back ? { changes: { from: b.pos, insert: back }, selection: { anchor: b.pos + back.length }, userEvent: "input" } : { selection: { anchor: Math.min(at, view.state.doc.length) } }),
   });
   if (hadFocus || how !== "drop") view.focus();
 }
 
 /** Open a box at `pos` (also used by the lantern key and the empty-line lantern). */
-export function openBox(view: EditorView, host: AskBoxHost, pos: number, deep: boolean, typed = "", extra?: { changes?: { from: number; to: number }; sel?: { from: number; to: number } }) {
+export function openBox(view: EditorView, host: AskBoxHost, pos: number, deep: boolean, typed = "", extra?: { changes?: { from: number; to: number }; sel?: SelRange }) {
   if (noteAround(view)) { // in a table cell: the signs go, the box opens below the table
     if (extra?.changes) view.dispatch({ changes: extra.changes, annotations: Transaction.addToHistory.of(false) });
     openBoxFor(view, pos, deep, typed);
@@ -193,6 +162,9 @@ export function fillBox(view: EditorView, text: string) {
   c.input.setSelectionRange(text.length, text.length);
 }
 
+/** Something of another note or document put on the open box, shown there like what 📎 adds; nothing is sent before you say so. */
+export function addToBox(view: EditorView, part: FoundPart) { ctls.get(view)?.found?.add(part); }
+
 const selMark = Decoration.mark({ class: "tl-sel-target" });
 
 function decorate(state: EditorState, host: AskBoxHost): DecorationSet {
@@ -213,18 +185,18 @@ let theHost: AskBoxHost | null = null;
  * that ends inside a table takes the whole table: Obsidian draws it as one piece, a box in the middle of it would not
  * show, and half a table is none.
  */
-export function openBoxFor(view: EditorView, pos: number, deep: boolean, typed = "", part?: { from: number; to: number }): boolean {
+export function openBoxFor(view: EditorView, pos: number, deep: boolean, typed = "", part?: SelRange): boolean {
   if (!theHost || view.state.field(askBoxField, false) === undefined) return false;
   const around = noteAround(view); // from inside a table cell: about the whole table, below it
   if (around) return openBoxFor(around.view, around.to, deep, typed, around);
   let sel = part;
   if (part && tablesDrawn(view.state)) {
     const end = view.state.doc.length;
-    sel = wholeTables(view.state.doc, part);
+    sel = { ...part, ...wholeTables(view.state.doc, part) };
     // A table at the very end of the note: an empty line under it, to stand on
     if (sel.to === end && view.state.doc.lineAt(end).text.includes("|") && hasTable(view.state.sliceDoc(sel.from, end))) {
       view.dispatch({ changes: { from: end, insert: "\n" } });
-      sel = wholeTables(view.state.doc, part);
+      sel = { ...part, ...wholeTables(view.state.doc, part) };
     }
   }
   openBox(view, theHost, sel ? sel.to : pos, deep, typed, sel ? { sel } : undefined);
@@ -243,7 +215,7 @@ export function askBox(host: AskBoxHost): Extension {
   theHost = host;
   const trigger = typedTrigger(host);
   return [
-    askBoxField, trigger.ext, strayKeys(),
+    askBoxField, trigger.ext, strayKeys(), pastedSigns(() => host.trigger(), s => host.offersAt?.(s) !== false),
     platform.touch ? composer(host, selMark) : EditorView.decorations.compute([askBoxField], s => decorate(s, host)),
     // Enter pressed again right after sending (a double press, a held key) is not a new line in the note
     Prec.highest(EditorView.domEventHandlers({

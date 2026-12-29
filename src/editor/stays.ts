@@ -5,6 +5,7 @@
 import { type EditorState, StateField, type Text, type Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { Suggestion } from "../core";
+import { changeMoved } from "../core/thing-change";
 import { type Ghost, clearEffect } from "./state";
 import { foldTalk, openTalk } from "./talk-ui";
 import { type TaskMark, closeTask, markTask, openTask, taskChanged, taskMarks } from "./task-marks";
@@ -30,7 +31,7 @@ function wroteAt(tr: Transaction, m: TaskMark, now: TaskMark): boolean {
   return hit;
 }
 
-const shift = (s: Suggestion, by: number): Suggestion => (!by ? s : { ...s, from: s.from + by, pos: s.pos + by, ...(s.to === undefined ? {} : { to: s.to + by }), ...(s.drop ? { drop: { from: s.drop.from + by, to: s.drop.to + by } } : {}) });
+const shift = (s: Suggestion, by: number): Suggestion => (!by ? s : { ...s, from: s.from + by, pos: s.pos + by, ...(s.to === undefined ? {} : { to: s.to + by }), ...(s.drop ? { drop: { from: s.drop.from + by, to: s.drop.to + by } } : {}), ...(s.thing ? { thing: changeMoved(s.thing, by) } : {}) });
 const shown = (g: Ghost | null | undefined) => g?.items[g.index];
 
 export function makeStays(host: StayHost, ghost: StateField<Ghost | null>): StateField<readonly Stay[]> {

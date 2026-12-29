@@ -4,7 +4,8 @@
 // Only fake senders and made-up notes.
 import { eq, fast } from "./harness";
 import { setup, tick } from "./task-kit";
-import { LAMP_SHOWS, groupKind, lampRanges, lampShows, toggleLamp, type Lamp, type LampKind } from "../src/editor/lamps";
+import { groupKind } from "../src/editor/lamp-words";
+import { LAMP_SHOWS, lampRanges, lampShows, toggleLamp, type Lamp, type LampKind } from "../src/editor/lamps";
 import { lampsIn, talkBlockHost } from "../src/services/task-hosts";
 import { talkUi } from "../src/editor/talk-ui";
 import { taskMarks } from "../src/editor/task-marks";
@@ -99,7 +100,9 @@ await (async () => {
   const box = talkBlockHost(k.tasks), talk = e.anchors[0].talk;
   box.followUp(e.view, talk, "shorter"); await tick();
   eq("follow-up: asked from its box → thinking", kinds(k, e), ["think"]);
+  eq("…its words name the question being answered, the discussion keeps its own", lampsIn(k.tasks, e.v.state).map(l => [l.request, l.now]), [["one line", "shorter"]]);
   k.sent[1].ok("Short."); await tick(); await tick();
+  eq("…and answered: still that one", lampsIn(k.tasks, e.v.state).map(l => l.now), ["shorter"]);
   eq("follow-up: answered while the box is not looked at → new", kinds(k, e), ["fresh"]);
   box.read(talk); await tick();
   eq("follow-up: its box showed it → read", kinds(k, e), ["read"]);
@@ -159,7 +162,7 @@ await (async () => {
   const three = lampRanges([lamp(1, 2, "read"), lamp(2, 5, "fresh"), lamp(3, 7, "think"), lamp(4, 12, "fresh")], "all", end);
   eq("group: two on a line stay two", two.length, 2);
   eq("group: three on a line are one (and the other line keeps its own)", three.map(r => r.from), [9, 19]);
-  eq("group: it shows the state that most wants you", [groupKind([lamp(1, 0, "read"), lamp(2, 0, "fresh")]), groupKind([lamp(1, 0, "fail"), lamp(2, 0, "think")]), groupKind([lamp(1, 0, "read")])], ["fresh", "think", "read"]);
+  eq("group: it shows the state that most wants you", [groupKind([lamp(1, 0, "read"), lamp(2, 0, "fresh")]), groupKind([lamp(1, 0, "fail"), lamp(2, 0, "think")]), groupKind([lamp(1, 0, "think"), lamp(2, 0, "fresh")]), groupKind([lamp(1, 0, "read")])], ["fresh", "fail", "fresh", "read"]);
   eq("group: hidden ones do not count (default setting hides read ones)", lampRanges([lamp(1, 2, "read"), lamp(2, 5, "read"), lamp(3, 7, "fresh")], "open", end).length, 1);
 }
 

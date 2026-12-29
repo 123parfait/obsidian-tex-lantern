@@ -1,7 +1,8 @@
 // Where each AI task's request stands in this editor. The places follow your edits (CodeMirror maps them), so a
 // task stays at its own request however much you write above or below it. Changing or deleting the request itself
 // takes its mark away: the task is cancelled then, and its answer can never land on text you have changed.
-import { StateEffect, StateField, Transaction } from "@codemirror/state";
+import { StateEffect, StateField, type Text, Transaction } from "@codemirror/state";
+import { oneThing, thingIn } from "./thing";
 import { linedUp } from "./table-range";
 
 /**
@@ -38,11 +39,26 @@ export interface MarkRules {
   open(id: number): boolean;
   /** Could this text, typed right after a request, still become a change asked for (the trigger, then words)? */
   follows(text: string): boolean;
+  /** It is about certain cells of the selected table: another row or column would shift them. */
+  cells?(id: number): boolean;
 }
 let rules: MarkRules = { open: () => false, follows: () => false };
 export function setMarkRules(r: MarkRules) { rules = r; }
 
 const touches = (tr: Transaction, from: number, to: number) => { let hit = false; tr.changes.iterChanges((a, b) => { if (a < to && b > from) hit = true; else if (a === b && a > from && a < to) hit = true; }); return hit; };
+
+/**
+ * A whole table or drawing was selected and you go on changing it while AI works: the request stays with it, and the
+ * answer is compared with what stands there then (core/hand-changes.ts). [sel, end) after the change; null = it is not that.
+ */
+function thingChanged(tr: Transaction, m: TaskMark, end: number): { sel: number; end: number } | null {
+  if (m.sel === undefined || !touches(tr, m.sel, end)) return null;
+  const was = tr.startState.doc, whole = (doc: Text, a: number, b: number) => { const t = oneThing(doc, a, b); return t && t.from === a && t.to === b ? t : null; }, to = was.sliceString(m.sel, end).trimEnd().length + m.sel, before = whole(was, m.sel, to);
+  const sel = tr.changes.mapPos(m.sel, -1), now = tr.changes.mapPos(to, 1), after = before && whole(tr.newDoc, sel, now);
+  if (!before || !after || before.kind !== after.kind) return null;
+  const shape = (doc: Text, t: { from: number; to: number }) => [doc.lineAt(t.to).number - doc.lineAt(t.from).number, doc.lineAt(t.from).text.split("|").length].join();
+  return rules.cells?.(m.id) && shape(was, before) !== shape(tr.newDoc, after) ? null : { sel, end: tr.changes.mapPos(end, 1) };
+}
 
 /**
  * A mark after this change, or null when the request itself (or the selected text it is about) was changed: then
@@ -52,6 +68,8 @@ const touches = (tr: Transaction, from: number, to: number) => { let hit = false
  */
 function moved(tr: Transaction, m: TaskMark): TaskMark | null {
   if (m.point) {
+    const mine = thingChanged(tr, m, m.from);
+    if (mine) return { ...m, from: mine.end, to: mine.end, sel: mine.sel };
     if (m.sel !== undefined && touches(tr, m.sel, m.from)) {
       const sel = tr.changes.mapPos(m.sel, -1), at = tr.changes.mapPos(m.from, 1);
       if (linedUp(tr.startState.doc.sliceString(m.sel, m.from), tr.newDoc.sliceString(sel, at))) return { ...m, from: at, to: at, sel };
@@ -73,7 +91,7 @@ function moved(tr: Transaction, m: TaskMark): TaskMark | null {
     if (sel !== undefined && sel >= at) return null;
     return at === m.from && sel === m.sel ? m : { ...m, from: at, to: at, ...(sel === undefined ? {} : { sel }) };
   }
-  const base = m.base ?? m.to, start = m.sel ?? m.from;
+  const mine = thingChanged(tr, m, m.from), base = m.base ?? m.to, start = mine ? m.from : m.sel ?? m.from;
   let hit = false, grows = false;
   tr.changes.iterChanges((a, b, _fromB, _toB, text) => {
     if (a === b) {
@@ -86,7 +104,7 @@ function moved(tr: Transaction, m: TaskMark): TaskMark | null {
   const from = tr.changes.mapPos(m.from, 1), to = tr.changes.mapPos(m.to, grows ? 1 : -1), nb = tr.changes.mapPos(base, -1);
   if (to <= from || nb <= from) return null;
   if (to > nb && !rules.follows(tr.newDoc.sliceString(nb, to))) return null;
-  const sel = m.sel === undefined ? undefined : tr.changes.mapPos(m.sel, 1);
+  const sel = m.sel === undefined ? undefined : mine?.sel ?? tr.changes.mapPos(m.sel, 1);
   if (from === m.from && to === m.to && nb === base && sel === m.sel) return m;
   return { id: m.id, from, to, ...(nb < to ? { base: nb } : {}), ...(sel === undefined ? {} : { sel }) };
 }
@@ -125,11 +143,12 @@ export function lostMarks(before: readonly TaskMark[], after: readonly TaskMark[
 
 /**
  * The task whose request the cursor is on: inside it or at its end (where you stand after writing it). Several asked at
- * one place (user 12-27: a new question never takes an old discussion away): the newest one is what shows there.
+ * one place (user 12-27: a new question never takes an old discussion away): the newest one is what shows there. One
+ * about a table or a drawing: also the line after it, as Obsidian draws the thing over its own text and nothing shows in there.
  */
-export function markAt(marks: readonly TaskMark[], pos: number): TaskMark | null {
-  for (let i = marks.length - 1; i >= 0; i--) { const m = marks[i]; if (m.point ? pos === m.from : pos > m.from && pos <= m.to) return m; }
-  return null;
+export function markAt(marks: readonly TaskMark[], pos: number, doc?: Text): TaskMark | null {
+  const last = (on: (m: TaskMark) => boolean) => { for (let i = marks.length - 1; i >= 0; i--) if (on(marks[i])) return marks[i]; return null; };
+  return last(m => (m.point ? pos === m.from : pos > m.from && pos <= m.to)) ?? last(m => !!doc && !!m.point && m.sel !== undefined && pos === m.from + 1 && thingIn(doc, m.sel, m.from)?.to === m.from);
 }
 
 /** A newer request stands at the same place, so this one never shows as gray text there: it is read in its box. */
@@ -143,7 +162,7 @@ export const closedTask = StateField.define<number | null>({
     if (v !== null && (tr.selection || tr.docChanged)) {
       const id = v, m = tr.state.field(taskMarks, false)?.find(x => x.id === id);
       // Typing there (a change to the answer, ";;…") opens it again as well
-      if (!m || !markAt([m], tr.state.selection.main.head) || (tr.docChanged && tr.isUserEvent("input"))) v = null;
+      if (!m || !markAt([m], tr.state.selection.main.head, tr.state.doc) || (tr.docChanged && tr.isUserEvent("input"))) v = null;
     }
     return v;
   },

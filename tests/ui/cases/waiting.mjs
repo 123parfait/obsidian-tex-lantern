@@ -33,6 +33,7 @@ await shot("2b-aside");
 await L("ok", "细一点会更苦吗", "会。"); await sleep(400);
 eq("its answer: only the head says so, nothing moved, nothing of it is counted as read", [await now(), await tall(), await L("q", ".tl-talk.is-aside .tl-talk-status"), (await boxes())[0].includes("会。")], [{ boxes: 1, kinds: ["kept", "fresh"] }, size, [EN ? "ready, click to read" : "好了，点开看"], false]);
 await shot("2c-aside-ready");
+eq("…and its buttons stay inside it", await page.evaluate(() => { const r = s => document.querySelector(".tl-talk.is-aside " + s).getBoundingClientRect(); return r(".tl-talk-fold").right <= r(".tl-talk-box").right; }), true);
 await page.click(".tl-talk.is-aside .tl-talk-status"); await sleep(300);
 eq("a click there opens it", [(await boxes())[0].includes("会。"), (await now()).kinds], [true, ["kept", "kept"]]);
 await press("Escape"); await sleep(150);

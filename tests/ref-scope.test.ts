@@ -1,4 +1,4 @@
-// What of this note goes along with a box request (会读 ▾ since user 12-22: every range sends this note, the parts
+// What of this note goes along with a box request (笔记范围 ▾ since user 12-22: every range sends this note, the parts
 // below are kept for older records), how hard AI thinks (思考 ▾), and 发送预览 showing exactly what would be sent.
 import { Text } from "@codemirror/state";
 import { LIMIT, refSize, refText, scopeRange } from "../src/context/scope";
@@ -42,7 +42,7 @@ eq("refText cut: starts and ends on paragraph edges", [/^Paragraph \d+ /.test(lr
 eq("refText cut: the formula is whole or not there", ((lr.before + lr.after).match(/\$\$/g) ?? []).length % 2, 0);
 
 // the words under the box
-eq("会读 line: the range, this note, + the passages that go (自动 never looks like 这一篇, 12-26)", [readWords("auto", 0), readWords("note", 0), readWords("auto", 2), readWords("folder", 1), readWords("vault", 0)], ["会读：自动（先这一篇）", "会读：这一篇", "会读：自动 · 这一篇 + 2 段", "会读：这个文件夹 · 这一篇 + 1 段", "会读：整个笔记库 · 这一篇"]);
+eq("笔记范围 line: the range, this note, + the passages that go (自动 never looks like 这一篇, 12-26)", [readWords("auto", 0), readWords("note", 0), readWords("auto", 2), readWords("folder", 1), readWords("vault", 0)], ["笔记范围：自动（先这一篇）", "笔记范围：这一篇", "笔记范围：自动 · 这一篇 + 2 段", "笔记范围：这个文件夹 · 这一篇 + 1 段", "笔记范围：整个笔记库 · 这一篇"]);
 eq("choices: four, auto first, no 只有问题 any more", scopeChoices().map(c => c.scope), ["auto", "note", "folder", "vault"]);
 eq("choices: each says what it does, the folder its name and size", scopeChoices({ folder: "咖啡笔记", inFolder: 12, inVault: 240 }).map(c => c.hint), ["先这一篇；要读别的会先问你", "只读这里，不找别的", "咖啡笔记 · 12 篇", "240 篇"]);
 
@@ -72,13 +72,13 @@ await (async () => {
   const k = setup();
   const e = k.editor("Para one.\n\nPara two here.\n\n", 27);
   const found = [{ key: "a.md#H", path: "a.md", name: "a", heading: "H", text: "Found text 42.", snippet: "Found text 42.", terms: ["found"] }];
-  const shown = boxSentText(k.tasks.host, e.view.state, 27, "explain", true, undefined, { ref: "vault", found });
+  const shown = boxSentText(k.tasks, e.view.state, 27, "explain", true, undefined, { ref: "vault", found });
   k.tasks.sendAt(e.view, 27, "explain", true, undefined, undefined, { ref: "vault", found });
   await tick();
   eq("发送预览 = exactly the text that is sent, found passages in it", [typeof shown === "object" && shown.prompt === k.sent[0]?.prompt, k.sent[0]?.prompt.includes('<passage note="a" heading="H">\nFound text 42.')], [true, true]);
   eq("…and the task says what it read (for 「读了：…」)", k.tasks.board.list()[0]?.read, [{ path: "a.md", name: "a", heading: "H" }]);
   k.s.aiOffPaths = ["*"];
-  eq("查看发送内容 where AI is off: the reason, nothing shown", boxSentText(k.tasks.host, e.view.state, 27, "explain", true), "AI_OFF");
+  eq("查看发送内容 where AI is off: the reason, nothing shown", boxSentText(k.tasks, e.view.state, 27, "explain", true), "AI_OFF");
 })();
 
 await (async () => {
@@ -87,7 +87,7 @@ await (async () => {
   const st = e.view.state, at = e.doc.length;
   const h = { settings: k.s, noteOf: () => "Limits.md", aiAskOn: () => true }, sel = { from: at - 8, to: at };
   const lines = boxRefLabel(h, st, at, "auto", sel, 2).split("\n");
-  eq("label: what it reads, then this note's size and the selected text on hover", [lines[0], /^这一篇 \d+ 字，另有选中的 8 字$/.test(lines[1] ?? "")], ["会读：自动 · 这一篇 + 2 段", true]);
-  const sent = boxSentText(k.tasks.host, st, at, "why", true, undefined, { ref: "note" });
+  eq("label: what it reads, then this note's size and the selected text on hover", [lines[0], /^这一篇 \d+ 字，另有选中的 8 字$/.test(lines[1] ?? "")], ["笔记范围：自动 · 这一篇 + 2 段", true]);
+  const sent = boxSentText(k.tasks, st, at, "why", true, undefined, { ref: "note" });
   eq("这一篇: the heading it is under and the text go along", typeof sent === "object" && [sent.prompt.includes("Squeeze"), sent.prompt.includes("Para one")], [true, true]);
 })();

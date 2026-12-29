@@ -8,12 +8,14 @@ import { noted } from "../platform/trouble";
 import { type App, Notice } from "obsidian";
 import { T } from "../i18n";
 import type { CoachSettings } from "../settings/settings";
+import { freePath, makeFolder, ownFolder } from "./own-folder";
 import { type FileAdapter, HISTORY_DIR, type HistoryIo, fileIo, folderIo } from "./history-files";
 import type { TaskHistory } from "./task-history";
 import { ImportModal, importedWords } from "../ui/import-modal";
 
-/** The vault folder offered (and looked for after the plugin was installed again). */
+/** The vault folders looked in after the plugin was installed again (the one offered is ownFolder(app, "records"); the first one is from before 0.5.5). */
 export const VAULT_FOLDER = "TeX Lantern/discussions";
+const KEPT_IN = [VAULT_FOLDER, "TeX Lantern/讨论记录"];
 
 /**
  * The files of the kept discussions, wherever the setting says now. Reading them the first time: when the plugin's
@@ -28,7 +30,7 @@ export class TalkStore implements HistoryIo {
     const s = this.s();
     if (!s.talkFolder) {
       const own = await fileIo(this.a, this.own).readAll().catch(noted("history-own", null));
-      if (own && !own.size && (await folderIo(this.a, VAULT_FOLDER).readAll().catch(() => new Map())).size) { s.talkFolder = VAULT_FOLDER; await this.saved(); }
+      if (own && !own.size) for (const f of KEPT_IN) if ((await folderIo(this.a, f).readAll().catch(() => new Map())).size) { s.talkFolder = f; await this.saved(); break; }
     }
     return this.io().readAll();
   }
@@ -119,12 +121,16 @@ export async function moveTalks(h: TaskHistory, store: TalkStore, s: CoachSettin
 }
 
 const day = () => new Date().toISOString().slice(0, 10);
-/** 导出讨论记录: a backup of every discussion in one file at the top of the vault ("TeX Lantern 讨论备份 2026-12-20.json"). */
+/** 导出讨论记录: a backup of every discussion in one file ("TeX Lantern/讨论备份/讨论备份 2026-12-20.json"). */
 export async function exportTalks(app: App, h: TaskHistory): Promise<string | null> {
-  const base = T(`TeX Lantern 讨论备份 ${day()}`, `TeX Lantern discussions backup ${day()}`);
-  let path = `${base}.json`;
-  for (let i = 2; await app.vault.adapter.exists(path); i++) path = `${base} ${i}.json`;
-  try { await app.vault.adapter.write(path, h.exportText()); } catch { new Notice(T("导出失败：写不进笔记库", "Export failed: could not write into the vault")); return null; }
+  const base = T(`讨论备份 ${day()}`, `Discussions backup ${day()}`);
+  let path: string;
+  try {
+    const folder = ownFolder(app, "backups");
+    await makeFolder(app, folder);
+    path = await freePath(app, folder, base, "json");
+    await app.vault.adapter.write(path, h.exportText());
+  } catch { new Notice(T("导出失败：写不进笔记库", "Export failed: could not write into the vault")); return null; }
   new Notice(T(`讨论记录已备份到笔记库：${path}（换电脑或重装后，在设置里「从备份导入」）`, `Discussions backed up to your vault: ${path} (after a new computer or a reinstall: Import from a backup, in the settings)`));
   return path;
 }

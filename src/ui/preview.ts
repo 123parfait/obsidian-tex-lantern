@@ -3,7 +3,9 @@ import { Component, MarkdownRenderer, finishRenderMath, loadMathJax, renderMath 
 import type { ShellCtx } from "../plugin-context";
 import { T } from "../i18n";
 import { previewable, previewMarkdown } from "../core";
-import { setPreviewRenderer } from "../editor/widget";
+import { cleanSvg, drawSvg } from "../editor/svg-clean";
+import { hasSvg, splitSvg } from "../core/drawing";
+import { renderPreviewInto, setPreviewRenderer } from "../editor/widget";
 
 const HAS_MATH = /\$[^$\n]+\$|\$\$/;
 
@@ -49,6 +51,12 @@ export function installPreviewRenderer(plugin: Pick<ShellCtx, "app" | "register"
         if (el.querySelector("mjx-merror, .mjx-merror")) {
           el.addClass("tl-preview-error");
           el.createDiv({ cls: "tl-preview-note", text: T("这样写显示不出来，检查一下括号和拼写", "This won't display yet — check brackets and spelling") });
+        }
+      }
+      else if (p.md && hasSvg(p.md)) {
+        for (const part of splitSvg(p.md)) {
+          const box = el.createDiv(), svg = part.svg === undefined ? null : cleanSvg(part.svg);
+          if (svg) drawSvg(box, svg); else if (part.md) void renderPreviewInto(box, { md: part.md }); else box.setText(T("（这张图画不出来）", "(This drawing cannot be drawn)"));
         }
       }
       else if (p.md) {

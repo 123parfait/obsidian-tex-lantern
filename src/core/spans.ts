@@ -4,7 +4,7 @@
 import type { Num } from "./numbers";
 import { convert, isCounter, powers, sameUnit, writtenOf } from "./units";
 
-const isTime = (u: string) => convert(1, u, "s") !== null || convert(1, u, "个月") !== null;
+export const isTime = (u: string) => convert(1, u, "s") !== null || convert(1, u, "个月") !== null;
 /** A unit something can be said "of each" of. */
 export const isSpan = (u: string) => isTime(u) || isCounter(u);
 const kin = (a: string, b: string) => a === b || convert(1, a, b) !== null;
@@ -52,9 +52,13 @@ export function saidOf(n: Num, y: Num): "yes" | "no" | "unsure" {
   const { over, spans } = y;
   if (!over) return "yes";
   if (n.ones?.some(e => spans?.includes(e) && !over.includes(e))) return "no";
+  // "268 元 / 5 L = 53.6 元": right where the answer says 每升
+  if (over.some(o => !isSpan(o) && !n.each?.includes(o) && !powers(n.unit ?? "").has(o))) return "no";
   const whole = (e: string) => !over.length && !!y.long?.some(x => Math.abs((convert(x.value, x.unit!, e) ?? 0) - 1) < 1e-9);
   const odd = (n.each ?? []).filter(e => !over.includes(e) && !whole(e));
-  if (odd.some(e => spans?.includes(e) || over.some(o => kin(o, e)))) return "no";
+  // It is so much a week, or it took ten minutes: "each year", "each second" cannot be. For 5 days "each week" may be
+  const past = (e: string) => isTime(e) && !!y.long?.some(x => (convert(x.value, x.unit!, e) ?? 0) > 1 + 1e-9), told = over.some(o => n.each?.includes(o) || powers(n.unit ?? "").has(o));
+  if (odd.some(e => spans?.includes(e) || past(e) || over.some(o => kin(o, e) || (isTime(o) && isTime(e))) || (over.length > 0 && !told))) return "no";
   // "每杯 15 g，喝 2 次": are two times two cups? Said of each cup, it may be either
   const mixed = !!y.many?.length && over.some(e => isCounter(e) && (n.each?.includes(e) || powers(n.unit ?? "").has(e)));
   return odd.length || mixed ? "unsure" : "yes";

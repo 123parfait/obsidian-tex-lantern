@@ -47,6 +47,24 @@ export async function openNoteIn(app: App, path: string, show = false): Promise<
   return cmOf(leaf);
 }
 
+/** A few choices as a menu, under the button you pressed (it has the focus), else where you last pressed. */
+function chooser(p: TabPlugin) {
+  let at = { x: 0, y: 0 }, held = false;
+  const watch = (w: Window) => {
+    p.registerDomEvent(w, "pointerdown", e => { at = { x: e.clientX, y: e.clientY }; held = e.pointerType === "mouse"; }, true);
+    p.registerDomEvent(w, "pointerup", () => { held = false; }, true);
+  };
+  watch(window);
+  p.registerEvent(p.app.workspace.on("window-open", (_, w) => watch(w)));
+  return (items: string[], pick: (i: number) => void) => {
+    const m = new Menu(), b = activeDocument.activeElement, r = b && b.closest(".tl-tab-view") ? b.getBoundingClientRect() : null;
+    items.forEach((t, i) => m.addItem(it => it.setTitle(t).onClick(() => pick(i))));
+    const show = () => { m.showAtPosition(r ? { x: r.left, y: r.bottom + 4 } : at, activeDocument); };
+    // (the button acts on the press: opened now, the mouse let go would close the menu again)
+    if (held) activeWindow.addEventListener("click", () => window.setTimeout(show, 0), { once: true, capture: true }); else show();
+  };
+}
+
 export function registerTalkTabs(p: TabPlugin, base: TalkBlockHost) {
   const app = p.app;
   addIcon(TALK_ICON, lantern.replace(/^<svg[^>]*>/, '<g transform="scale(4.1667)" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">').replace(/<\/svg>\s*$/, "</g>"));
@@ -56,15 +74,7 @@ export function registerTalkTabs(p: TabPlugin, base: TalkBlockHost) {
     say: text => new Notice(text), copy: text => void navigator.clipboard?.writeText(text),
     viewOf: note => { const l = app.workspace.getLeavesOfType("markdown").find(x => (x.view as MarkdownView).file?.path === note); return l ? cmOf(l) : null; },
     showNote: note => void openNote(note, true),
-    choose: (items, pick) => {
-      const m = new Menu();
-      items.forEach((t, i) => m.addItem(it => it.setTitle(t).onClick(() => pick(i))));
-      // under the button you clicked (it has the focus), else where you last pressed
-      const b = activeDocument.activeElement, r = b && b.closest(".tl-tab-view") ? b.getBoundingClientRect() : null;
-      m.showAtPosition(r ? { x: r.left, y: r.bottom + 4 } : pressedAt, activeDocument);
-    } });
-  let pressedAt = { x: 0, y: 0 };
-  p.registerDomEvent(window, "pointerdown", e => { pressedAt = { x: e.clientX, y: e.clientY }; }, true);
+    choose: chooser(p) });
   const views = () => app.workspace.getLeavesOfType(TALK_VIEW).filter(l => l.view instanceof TalkTabView);
   const leafOf = (talk: number) => views().find(l => (l.view as TalkTabView).talk === talk);
   const redraw = (talk: number | undefined) => { if (talk !== undefined) p.tasks.places.redraw(talk); };

@@ -219,7 +219,7 @@ await (async () => {
   });
 }
 
-// 「会读」 looking in the vault (code review 12-22): every pause read and split up to 300 notes in one go (~31 ms with
+// 「笔记范围」 looking in the vault (code review 12-22): every pause read and split up to 300 notes in one go (~31 ms with
 // notes of ~16,000 characters). Notes are kept ready while they do not change, and the work goes in slices.
 await (async () => {
   const { findHost, forgetReady } = await import("../src/services/find-host");
@@ -240,11 +240,11 @@ await (async () => {
     return { got, worst: Math.max(...stops.map((e, i) => e - marks[i])), total: performance.now() - t0 };
   };
   const cold = await slicesOf();
-  eq("会读 search: the same passages as searching all at once", cold.got.map(p => p.key), findParts(q, here, notes, false).map(p => p.key));
-  await timed("会读 search: 300 notes of 16,000 characters, no slice over 8 ms (first time and again)", async () => {
+  eq("笔记范围 search: the same passages as searching all at once", cold.got.map(p => p.key), findParts(q, here, notes, false).map(p => p.key));
+  await timed("笔记范围 search: 300 notes of 16,000 characters, no slice over 8 ms (first time and again)", async () => {
     forgetReady();
     const fresh = await slicesOf(), first = await slicesOf(), again = await slicesOf();
-    console.log(`  (会读 search: longest slice ${fresh.worst.toFixed(1)} ms reading the notes the first time, ${first.worst.toFixed(1)} ms, then ${again.worst.toFixed(1)} ms with notes kept ready; ${fresh.total.toFixed(0)} → ${again.total.toFixed(0)} ms in all)`);
+    console.log(`  (笔记范围 search: longest slice ${fresh.worst.toFixed(1)} ms reading the notes the first time, ${first.worst.toFixed(1)} ms, then ${again.worst.toFixed(1)} ms with notes kept ready; ${fresh.total.toFixed(0)} → ${again.total.toFixed(0)} ms in all)`);
     return [fresh.worst < 8, first.worst < 8, again.worst < 8];
   });
   g.window = had;

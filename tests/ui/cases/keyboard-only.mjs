@@ -21,7 +21,7 @@ const NO = EN ? "Cancel" : "取消", DEL = EN ? "Delete" : "删除";
 await L("set", doc); await sleep(100);
 await page.keyboard.type(";;;"); await sleep(150);
 await page.keyboard.type("手冲和法压的萃取率差多少"); await sleep(900);
-eq("two notes offered, the way to them said beside them", [(await chips()).length, await shown(".tl-askbox-found .tl-keyto"), await shown(".tl-askbox-found .tl-keyon")], [2, [EN ? "↓ choose" : "↓ 选"], []]);
+eq("two notes offered, the way to them said beside them", [(await chips()).length, await shown(".tl-askbox-found .tl-keyto"), await shown(".tl-askbox-found .tl-keyon")], [2, [EN ? "press ↓ to choose" : "按 ↓ 键选"], []]);
 await press("ArrowDown");
 eq("↓ at the end of the question: onto the first; now what works here", [await at("tl-found-chip"), await shown(".tl-askbox-found .tl-keyon")], [true, [EN ? "Enter: do it · Esc: back" : "回车 选它 · Esc 回去"]]);
 await page.shot("1-chips");
@@ -71,7 +71,7 @@ eq("↑: in the answer, two keys and where all of them are", await shown(".tl-ta
 await press("?", 200); await page.shot("6-keys-pick");
 eq("? there: its own table", (await shown(".tl-talk-roundkeys kbd")).slice(0, 4), ["← →", "↑ ↓", "Enter", "Tab"]);
 await press("?");
-const spill = await page.evaluate(() => [...document.querySelectorAll(".tl-keyrow")].some(r => r.scrollWidth > r.clientWidth + 1)); eq("no key runs into its words", spill, false);
+const spill = await page.evaluate(() => [...document.querySelectorAll(".tl-keygroup > kbd")].some(k => k.getBoundingClientRect().right > k.nextElementSibling.getBoundingClientRect().left)); eq("no key runs into its words", spill, false);
 
 // ── deleting: from the answers, and from the line
 const note = await L("doc");

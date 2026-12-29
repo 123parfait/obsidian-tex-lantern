@@ -4,8 +4,8 @@
 // This is also the "input" side of a discussion: the line you are typing (draft, pictures, the part you quoted), the
 // one follow-up that waits for the round at work, and the ones that were not sent or got no answer. Those stay in
 // the discussion as messages of their own (try again, edit, or drop): the line you are typing is never overwritten.
-import type { EditorView } from "@codemirror/view";
-import type { AskImage } from "../ai/provider";
+import { optionSaid } from "../context/ask-options";
+import type { EditorView } from "@codemirror/view"; import type { AskImage } from "../ai/provider";
 import { aboutAll, bodyStart } from "../context/identity";
 import { aiOffFor } from "../context/privacy";
 import { withBlock } from "../context/prompts";
@@ -17,7 +17,9 @@ import { taskMarks } from "../editor/task-marks";
 import { T } from "../i18n";
 import { type Task, type ThinkPick, answerOf } from "../tasks/types";
 import type { Attached } from "../context/attached";
+import { wantsSource } from "../papers/cite";
 import { refOf } from "./follow-sent";
+import { aboutAt } from "./thing-talk";
 import { FREE_NOTE } from "../discuss/free-note";
 import { clipQuote } from "../context/quotes";
 import { TypedLines } from "./typed-lines";
@@ -50,6 +52,8 @@ export class FollowUps extends TypedLines {
   followUp(view: EditorView | null, talk: number, text: string, pics?: AskImage[], quote?: string, files?: Attached[], fresh = false): Followed {
     text = text.trim() || (pics?.length ? T("看看图", "Look at the picture" + (pics.length > 1 ? "s" : "")) : files?.length ? T("看看这些文件", "Look at the files") : "");
     if (!text) return "no";
+    const last = this.d.talks.get(talk)?.rounds.at(-1);
+    if (last?.asked) text = optionSaid(last.answer, text);
     const off = this.d.settings().aiOffPaths, note = view ? this.d.noteOf(view.state) : this.d.talks.get(talk)?.note ?? "";
     if (!view && !this.floats.has(talk)) return "no";
     if (aiOffFor(note, off) || !this.d.mayAsk(false)) return "off";
@@ -94,6 +98,7 @@ export class FollowUps extends TypedLines {
     if (!m || !t || t.state !== "ready") return false;
     const s = d.settings();
     if (aiOffFor(d.noteOf(state), s.aiOffPaths) || !d.mayAsk(false)) return false;
+    if (t.asked) request = optionSaid(t.asked, request);
     d.attach(id, pics);
     this.sent.delete(id);
     const scope = this.scopeOf(t.talk);
@@ -105,7 +110,7 @@ export class FollowUps extends TypedLines {
     // An earlier answer is the one chosen (not the newest): what is said now is about that one
     const on = quote ?? (!fresh && t.shown < t.versions.length - 1 ? answerOf(t) : undefined);
     const how = this.hows.get(t.talk), at = m.sel ?? m.from;
-    const { prompt, partly, here } = buildNext(doc, { request, deep, math: t.math, selected: t.selected, quote: on, files, at, to: m.to, rules: s.aiRules, style: d.styleNote(), ...refOf(state, how, at) });
+    const { prompt, partly, here } = buildNext(doc, { request, deep, math: t.math, selected: t.selected, source: wantsSource(request), quote: on, files, at, to: m.to, rules: s.aiRules, style: d.styleNote(), ...refOf(state, how, at) });
     t.think = this.thinkIn(t.talk);
     return d.board().again(id, { mode: deep ? "deep" : "quick", prompt, source, request, quote, partly, fresh, sent: [...sentHere(d.noteOf(state), doc, here), ...sentFiles(files)] });
   }
@@ -121,7 +126,8 @@ export class FollowUps extends TypedLines {
     if (aiOffFor(note, s.aiOffPaths) || a.to <= bodyStart(doc) || !d.mayAsk(false)) return null;
     const how = this.hows.get(talk);
     const { prompt, partly, here } = buildNext(doc, { request: said.text, deep: true, math: false, quote: said.quote, files: said.files, at: a.to, to: a.to, rules: s.aiRules, style: d.styleNote(), ...refOf(state, how, a.to) });
-    return d.add({ mode: "deep", sent: [...sentHere(note, doc, here), ...sentFiles(said.files)], ...(partly ? { partly } : {}), note, source: "", request: said.text, prompt, math: false, auto: false, talk, loose: true, fresh: said.fresh, quote: said.quote, about: aboutAll(note, doc, a.to), ...this.scoped(talk), think: this.thinkIn(talk) }, said.pics);
+    const thing = aboutAt(state, a.from, a.to);
+    return d.add({ mode: "deep", ...(thing ? { thing } : {}), sent: [...sentHere(note, doc, here), ...sentFiles(said.files)], ...(partly ? { partly } : {}), note, source: "", request: said.text, prompt, math: false, auto: false, talk, loose: true, fresh: said.fresh, quote: said.quote, about: aboutAll(note, doc, a.to), ...this.scoped(talk), think: this.thinkIn(talk) }, said.pics);
   }
 
   /** A question of a discussion with no place in an open note: only the rounds go along (and what you put on it). */
@@ -134,13 +140,13 @@ export class FollowUps extends TypedLines {
   }
 
   /**
-   * The 「会读」 range of a follow-up (review 12-22): the one chosen for it now, else the one the discussion was asked
+   * The 「笔记范围」 range of a follow-up (review 12-22): the one chosen for it now, else the one the discussion was asked
    * with. Unknown (a discussion brought back after a restart) = none: then anything found is offered, never sent.
    */
   private scopeOf(talk: number): string | undefined {
     return this.hows.get(talk)?.ref ?? this.d.board().list().find(x => x.talk === talk && x.scope)?.scope ?? this.d.talks.get(talk)?.scope;
   }
-  /** The range of the next question, for its 「会读」: unknown is said as 自动, as both ask before another note goes. */
+  /** The range of the next question, for its 「笔记范围」: unknown is said as 自动, as both ask before another note goes. */
   rangeOf(talk: number): RefScope { return asRange(this.scopeOf(talk) ?? "auto"); }
   setHow(talk: number, how: FollowHow) { this.hows.set(talk, { ...this.hows.get(talk), ...how }); }
   private scoped(talk: number): { scope?: string } { const scope = this.scopeOf(talk); return scope ? { scope } : {}; }

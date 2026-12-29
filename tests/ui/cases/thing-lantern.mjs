@@ -1,0 +1,61 @@
+// 0.5.5 灯笺 6: the lantern beside a table; its box says how the table came to be, and goes on from there.
+// variants: zh en dark
+import { start } from "../kit.mjs";
+const { page, L, sleep, eq, ok, EN, finish } = await start("plugin", { width: 760, height: 620 });
+const press = async (k, ms = 150) => { await page.keyboard.press(k); await sleep(ms); };
+const table = "| 杯子 | 开始 | 10 分钟后 |\n| --- | --- | --- |\n| 纸杯 | 90 ℃ | 68 ℃ |\n| 玻璃杯 | 90 ℃ | 73 ℃ |\n| 保温杯 | 90 ℃ | 86 ℃ |";
+const wide = "| 杯子 | 开始 | 10 分钟后 | 每分钟降温 |\n| --- | --- | --- | --- |\n| 纸杯 | 90 ℃ | 68 ℃ | 2.2 ℃/分钟 |\n| 玻璃杯 | 90 ℃ | 73 ℃ | 1.7 ℃/分钟 |\n| 保温杯 | 90 ℃ | 86 ℃ | 0.4 ℃/分钟 |\n<calc>(90 ℃ - 68 ℃)/10 分钟 = 2.2 ℃/分钟</calc><calc>(90 ℃ - 73 ℃)/10 分钟 = 1.7 ℃/分钟</calc><calc>(90 ℃ - 86 ℃)/10 分钟 = 0.4 ℃/分钟</calc>";
+const doc = "# 冷却实验\n\n三种杯子。\n\n\n\n记录：都从 90 ℃ 开始，10 分钟后 68 ℃、73 ℃、86 ℃。";
+await L("vault", [{ path: "a.md", text: doc }]); // (its sentences are looked up right before an answer goes in)
+await L("aiOn"); await L("drawTables", true); await L("set", doc); await sleep(120);
+const pos = doc.indexOf("三种杯子。") + 7;
+await L("ask", pos, "三种杯子降温对比，列成表", false); await sleep(60);
+await L("ok", "三种杯子降温对比，列成表", table); await sleep(150);
+await L("cur", pos); await sleep(120); await press("Tab", 250);
+const put = await L("doc");
+ok("the table is in the note", put.includes(table), put);
+await L("cur", put.length); await sleep(150);
+const spot = () => page.evaluate(() => { const l = document.querySelector(".tl-lamp-hang .tl-lamp-at")?.getBoundingClientRect(), g = document.querySelector(".tl-lamp-hang .tl-lamp svg").getBoundingClientRect(), t = document.querySelector(".cm-table-widget table")?.getBoundingClientRect(); return l && t ? { right: g.left >= t.right && g.left < t.right + 44, top: Math.abs(l.top - t.top) < 24, seen: l.right <= innerWidth } : null; });
+eq("one lantern, outside the right edge, at its top", [(await L("dots")).length, await spot()], [1, { right: true, top: true, seen: true }]);
+await page.shot("1-beside");
+const from = put.indexOf("|"), to = from + table.length;
+await L("rewrite", from, to, "加一列每分钟降温"); await sleep(100);
+eq("AI at work on it: still the one lantern of its discussion, beside the table", await page.evaluate(() => [...document.querySelectorAll(".tl-lamp-hang .tl-lamp")].map(x => x.className)), ["tl-lamp is-think"]);
+await L("ok", "加一列每分钟降温", wide); await sleep(200);
+// its words: right of it, or above where the page ends; never over the table
+const words = () => page.evaluate(() => { const w = [...document.querySelectorAll(".tl-lamp-hang .tl-lamp-word")].at(-1), t = document.querySelector(".cm-table-widget table").getBoundingClientRect(), r = w?.getBoundingClientRect(), p = document.querySelector(".cm-scroller").getBoundingClientRect(); return !w ? null : { text: w.textContent, clear: r.left >= t.right || r.bottom <= t.top, inside: r.right <= p.right, above: r.bottom <= t.top }; });
+eq("a new answer says so, clear of the table", await words(), { text: "加一列每分钟降温" + (EN ? "ready" : "好了"), clear: true, inside: true, above: false });
+await page.shot("1b-ready");
+const pane = w => page.evaluate(w => { document.querySelector(".cm-editor").style.width = w; }, w);
+await pane("300px"); await sleep(250);
+eq("in a narrow pane too", await words(), { text: "加一列每分钟降温" + (EN ? "ready" : "好了"), clear: true, inside: true, above: true });
+await page.shot("1c-narrow");
+await pane(""); await sleep(250);
+await L("cur", to); await sleep(120); await press("Tab", 300);
+const after = await L("doc");
+ok("AI's column is in", after.includes("| 纸杯 | 90 ℃ | 68 ℃ | 2.2 ℃/分钟 |"), after);
+await L("cur", after.length); await sleep(150);
+eq("still one lantern", (await L("dots")).length, 1);
+await page.mouse.click(...(await L("dots"))[0].xy); await sleep(300);
+const steps = () => page.evaluate(() => [...document.querySelectorAll(".tl-step")].map(r => [r.children[0].textContent, r.children[1].textContent, r.children[2].textContent]));
+const s = await steps();
+eq("its box: what was asked, what AI changed", s.map(x => x.slice(1)), EN ? [["You", "三种杯子降温对比，列成表"], ["AI", "1 new column: 每分钟降温"]] : [["你问", "三种杯子降温对比，列成表"], ["AI 改", "新加 1 列：每分钟降温"]]);
+ok("with the time", s.every(x => /^\d\d:\d\d$/.test(x[0])), s);
+const shown = sel => page.evaluate(q => { const e = document.querySelector(q); return !!e && e.getBoundingClientRect().height > 0; }, sel);
+eq("the table still drawn; the answer is not said twice", [await shown(".cm-table-widget"), await shown(".tl-talk-body")], [true, false]);
+await page.shot("2-steps");
+await page.mouse.click(...await L("at", ".tl-steps")); await sleep(120);
+eq("a click on the steps: the whole conversation", await shown(".tl-talk-body"), true);
+await page.shot("3-whole");
+await page.mouse.click(...await L("at", ".tl-steps")); await sleep(120);
+await page.mouse.click(...await L("at", ".tl-talk-input")); await sleep(80);
+await page.keyboard.type("再按降温快慢排一下"); await press("Enter", 200);
+ok("going on asks AI with the table", ((await L("sentAll")).at(-1) ?? "").includes("再按降温快慢排一下"));
+eq("nothing of it in the note", await L("doc"), after);
+await page.shot("4-go-on");
+await page.evaluate(() => { document.querySelector(".cm-scroller").scrollTop = 0; }); await sleep(100); // (the note went up to show the whole box)
+await page.mouse.click(...(await L("dots"))[0].xy); await sleep(200);
+eq("a second click folds it", await L("open"), 0);
+await L("note", after, "a.md"); await sleep(300);
+eq("the note opened again: the lantern is there", (await L("dots")).length, 1);
+await finish();

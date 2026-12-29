@@ -7,6 +7,7 @@
 //     undo brings words and record back)
 //   - a note opens → each record is found again; only one found for sure is drawn (never a guess, never written)
 // Nothing is kept while 「记录 AI 写入的内容」 is off or for a note where AI is off (what it has stays).
+import { later } from "../discuss/last-wins";
 import type { EditorState } from "@codemirror/state";
 import { Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
@@ -21,6 +22,7 @@ import { openTalk } from "../editor/talk-ui";
 import { T } from "../i18n";
 import type { CoachSettings } from "../settings/settings";
 import { openKeptTalk } from "../ui/recent-talks";
+import { relinkThings, stepsOver } from "./thing-steps";
 import type { TaskService } from "./task-service";
 
 export interface TraceDeps { tasks: () => TaskService; settings: () => CoachSettings; noteOf: (s: EditorState) => string; now?: () => number }
@@ -79,16 +81,18 @@ export class Traces implements TraceHost {
     const s = this.d.settings(), note = this.d.noteOf(state);
     return s.traceKeep && !!note && !aiOffFor(note, s.aiOffPaths);
   }
-  wrote(view: EditorView, w: AiWrite, id: string) {
+  wrote(view: EditorView, w: AiWrite, id: string, tr?: Transaction) {
     const tasks = this.d.tasks(), task = w.task !== undefined ? tasks.board.get(w.task) : undefined, talk = w.talk ?? task?.talk;
     const tk = talk !== undefined ? tasks.talks.get(talk) : undefined, round = w.round ?? (talk !== undefined ? tasks.talks.picked(talk) : undefined);
     const a = anchorsIn(view.state).get(TRACE + id), note = this.d.noteOf(view.state);
     if (!a || !note) return;
     const key = w.key ?? (talk !== undefined ? tasks.history.keyOf(talk) : undefined);
     if (key === undefined && talk !== undefined) this.talkOf.set(id, talk);
+    const past = tr ? stepsOver(this.store(), tr) : [];
     this.store().putAdopt({
       id, note, kind: w.kind, request: (round !== undefined ? tk?.rounds[round]?.request : undefined) ?? task?.request ?? "", parts: partsOf(view.state, a), at: this.now(),
       ...(key ? { talk: key } : {}), ...(round !== undefined ? { round } : {}), ...(round !== undefined && tk?.rounds[round]?.id ? { roundId: tk.rounds[round].id } : {}), ...(w.before !== undefined && this.d.settings().traceBefore ? { before: w.before } : {}),
+      ...(w.did ? { did: w.did } : {}), ...(past.length ? { past } : {}),
     });
     this.shown.set(view, { note, ids: new Set([...this.shownIn(view, note), id]) });
     tasks.history.saveSoon();
@@ -115,6 +119,7 @@ export class Traces implements TraceHost {
     this.shown.set(view, { note, ids: new Set([...idsIn(live), ...put.map(a => a.id.slice(TRACE.length))]) });
     this.several.set(view, { note, list: maybe });
     if (put.length) view.dispatch({ effects: setAnchors.of(put), annotations: Transaction.addToHistory.of(false) });
+    relinkThings(this.d.tasks(), view, v => this.d.noteOf(v.state));
   }
   unsure(view: EditorView) { const u = this.several.get(view); return u && u.note === this.d.noteOf(view.state) ? u.list : []; }
   pointAt(view: EditorView, id: string, at: readonly [number, number]) {
@@ -136,7 +141,8 @@ export class Traces implements TraceHost {
     const r = this.store().adopt(id);
     if (!r) return;
     const { checked: _was, ...rest } = r;
-    this.store().putAdopt(on ? { ...rest, checked: this.now() } : rest);
+    const at = later(this.now(), r.checkAt ?? r.checked);
+    this.store().putAdopt({ ...rest, ...(on ? { checked: at } : {}), checkAt: at });
     this.d.tasks().history.saveSoon();
     view.dispatch({ effects: traceRedraw.of(null) });
   }

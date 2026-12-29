@@ -34,3 +34,12 @@ export function fixJustClosed(lineBefore: string, pos: number): Suggestion | nul
   const whole = "$" + m[2] + "$";
   return { id: "fix-formula", from: pos - whole.length, pos, insert: "$" + r.fixed + "$§", replace: true, hint: "这个公式有点小问题，按 Tab 修好：" + r.what.join("、"), math: false };
 }
+
+/** 「￥x+1￥」: the Chinese keyboard gives ￥ where $ is meant (0.5.5). */
+export function currency(before: string, pos: number): Suggestion | null {
+  const m = /[￥¥]([^￥¥$]+)[￥¥]$/.exec(before);
+  // an amount ("￥5￥") or a sentence between two prices is not a formula
+  if (!m || !/[A-Za-z\\=^_]/.test(m[1]) || /[\u4e00-\u9fa5。、]/.test(m[1].replace(/\\text\{[^}]*\}/g, ""))) return null;
+  const tex = (fixTex(m[1])?.fixed ?? m[1]).trim();
+  return { id: "quick-dollar", from: pos - m[0].length, pos, insert: `$${tex}$§`, replace: true, math: false, sure: 96, hint: "￥ 换成 $，就是公式", preview: { tex } };
+}

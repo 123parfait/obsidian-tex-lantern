@@ -55,13 +55,33 @@ body:not(.is-mobile) .tl-askbox-ctl { flex-wrap: nowrap; }
 .tl-found-sign { flex: none; color: var(--text-accent); }
 .tl-found-chip.is-off .tl-found-sign, .tl-found-x { flex: none; color: var(--text-muted); }
 .tl-found-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-found-size { flex: none; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.tl-found-few { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+/* What is looked in by itself: one line however many papers, and the list a press opens under it (user 12-29; ask-sources.ts) */
+.tl-found-line { color: var(--text-muted); cursor: pointer; border-radius: 3px; }
+.tl-found-line:hover { color: var(--text-normal); }
+.tl-found-n { color: var(--text-accent); font-weight: var(--font-semibold); }
+.tl-found-list { order: 1; flex: 0 0 100%; min-width: 0; }
+.tl-found-box { max-width: 460px; box-sizing: border-box; padding: 6px; border: 1px solid var(--background-modifier-border-hover); border-radius: var(--radius-m); background: var(--background-secondary); box-shadow: var(--shadow-s); }
+.tl-found-rows { display: flex; flex-direction: column; max-height: 19em; overflow-y: auto; }
+.tl-found-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-radius: var(--radius-s); line-height: 1.5; color: var(--text-normal); cursor: pointer; }
+.tl-found-row:hover { background: var(--background-modifier-hover); }
+.tl-found-row .tl-found-sign { width: 1.1em; }
+.tl-found-who { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-found-who:last-child { flex: 0 1 auto; max-width: none; }
+.tl-found-row .tl-found-name, .tl-found-row.is-off { color: var(--text-muted); }
+.tl-found-foot { margin-top: 4px; padding: 6px 8px 2px; border-top: 1px solid var(--background-modifier-border); color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.is-mobile .tl-found-line { padding: 6px 0; }
+.is-mobile .tl-found-box { max-width: none; }
+.is-mobile .tl-found-row { padding: 9px 8px; }
+.is-mobile .tl-found-rows { max-height: none; overflow: visible; }
 .tl-found-never, button.tl-found-never { height: auto; min-height: 0; margin: 0; padding: 0 2px; border: none; border-radius: 3px; background: none; box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-smaller); cursor: pointer; }
 .tl-found-never:hover, button.tl-found-never:hover { background: none; color: var(--text-normal); text-decoration: underline; }
-:is(.tl-found-chip, .tl-found-never):focus { outline: none; box-shadow: 0 0 0 1px var(--background-modifier-border-focus); }
+:is(.tl-found-chip, .tl-found-never, .tl-found-line, .tl-found-row):focus { outline: none; box-shadow: 0 0 0 1px var(--background-modifier-border-focus); }
 .is-mobile .tl-found-chip { padding: 6px 14px; border-radius: 18px; }
 .is-mobile .tl-found-never { padding: 6px 4px; font-size: var(--font-ui-small); }
 .tl-menu-hint { color: var(--text-muted); margin-left: 1.5em; float: right; font-size: var(--font-ui-smaller); }
-.tl-sent-row.is-parts .tl-sent-v { white-space: pre-line; }
+.tl-sent-v.is-parts { white-space: pre-line; }
 /* two rows: insert or ask, send and × in the first; what it reads and the rest in the second (iPhone test 12-23) */
 .is-mobile .tl-askbox-ctl { gap: 0 1.1em; line-height: 2.4; font-size: var(--font-ui-small); }
 .is-mobile .tl-askbox-sep { order: 1; flex: 0 0 100%; height: 0; overflow: hidden; }
@@ -69,9 +89,8 @@ body:not(.is-mobile) .tl-askbox-ctl { flex-wrap: nowrap; }
 .is-mobile .tl-askbox-ref { max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 .tl-sent-about, .tl-sent-size { color: var(--text-muted); font-size: var(--font-ui-small); }
 .tl-sent-rows { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin-bottom: 8px; }
-.tl-sent-row { display: contents; }
 .tl-sent-k { color: var(--text-muted); white-space: nowrap; }
 .tl-sent-v { color: var(--text-normal); word-break: break-word; }
-.tl-sent-row.is-q .tl-sent-v { font-weight: var(--font-semibold, 600); white-space: pre-wrap; }
+.tl-sent-v.is-q { font-weight: var(--font-semibold, 600); white-space: pre-wrap; }
 .tl-sent-more > summary { cursor: pointer; color: var(--text-muted); font-size: var(--font-ui-small); margin-bottom: 6px; }
 .tl-sent-text { max-height: 55vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: var(--font-ui-smaller); padding: 8px 10px; border-radius: 6px; background: var(--background-secondary); user-select: text; }

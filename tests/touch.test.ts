@@ -8,12 +8,13 @@ import { leaveSpec, placeState, placesOf, stepSpec } from "../src/editor/places"
 import { slotEffect, slotField } from "../src/editor/state";
 import { dockPlace } from "../src/editor/talk-dock";
 import { foldTalk, openTalk, talkUi } from "../src/editor/talk-ui";
+import { type BarSource, ghostBar, pickedBar, placesBar } from "../src/editor/touch-acts";
 import { loneSign } from "../src/editor/ask-sign";
-import { type BarSource, ghostBar, placesBar } from "../src/editor/touch-acts";
 import { boxedCells } from "../src/editor/widget";
 import { platform, usePlatform } from "../src/platform";
 import { mobile } from "../src/platform/mobile";
 import { toolbarList, withStar } from "../src/settings/toolbar-row";
+import { selBar, showPart } from "../src/editor/sel-bar";
 import { intentRules } from "../src/features/intents/rules";
 import { fixTex } from "../src/features/fix/fix";
 import { eq } from "./harness";
@@ -78,6 +79,15 @@ eq("bar, it failed", words(ghostBar(ghost({ task: task("task-error") }), "")), [
 eq("bar, a template: how far, done, next", [placesBar(put("", TODO, 6))?.words, words(placesBar(put("", TODO, 6)))], ["1 / 3", ["‹ (off)", "完成", "下一处 ›"]]);
 eq("bar, a matrix names its cells", words(placesBar(put("", MX, first))), ["‹ (off)", "完成", "下一格 ›"]);
 eq("bar, plain writing: none", placesBar(EditorState.create({ doc: "正文", extensions: [slotField] })), null);
+
+// something picked in a drawing: its buttons in the same bar, AI last
+const picking = { state: EditorState.create({ doc: "图", extensions: selBar({ on: () => false, can: () => true }) }), dispatch(t: TransactionSpec) { this.state = this.state.update(t).state; } };
+const note = picking as unknown as EditorView, how = { tag: "", how: "" };
+showPart(note, { sel: { from: 0, to: 1, nodes: ["A"] }, words: "已选 1 个", btns: [{ id: "remove", label: "删除", ...how }, { id: "ask", label: "灯笼", ...how, ai: true }], run: id => { did.push(id); } });
+const pick = pickedBar(picking.state);
+eq("bar, a box picked in a drawing", [pick?.words, words(pick), pick?.acts.map(x => x.kind)], ["已选 1 个", ["删除", "✦ 让 AI 改"], ["quiet", "main"]]);
+pick?.acts[0].run(note);
+eq("…its button does its work, then the bar is gone", [did.at(-1), pickedBar(picking.state)], ["remove", null]);
 
 eq("a discussion on a phone: from the bottom, however it is held", [dockPlace({ w: 390, h: 844, phone: true }, "right"), dockPlace({ w: 844, h: 390, phone: true }, "right")], ["sheet", "sheet"]);
 eq("on a wide tablet: at the right, or where it was last", ["", "right", "below"].map(l => dockPlace({ w: 1180, h: 820, phone: false }, l)), ["right", "right", "below"]);

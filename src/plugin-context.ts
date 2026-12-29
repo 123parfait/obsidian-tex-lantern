@@ -98,11 +98,13 @@ export interface PracticeCtx {
 export interface ShellCtx extends Pick<Plugin, "app" | "manifest" | "addCommand" | "addStatusBarItem" | "register" | "registerDomEvent" | "registerEvent"> {
   paintLight: () => void;
   /** The light at the bottom right turns green for a few seconds (set by ui/status-light.ts). */
-  lightUp?: (words: string, go: () => void) => void;
+  lightUp?: (words: string, go: () => void, /** Said beside the light, and it stays lit until you click it, or until what this gives back is called. */ stay?: string, /** It is at work, not ready. */ busy?: boolean) => () => void;
   /** Pause TeX Lantern, or go on: the one way to switch it (the editors, the light and the settings file follow). */
   switchOn(on: boolean): Promise<void>;
   applyKeys(refresh?: boolean): void;
   applyLanguage(): void;
+  /** Opens 「整理资料…」 (null = not here: no AI in use, or no computer; services/papers-open.ts). */
+  openSources?: ((back?: () => void) => void) | null;
 }
 
 /** Everything (the settings page and the commands use all of it). */

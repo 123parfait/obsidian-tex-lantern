@@ -41,7 +41,7 @@ Layers and rules are in [ARCHITECTURE.md](ARCHITECTURE.md). By what you want to 
 | Practice levels: levels, checks, the card | `src/features/practice/` |
 | Where the cursor is, where to stay quiet | `src/core/context.ts` |
 | Feature order | `order` in each feature's `index.ts` |
-| Styles | `src/styles/` (never `styles.css`: it is made from these) |
+| Styles | `src/styles/` (never `styles.css`: it is made from these and not in git) |
 | Habit ranking, learning from notes | `src/learning/` |
 | Gray text, hint box, keys | `src/editor/` |
 | Settings page, custom keys | `src/settings/` |

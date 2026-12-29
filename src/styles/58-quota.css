@@ -4,7 +4,7 @@
   box-sizing: border-box; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 12px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.12); color: var(--text-normal); font-size: 14px; line-height: 1.5; outline: none;
   --tl-quota-in: var(--background-secondary); --tl-quota-track: var(--background-modifier-border);
-  --tl-quota-low: color-mix(in srgb, var(--color-orange, #e08a2c) 78%, black);
+  --tl-quota-low: color-mix(in srgb, var(--color-orange, #e08a2c) 78%, #000);
 }
 .theme-dark .tl-quota { background: var(--background-secondary); --tl-quota-in: var(--background-primary); --tl-quota-low: var(--color-orange, #e9973f); }
 .tl-quota.is-sheet { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); margin: 0 auto; max-height: 80vh; }

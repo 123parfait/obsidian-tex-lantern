@@ -3,8 +3,10 @@
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { T } from "../i18n";
+import { changeOf, leaveChange, takeChange } from "./change-review";
 import { matrixAt } from "./matrix-cells";
 import { leavePlaces, placeState, stepPlace } from "./places";
+import { partOf } from "./sel-bar";
 
 export interface BarAct {
   /** main = the filled one at the right, quiet = the light ones, back = the round one at the left. */
@@ -60,7 +62,17 @@ export function ghostBar(w: BarSource, typed: string): BarModel | null {
   else if (send) main(T("✓ 发给 AI", "✓ Ask AI"));
   else if (/ · 点 ✓| · tap ✓/.test(w.hint)) main(T("✓ 打开", "✓ Open"));
   if (!acts.length) return null;
-  return { words: task?.versions && state === "task" ? `${task.versions[0]} / ${task.versions[1]}` : w.replace ? typed : "", acts };
+  return { words: task?.versions && state === "task" ? `${task.versions[0]} / ${task.versions[1]}` : w.replace && !/^\s*(?:```|\|)/.test(typed) ? typed : "", acts };
+}
+
+/** The buttons for a part of a drawing you picked (a box of a flowchart, a bar of a progress chart), AI last; or for a
+ *  change of AI's shown in its place. They need no keyboard: the bar then stands at the bottom of the screen. */
+export function pickedBar(state: EditorState): BarModel | null {
+  if (changeOf(state)) return { words: "", acts: [
+    { kind: "quiet", text: T("不要", "No"), key: "Esc", run: v => { leaveChange(v); } },
+    { kind: "main", text: T("✓ 用它", "✓ Use it"), key: "Tab", run: v => { takeChange(v); } }] };
+  const p = partOf(state);
+  return p && { words: p.part.words ?? "", acts: p.part.btns.map(b => ({ kind: b.ai ? "main" : "quiet", text: b.ai ? T("✦ 让 AI 改", "✦ Ask AI") : b.label, label: b.tag, run: v => p.press(v, b) })) };
 }
 
 /** The buttons while a template is being filled in: back, how far, done, next (null = not in one). */

@@ -3,6 +3,7 @@
 // each service has its own switch for that. A quick request (";;") turns thinking off (or as low as it goes), so the
 // answer is fast and the length limit is not used up by thoughts; a deep one (";;;") turns it on.
 // Checked against each service's own API pages in December 2026. No Obsidian here.
+import { SYSTEM } from "../system-line";
 import type { AskImage, Effort } from "../provider";
 
 type Extra = Record<string, unknown>;
@@ -54,7 +55,7 @@ export const API_PRESETS: ApiPreset[] = [
   { id: "openai", name: { zh: "OpenAI（GPT）", en: "OpenAI (GPT)" }, keys: "https://platform.openai.com/api-keys", short: "OpenAI", usage: "https://platform.openai.com/usage", base: "https://api.openai.com/v1", models: ["gpt-6-luna"],
     how: { quick: { reasoning_effort: "none" }, deep: { reasoning_effort: "high" }, maxKey: "max_completion_tokens", noTemp: true } },
   // Claude through its own API (the OpenAI-style door Anthropic keeps is only meant for trying things out)
-  { id: "claude", name: { zh: "Claude（Anthropic）", en: "Claude (Anthropic)" }, keys: "https://platform.claude.com", short: "Claude API", usage: "https://platform.claude.com/spending/api-usage", base: "https://api.anthropic.com/v1", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+  { id: "claude", name: { zh: "Claude（Anthropic）", en: "Claude (Anthropic)" }, keys: "https://platform.claude.com", short: "Claude API", usage: "https://platform.claude.com/spending/api-usage", base: "https://api.anthropic.com/v1", models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
     how: { quick: {}, deep: {}, wire: "anthropic" } },
   // Gemini 3 models always think a little: only how much can be chosen
   { id: "gemini", name: { zh: "Gemini（Google）", en: "Gemini (Google)" }, keys: "https://aistudio.google.com/apikey", short: "Gemini API", usage: "https://aistudio.google.com/billing", base: "https://generativelanguage.googleapis.com/v1beta/openai", models: ["gemini-3.8-flash"],
@@ -85,7 +86,6 @@ export function apiBase(typed: string): string | null {
 /** Which ready-made service an address belongs to (null = one the user filled in). */
 export const presetOf = (base: string): ApiPreset | null => API_PRESETS.find(p => apiBase(base) === p.base) ?? null;
 
-const SYSTEM = "You help write notes in Obsidian (Markdown + LaTeX). Follow the instructions in the message exactly and reply with only what they ask for.";
 
 export interface BodyAsk { model: string; prompt: string; effort?: Effort; maxTokens?: number; images?: AskImage[] }
 

@@ -7,12 +7,16 @@
 //                                  (原文位置已失效). It goes on with its rounds only; 插入 puts the answer at the
 //                                  cursor of the note you were last in; 关联 links it there.
 // Nothing here sends anything by itself.
+import { hasSvg } from "../core/drawing";
 import { isolateHistory } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import type { KeptTalk } from "../discuss/history";
 import type { TalkBlockHost } from "../editor/talk-block";
 import { type AiWrite, aiWrote } from "../editor/trace-mark";
 import { draftOf } from "../editor/talk-draft";
+import { reviewOver, thingFor } from "../editor/thing-over";
+import { showChange } from "../editor/change-review";
+import { sketchChange } from "../editor/drawing-review";
 import { T } from "../i18n";
 import { FREE_NOTE } from "../discuss/free-note";
 import { forNote } from "../discuss/to-note";
@@ -149,6 +153,9 @@ export class TalkTabs {
   private putAt(view: EditorView, put: string, how: "cursor" | "after" | "over", w: AiWrite, part?: string): boolean {
     const { talk, round } = w;
     if (talk !== undefined && round !== undefined && !this.may(view, talk, round, part, () => this.putAt(view, put, how, w, part))) return false; // a note it rests on was changed: you are asked
+    const d = this.t.host.drawings, save = d && (() => d.save(put, this.d.noteOf(view), this.t.talks.get(w.talk ?? -1)?.rounds[w.round ?? 0]?.request ?? ""));
+    if (how === "over" && talk !== undefined && round !== undefined && this.lookFirst(view, put, { talk, round }, save)) return true;
+    if (save && hasSvg(put)) { void save().then(t => { if (t !== null) this.putAt(view, t, how, w, part); }); return true; }
     const sel = view.state.selection.main, name = nameOf(this.d.noteOf(view));
     if (how === "over") {
       const typed = talk === undefined ? "" : (this.t.talks.get(talk)?.rounds ?? []).map(r => r.request).join("\n");
@@ -164,6 +171,15 @@ export class TalkTabs {
     view.dispatch({ changes: { from, insert: lead + put }, selection: { anchor: at + put.length }, userEvent: "input.lantern", scrollIntoView: true,
       annotations: [isolateHistory.of("full"), aiWrote.of({ ...w, parts: [[at, at + put.length]] })] });
     this.d.say(T(`已插入到「${name}」`, `Put into “${name}”`));
+    return true;
+  }
+
+  /** A table or a drawing over the one you selected in the note: what changes is shown over it first, as everywhere (editor/thing-over.ts). */
+  private lookFirst(view: EditorView, put: string, owner: { talk: number; round: number }, save?: () => Promise<string | null>): boolean {
+    const { from, to } = view.state.selection.main, thing = thingFor(view.state, from, to, put);
+    if (thing) return reviewOver(view, thing, put, { owner });
+    if (!save || !hasSvg(put)) return false;
+    showChange(view, sketchChange(from, view.state.sliceDoc(from, to), put, { owner }, save));
     return true;
   }
 

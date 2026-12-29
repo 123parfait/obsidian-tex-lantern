@@ -44,7 +44,7 @@ export function mergeHabits(theirs: HabitData, mine: HabitData): HabitData {
     scenes: maxOfTables(theirs.scenes, mine.scenes),
     seq: maxOfTables(theirs.seq, mine.seq),
     edits: { ...theirs.edits, ...mine.edits },
-    answers: both(theirs.answers, mine.answers, x => `${x.kind}\n${x.intent}`, x => x.at),
+    answers: both(theirs.answers, mine.answers, x => `${x.kind}\n${x.intent}${x.on ? "\n" + x.on : ""}`, x => x.at),
     mine: both(theirs.mine, mine.mine, x => `${x.name}\n${x.tex}`, x => x.t),
     short: { ...theirs.short, ...mine.short },
   };

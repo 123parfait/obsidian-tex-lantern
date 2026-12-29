@@ -3,13 +3,13 @@
 //   数字   a number or a percentage changed, went or came (Chinese numerals too)
 //   单位   a unit changed: % → 个百分点, ms → s, A → mA
 //   公式   a formula changed;  引用  a citation, a footnote, a [[link]], an abbreviation (EEG, LSTM)
-//   待查   a number AI wrote that is in none of the notes: it goes in as [数字待查], never as if it were true
+//   待查   a number AI wrote that is in none of the notes: it goes in with 〔待查〕 after it, never as if it were true
 //   否定   不 / 没有 / 无法 / not / no … added or taken away;  比较  高于 ↔ 低于, increase ↔ decrease …
 
 import { UNIT as KNOWN, unitOf } from "./units";
 
-/** What stands for a number AI wrote that was found nowhere (discuss/to-note.ts). */
-const CHECK_ME = /\[(?:数字待查|number\?)\]/g;
+/** What stands after a number AI wrote that was found nowhere (discuss/to-note.ts), and what stood for one before 0.5.5. */
+const CHECK_ME = /〔(?:待查|unverified)〕|\[(?:数字待查|number\?)\]/g;
 const NUM = /\d+(?:[.,]\d+)*|[零〇一二三四五六七八九十百千万亿两]{2,}|[零〇一二三四五六七八九十两](?=[个倍成次年月日天元项条位名点%％克斤吨米升秒分时度伏安瓦]|毫|厘|千|公)/g;
 /** A unit right after a number (the unit is the second group): every one core/units.ts knows, in any language. */
 const UNIT = new RegExp(`(\\d\\s?|[零〇一二两三四五六七八九十百千万亿])(${KNOWN})`, "gu");

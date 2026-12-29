@@ -35,6 +35,9 @@
 /* Standing aside while you write elsewhere: as high as it was, a click opens it */
 .tl-talk.is-aside > .tl-talk-box { box-sizing: border-box; overflow: hidden; cursor: pointer; }
 .tl-talk.is-aside .tl-talk-status.is-ready { color: var(--color-green, #16a34a); font-weight: 600; }
+/* …and its buttons stay where they were: the key hints are for writing in it, and how far it is gives way */
+.tl-talk.is-aside .tl-talk-keyhint { display: none; }
+.tl-talk.is-open.is-aside .tl-talk-head > .tl-talk-status { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
 .tl-talk.is-line .tl-talk-after { height: 0.3em; }
 .tl-talk-mark { display: inline-flex; color: var(--interactive-accent); }
 .tl-talk-mark svg { width: 1.15em; height: 1.15em; }
@@ -92,6 +95,14 @@
 }
 .tl-talk-body:empty { display: none; }
 .tl-talk-round { padding: 2px 6px; margin: 0 -6px; border-radius: 4px; }
+/* Long discussions: which round it is, the ones in between as one line, a round that was named and gone to */
+.tl-talk-n { flex: none; min-width: 1.4em; text-align: right; font-size: 0.85em; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.tl-talk-mid { margin: 2px -6px; padding: 3px 8px; border-radius: 5px; cursor: pointer; color: var(--text-accent); background: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-primary)); }
+.tl-talk-mid:hover { background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary)); }
+/* Opened, its line stays in reach while the rounds under it scroll */
+.tl-talk-mid.is-open { position: sticky; top: -6px; z-index: 1; }
+.tl-talk-midbox { margin: 0 -6px 2px; padding: 0 6px; border-radius: 5px; background: var(--tl-talk-tint); }
+.tl-talk-round.is-found { background: color-mix(in srgb, var(--interactive-accent) 14%, transparent); }
 .tl-talk-round.is-folded { cursor: pointer; }
 .tl-talk-round.is-folded:hover { background: var(--background-modifier-hover); }
 .tl-talk-round.is-picked { background: var(--tl-talk-tint); margin-top: 2px; margin-bottom: 2px; padding-top: 4px; padding-bottom: 4px; }
@@ -111,7 +122,8 @@
 /* Picking with the keyboard: an answer is drawn item by item. Sentences of one paragraph run on in a line; a
    formula, table, code block or list item is one block. What you kept stays pale gold; the item the keys are on
    is lit like by a lantern, only while the cursor is in the conversation. Nothing here is animated */
-.tl-talk-s { border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* (rounded at its two ends only, not at every line it runs over: the community scan warns about box-decoration-break) */
+.tl-talk-s { border-radius: 3px; }
 .tl-talk-s:not(.is-whole) > p { display: inline; margin: 0; }
 .tl-talk-s.is-whole { display: block; }
 .tl-talk-s.is-whole > :first-child { margin-top: 0; }
@@ -132,7 +144,13 @@
 .tl-talk.is-picking .tl-talk-round.is-picked .tl-talk-a.has-mouse .tl-talk-s.is-lit { background: none; box-shadow: none; }
 .tl-talk.is-picking .tl-talk-round.is-picked .tl-talk-s.is-lit.is-kept { background: color-mix(in srgb, var(--color-yellow, #e0ac00) 32%, transparent); }
 .tl-talk-tag.is-kept { border-color: color-mix(in srgb, var(--color-yellow, #e0ac00) 60%, transparent); color: var(--text-muted); }
-.tl-talk-tag.is-kept + .tl-talk-tag { margin-left: 0; }
+.tl-talk-tag.is-kept + .tl-talk-tag, .tl-talk-tag + .tl-talk-tag.is-pinned { margin-left: 0; }
+.tl-talk-tag.is-pinned { border-color: transparent; color: var(--text-accent); cursor: pointer; }
+.tl-talk-tag.is-pinned:hover { border-color: var(--tl-talk-edge); }
+.tl-talk-pin-i { display: inline-flex; vertical-align: -0.12em; margin-right: 0.25em; }
+.tl-talk-pin-i svg { width: 0.95em; height: 0.95em; }
+.tl-talk-actions.has-sel .tl-talk-keep { display: none; }
+.tl-talk button.tl-talk-keep.is-on { color: var(--text-accent); }
 /* On a line of its own (a discussion in its tab): as wide as its words */
 .in-tab .tl-talk-round.tl-talk-round > .tl-talk-tag { flex: none; align-self: flex-start; width: fit-content; margin-left: 0; }
 /* Tab: what is kept, as it will go into the note */
@@ -191,3 +209,11 @@
 .tl-pending-md > :last-child { margin-bottom: 0; }
 .tl-talk-find, .tl-talk-find:focus { width: 100%; height: auto; padding: 0; border: none; box-shadow: none; outline: none; background: transparent; font: inherit; color: var(--text-normal); }
 .tl-talk-find.is-none { color: var(--text-error); }
+/* The answers AI offers with its question (0.5.5) */
+.tl-options { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 8px 10px 6px 0; }
+button.tl-option { display: flex; justify-content: flex-start; gap: 10px; height: auto; min-height: 30px; padding: 5px 12px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: transparent; box-shadow: none; color: var(--text-normal); font-size: var(--font-ui-small); text-align: start; white-space: normal; cursor: pointer; }
+button.tl-option:hover:not(:disabled), button.tl-option:focus-visible { border-color: var(--color-purple); background: color-mix(in srgb, var(--color-purple) 7%, transparent); }
+.tl-option-n { color: var(--color-purple); font-weight: 600; flex: none; }
+button.tl-option.is-own { border-style: dashed; color: var(--text-muted); }
+.tl-options.is-sent .tl-option { cursor: default; opacity: 0.55; }
+.tl-options.is-sent .tl-option.is-on { opacity: 1; border: 2px solid var(--color-purple); background: color-mix(in srgb, var(--color-purple) 9%, transparent); }

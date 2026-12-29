@@ -24,7 +24,7 @@
 .tl-tab-q { font-weight: var(--font-bold, 700); font-size: 1.12em; line-height: 1.5; margin: 0 0 10px; color: var(--text-normal); white-space: pre-wrap; }
 .tl-talk.in-tab .tl-talk-round:first-child .tl-tab-q { font-size: 1.25em; }
 .tl-talk.in-tab .tl-talk-a { color: var(--text-normal); }
-.tl-talk.in-tab .tl-talk-a .math-block, .tl-talk.in-tab .tl-talk-a mjx-container[display="true"] { text-align: center; margin: 0.6em 0; }
+.tl-talk.in-tab .tl-talk-a .math-block, .tl-talk.in-tab .tl-talk-a .MathJax[display="true"] { text-align: center; margin: 0.6em 0; }
 .tl-talk.in-tab .tl-talk-quoted { margin: 0 0 8px; }
 .tl-talk.in-tab .tl-talk-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 2px; margin-top: 8px; font-size: var(--font-ui-small); }
 .tl-talk.in-tab .tl-talk-actions button { padding: 3px 9px; border-radius: 7px; }

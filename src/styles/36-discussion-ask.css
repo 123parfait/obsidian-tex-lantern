@@ -17,7 +17,7 @@
   line-height: 1.6;
   color: var(--text-normal);
 }
-/* 会读 of the next question: always there (it says what may be read); a tab says it below its line */
+/* 笔记范围 of the next question: always there (it says what may be read); a tab says it below its line */
 .tl-talk-range { flex: none; color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.6; white-space: nowrap; cursor: pointer; align-self: center; }
 .tl-talk-range:hover { color: var(--text-normal); }
 .tl-talk-range.is-none, .tl-talk.in-tab .tl-talk-range { display: none; }
@@ -65,8 +65,7 @@
 .tl-keytable { display: flex; flex-wrap: wrap; gap: 14px 28px; margin: 8px 0 4px; padding: 12px 14px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-primary); color: var(--text-normal); font-size: var(--font-ui-smaller); line-height: 1.5; white-space: normal; }
 .tl-keygroup { flex: 1 1 14em; min-width: 0; max-width: 24em; display: grid; grid-template-columns: minmax(6.4em, max-content) minmax(0, 1fr); gap: 5px 10px; align-content: start; align-items: baseline; }
 .tl-keyhead { grid-column: 1 / -1; color: var(--text-muted); }
-.tl-keyrow { display: contents; }
-.tl-keyrow kbd { justify-self: start; padding: 0 5px; border: none; border-radius: 4px; background: var(--background-secondary); box-shadow: none; color: var(--text-normal); font-family: inherit; font-size: inherit; white-space: nowrap; }
+.tl-keygroup > kbd { justify-self: start; padding: 0 5px; border: none; border-radius: 4px; background: var(--background-secondary); box-shadow: none; color: var(--text-normal); font-family: inherit; font-size: inherit; white-space: nowrap; }
 /* The one or two keys of a line of choices: how to get there, then what works there */
 .tl-keyhint { display: inline-grid; color: var(--text-faint); font-size: var(--font-ui-smaller); }
 .tl-keyhint > span { grid-area: 1 / 1; } /* both in one place, so nothing moves when the keys get there */
@@ -87,7 +86,7 @@
 .tl-talk-abar.is-below { transform: translate(-50%, 0); }
 .is-mobile .tl-talk-abar .tl-selbar-btn { padding: 8px 10px; }
 /* an ignored sentence (answer bar 忽略这句): still there to bring back, left out of what goes into the note */
-.tl-talk-s.is-ignored { opacity: 0.45; text-decoration: line-through; text-decoration-color: var(--text-faint); }
+.tl-talk-s.is-ignored { opacity: 0.45; text-decoration: line-through; }
 .tl-talk-abar .tl-abar-more { color: var(--text-muted); }
 .tl-talk-pics { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; color: var(--text-muted); font-size: 0.9em; }
 .tl-talk-pic { height: 1.4em; width: auto; max-width: 3em; object-fit: cover; border-radius: 3px; cursor: zoom-in; }
@@ -129,7 +128,7 @@ body.tl-popup-open .tl-talk.is-line { display: none; }
 .tl-talk-clip { color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center; align-self: center; flex: none; padding: 2px 4px; border-radius: 4px; }
 .tl-talk-clip:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 /* Something dragged over the box: the whole box is where it is let go */
-.tl-talk-box.is-drop { position: relative; }
-.tl-talk-box.is-drop::after { content: attr(data-drop); position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; color: var(--text-accent); font-weight: 600; background: color-mix(in srgb, var(--background-primary) 82%, var(--interactive-accent)); border: 2px dashed var(--interactive-accent); border-radius: 6px; pointer-events: none; }
+.tl-talk-box.is-drop, .tl-askbox.is-drop { position: relative; }
+.tl-talk-box.is-drop::after, .tl-askbox.is-drop::after { content: attr(data-drop); position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; color: var(--text-accent); font-weight: 600; background: color-mix(in srgb, var(--background-primary) 82%, var(--interactive-accent)); border: 2px dashed var(--interactive-accent); border-radius: 6px; pointer-events: none; }
 .tl-talk-box.is-drop.is-refuse::after { color: var(--text-warning, #c77700); border-color: var(--color-orange, #e08a00); background: color-mix(in srgb, var(--background-primary) 86%, var(--color-orange, #e08a00)); }
 .tl-recent-about { font-size: var(--font-ui-smaller); color: var(--text-muted); }

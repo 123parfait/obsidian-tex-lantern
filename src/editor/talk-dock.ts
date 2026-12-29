@@ -12,7 +12,7 @@ import { Menu, setIcon } from "obsidian";
 import { T } from "../i18n";
 import { lampDot } from "./lamps";
 import { KEYS_OPEN, keysHeight, onKeys, overKeys } from "./over-keys";
-import { press } from "./press";
+import { press, pressMenu } from "./press";
 import { type TalkBlockHost, boxFor } from "./talk-block";
 import { roundsWord, talkStatus } from "./talk-status";
 import { foldTalk, talkPlaces, talkUi } from "./talk-ui";
@@ -112,17 +112,17 @@ class Dock {
     head.createSpan({ cls: "tl-dock-lamp" }).appendChild(lampDot(busy ? "think" : v.live?.state === "failed" ? "fail" : "read"));
     head.createSpan({ cls: "tl-dock-title", text: title || T("讨论", "Discussion") });
     head.createSpan({ cls: "tl-dock-status", text: status });
-    const button = (cls: string, icon: string, label: string, run: (b: HTMLElement) => void) => {
+    const button = (cls: string, icon: string, label: string, run: (b: HTMLElement) => void, how = press) => {
       const b = head.createSpan({ cls: "tl-dock-b " + cls, attr: { role: "button", "aria-label": label } });
       setIcon(b, icon);
-      press(b, () => run(b));
+      how(b, () => run(b));
     };
     if (busy) button("is-stop", "square", T("停止", "Stop"), () => this.host.stop(this.talk));
     if (this.place !== "sheet" && canTurn(this.win)) {
       const below = this.place === "below";
       button("is-turn", below ? "panel-right" : "panel-bottom", below ? T("放到右边", "Move to the right") : T("放到下面", "Move under the note"), () => { keep(KEY, below ? "right" : "below"); this.again(); });
     }
-    button("is-more", "ellipsis", T("更多", "More"), b => this.more(b));
+    button("is-more", "ellipsis", T("更多", "More"), b => this.more(b), pressMenu);
     button("is-close", "x", T("收起", "Close"), () => this.fold());
   }
 
@@ -181,7 +181,9 @@ class Dock {
     // Turned: the other place (not while the keyboard makes the window look wide)
     if (want !== this.place && !typing) { this.again(); return; }
     if (this.place === "below") this.high(Math.min(SHARE.most, Math.max(SHARE.least, parseFloat(kept(HEIGHT)) || SHARE.first)));
-    el.toggleClass("is-line", this.place === "below" && typing);
+    const line = this.place === "below" && typing;
+    el.toggleClass("is-line", line);
+    view.dom.toggleAttribute("data-tl-dock-line", line); // the note leaves room for the line only (72-touch.css)
     // Obsidian's head over the note, and its toolbar or the keyboard under it, never cover the panel
     const top = view.dom.closest(".workspace-leaf")?.querySelector(".view-header")?.getBoundingClientRect(), bar = this.page.querySelector(".mobile-toolbar")?.getBoundingClientRect();
     const floor = Math.min(this.win.innerHeight - keys, bar?.height && typing ? bar.top : Infinity);
@@ -194,7 +196,7 @@ class Dock {
   private close() {
     window.clearInterval(this.tick);
     if (this.strip) this.strip.close(); else this.el?.remove();
-    delete this.view.dom.dataset.tlDocked;
+    delete this.view.dom.dataset.tlDocked; delete this.view.dom.dataset.tlDockLine;
     this.strip = null; this.el = null; this.box = null; this.talk = -1;
   }
   destroy() { this.close(); this.stop.forEach(f => f()); }

@@ -1,4 +1,4 @@
-# TeX Lantern v0.5.4 install guide
+# TeX Lantern v0.5.5 install guide
 
 [README](README.md) · [简体中文](INSTALL.zh-CN.md) · [Privacy](docs/privacy.md)
 

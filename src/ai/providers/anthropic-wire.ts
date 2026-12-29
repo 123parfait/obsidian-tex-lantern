@@ -2,12 +2,12 @@
 // as the OpenAI-style services next to it: one request, one answer, nothing kept open. Written by hand because the
 // request must go through Obsidian's own request function (it works on phones too). Current Claude models always
 // think; "effort" says how hard: low for ";;", high for ";;;". No Obsidian here.
+import { SYSTEM } from "../system-line";
 import type { BodyAsk } from "./openai-services";
 import type { TokenUsage } from "../usage";
 import { httpError, type Reply } from "./openai-read";
 
 const VERSION = "2026-10-21";
-const SYSTEM = "You help write notes in Obsidian (Markdown + LaTeX). Follow the instructions in the message exactly and reply with only what they ask for.";
 /** Room for the model's own thinking on top of the answer's length limit (thinking counts into it). */
 const THINK_ROOM = 2000, DEEP_MAX = 16000;
 

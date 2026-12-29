@@ -16,7 +16,7 @@ const NARROW = 660; // under this width of the editor only one column is shown
 /** What a column's title says, and Stop while its follow-up is being answered. */
 const doingOf = (c: PanelCtl, talk: number): { status: string; say: string; busy: boolean; running: boolean } => {
   const v = c.host.view(talk), l = v.live, busy = !!l && (l.state === "running" || l.state === "queued");
-  const doing = l && l.state !== "ready" ? talkStatus(v) : v.asks || l?.asked ? T("AI 在问你", "AI asks you") : "";
+  const doing = l && l.state !== "ready" ? talkStatus(v) : v.asks ? T("AI 在问你", "AI asks you") : "";
   return { status: colStatus(roundCount(v.rounds), doing, busy), say: busy ? doing : "", busy, running: l?.state === "running" };
 };
 

@@ -55,13 +55,15 @@ export interface KeptTalk {
   unsure?: boolean;
   /** The name you gave it (its tab shows it; none = its first question). */
   title?: string;
+  /** When you last named it, or took the name away (last-wins.ts). */
+  titleAt?: number;
   /** When it began, and when something last happened in it (ms). */
   readonly startedAt: number;
   usedAt: number;
   /** What a newer version keeps here and this one does not know. */
   extra?: Extra;
 }
-const TALK: Known<KeptTalk> = { key: true, mode: true, note: true, paths: true, source: true, boxed: true, place: true, rounds: true, seen: true, pick: true, picks: true, unread: true, lost: true, unsure: true, title: true, startedAt: true, usedAt: true };
+const TALK: Known<KeptTalk> = { key: true, mode: true, note: true, paths: true, source: true, boxed: true, place: true, rounds: true, seen: true, pick: true, picks: true, unread: true, lost: true, unsure: true, title: true, titleAt: true, startedAt: true, usedAt: true };
 
 /**
  * The format of the files (one per note, see FILE_PREFIX) and of an export. A new part that may be missing needs no
@@ -102,7 +104,7 @@ export function readTalk(v: unknown): KeptTalk | undefined {
     key: o.key, mode: o.mode === "quick" ? "quick" : "deep", note: o.note, paths: [...new Set([...o.paths, o.note])], source: o.source,
     ...(o.boxed === true ? { boxed: true } : {}), ...(place ? { place } : {}),
     rounds, seen: o.seen, ...(pick !== undefined ? { pick } : {}), ...(picks.length ? { picks } : {}), ...(o.unread === true ? { unread: true } : {}), ...(o.lost === true ? { lost: true } : {}), ...(o.lost === true && o.unsure === true ? { unsure: true } : {}),
-    ...(str(o.title) && o.title.trim() ? { title: o.title.trim().slice(0, 200) } : {}),
+    ...(str(o.title) && o.title.trim() ? { title: o.title.trim().slice(0, 200) } : {}), ...(typeof o.titleAt === "number" ? { titleAt: o.titleAt } : {}),
     startedAt: o.startedAt, usedAt: o.usedAt, ...extraOf<KeptTalk>(o, TALK),
   };
 }

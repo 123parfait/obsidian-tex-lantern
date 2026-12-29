@@ -1,10 +1,11 @@
 // Where the answers you took stand in this editor, and which discussion each came from. A request typed on the line
 // right below one (no empty line between) goes on with that discussion. The places follow your edits; deleting the
-// answer takes its place away (the discussion is not reached from there any more).
+// answer takes its place away, bringing the text back brings it back (anchorBack; a cut that is pasted: anchor-back.ts).
 import { Facet, StateEffect, StateField } from "@codemirror/state";
-import type { EditorState, Transaction } from "@codemirror/state";
+import type { EditorState, Text, Transaction } from "@codemirror/state";
 import { type Compared, asPut } from "../discuss/to-note";
 import { inBreaks } from "./table-range";
+import { oneThing } from "./thing";
 
 /** An answer that went into the note at [from, to), from discussion `talk`. */
 export interface TalkAnchor { talk: number; from: number; to: number }
@@ -13,12 +14,18 @@ export interface TalkAnchor { talk: number; from: number; to: number }
 export const anchorTalk = StateEffect.define<TalkAnchor>();
 /** The discussion is gone: its answer is plain text now. */
 export const unanchorTalk = StateEffect.define<number>();
-/** Ctrl+Z gave back the text this answer stood in: it stands there again (never for a discussion deleted or taken off meanwhile). */
+/** The text this answer stood in is back (Ctrl+Z, or a cut that was pasted): it stands there again (never for a discussion deleted or taken off meanwhile). */
 export const anchorBack = StateEffect.define<TalkAnchor>({
   map: (a, m) => { const from = m.mapPos(a.from, 1), to = m.mapPos(a.to, -1); return to > from ? { talk: a.talk, from, to } : undefined; },
 });
 /** Is this discussion still there (not deleted, not taken off its place)? */
 export const talkLives = Facet.define<(talk: number) => boolean>();
+
+/** Discussions you took off their text (取消关联, deleted): no undo of something else puts them back there. */
+export const takenOff = StateField.define<readonly number[]>({
+  create: () => [],
+  update: (list, tr) => tr.effects.reduce((l, e) => (e.is(unanchorTalk) ? [...l.filter(t => t !== e.value), e.value] : e.is(anchorTalk) && l.includes(e.value.talk) ? l.filter(t => t !== e.value.talk) : l), list),
+});
 
 export const talkAnchors = StateField.define<readonly TalkAnchor[]>({
   create: () => [],
@@ -38,17 +45,26 @@ export const talkAnchors = StateField.define<readonly TalkAnchor[]>({
         if (e.value.from < 0 || e.value.to > tr.state.doc.length || e.value.to <= e.value.from) continue;
         const [from, to] = inBreaks(tr.state.doc, e.value.from, e.value.to), a = { talk: e.value.talk, from, to };
         // One place per discussion: the answer taken last
-        out = [...out.filter(x => x.talk !== a.talk && !(x.from < a.to && a.from < x.to)), a].sort((x, y) => x.from - y.from);
+        out = [...out.flatMap(x => (x.talk === a.talk ? [] : besideOf(tr.state.doc, x, a))), a].sort((x, y) => x.from - y.from);
       } else if (e.is(anchorBack)) {
         const a = e.value;
-        // (linked to other text meanwhile: it stays there)
-        if (a.to > tr.state.doc.length || out.some(x => x.talk === a.talk && (x.from < a.from || x.to > a.to)) || !tr.startState.facet(talkLives).every(f => f(a.talk)) || out.some(x => x.talk !== a.talk && x.from < a.to && a.from < x.to)) continue;
+        if (a.to > tr.state.doc.length || tr.startState.field(takenOff, false)?.includes(a.talk) || !tr.startState.facet(talkLives).every(f => f(a.talk))) continue;
+        // (linked to other text meanwhile: it stays there; another discussion stands there now: it keeps the place)
+        if (out.some(x => (x.talk === a.talk ? x.from < a.from || x.to > a.to : x.from < a.to && a.from < x.to))) continue;
         out = [...out.filter(x => x.talk !== a.talk), a].sort((x, y) => x.from - y.from);
       } else if (e.is(unanchorTalk)) out = out.filter(x => x.talk !== e.value);
     }
     return out;
   },
 });
+
+/** What is left of `x` next to the new place `a`: all of it, or, where they overlap, the one table or drawing beside it (you made two out of one, and the other half got a discussion of its own). */
+function besideOf(doc: Text, x: TalkAnchor, a: TalkAnchor): TalkAnchor[] {
+  if (x.from >= a.to || a.from >= x.to) return [x];
+  const parts = [[x.from, a.from - 1], [a.to + 1, x.to]].filter(([f, t]) => t > f);
+  const own = parts.flatMap(([f, t]) => { const o = oneThing(doc, f, t); return o && o.from >= f && o.to <= t ? [{ talk: x.talk, from: o.from, to: o.to }] : []; });
+  return own.length === 1 ? own : [];
+}
 
 /**
  * What an undo of this change has to put back: the answers whose text it deleted, cut short at an end or put

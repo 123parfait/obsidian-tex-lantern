@@ -4,13 +4,13 @@ import { ChildProcess } from "../../platform/node";
 import { platform } from "../../platform";
 import { TokenUsage, claudeUsage } from "../usage";
 import type { AskImage, Effort } from "../provider";
+import { SYSTEM } from "../system-line";
 import { onText } from "./on-text";
 import { CLAUDE_NO_TOOLS, MODEL_UNAVAILABLE, NOT_SIGNED_IN, type WarmLevel, authProblem, emptyDir, killTree, modelProblem } from "./process";
 
 const SLIM_REST = ["--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"];
-const SLIM = ["--system-prompt", "You are an inline autocomplete engine for Markdown and LaTeX notes. Reply only with the exact JSON the user asks for. Never use tools.", ...SLIM_REST];
-/** The process for deep requests (";;;"): its own short instructions, and it thinks harder (--effort, newest versions). */
-const SLIM_DEEP = ["--system-prompt", "You write careful, correct Markdown and LaTeX for a note in Obsidian. Think the problem through before you answer. Reply only with the text that goes into the note. Never use tools.", ...SLIM_REST];
+/** One for every kind of request; a deep one (";;;") has a process of its own that thinks harder (--effort, newest versions). */
+const SLIM = ["--system-prompt", SYSTEM, ...SLIM_REST];
 
 /**
  * A Claude Code process kept open for the whole meeting (stream-json in and out):
@@ -58,7 +58,7 @@ export class WarmClaude {
   start() {
     this.usedAt = Date.now();
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-      ...(this.model ? ["--model", this.model] : []), ...(this.level >= 1 ? (this.variant === "high" ? SLIM_DEEP : SLIM) : []),
+      ...(this.model ? ["--model", this.model] : []), ...(this.level >= 1 ? SLIM : []),
       ...(this.level >= 2 ? ["--safe-mode", ...(this.variant === "high" ? ["--effort", "high"] : [])] : []), ...(this.level === 0 ? CLAUDE_NO_TOOLS : [])];
     const child = platform.launch(this.command, args, { cwd: emptyDir(), env: platform.childEnv() });
     this.child = child;

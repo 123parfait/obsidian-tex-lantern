@@ -2,6 +2,7 @@
 // know about its numbers (said behind it, editor/answer-line.ts). Drawn on screen only, never in the note.
 import { WidgetType } from "@codemirror/view";
 import { T } from "../i18n";
+import { SOURCE_LINKS, readLink } from "../papers/link";
 import type { Hunk, Rewrite } from "./review-hunks";
 import { canRenderPreview, renderPreviewInto } from "./widget";
 
@@ -11,7 +12,7 @@ export class NewWords extends WidgetType {
   eq(o: NewWords) { return o.text === this.text && o.cls === this.cls && o.i === this.i; }
   toDOM() {
     const el = createSpan({ cls: "tl-rv-new " + this.cls, attr: { "data-tl-rv": String(this.i) } });
-    if (/\$[^$]+\$/.test(this.text) && canRenderPreview()) { el.addClass("is-drawn"); void renderPreviewInto(el, { md: this.text }); } else el.setText(this.text);
+    if (/\$[^$]+\$/.test(this.text) && canRenderPreview()) { el.addClass("is-drawn"); void renderPreviewInto(el, { md: this.text }); } else el.setText(this.text.replace(SOURCE_LINKS(), m => { const f = readLink(m); return f?.words || m; }).replace(/\[\[[^\]|\n]+\|([^\]\n]+)\]\]/g, "$1")); // (its address is long, and says nothing to you)
     return el;
   }
   ignoreEvent() { return false; }

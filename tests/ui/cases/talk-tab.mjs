@@ -36,7 +36,7 @@ if (!PHONE) {
   const f = await L("focusIn");
   eq("the half typed line came along, caret where it was", [f.inTab, f.value, f.sel], [true, before.value, before.sel]);
   eq("the lamp says it is in a tab", (await L("lamps")).map(l => l.tab), [true]);
-  ok("lamp tooltip: 已在标签页打开 · 点击切换", (await L("dots"))[0]?.say.includes(EN ? "Open in a tab" : "已在标签页打开"), await L("dots"));
+  ok("its card on the lantern: open in a tab", (await L("dots"))[0]?.say.includes(EN ? "open in a tab" : "在标签页里"), await L("dots"));
   await shot(page, "02-tab-carried-draft");
   // finish typing and send from the tab
   await page.keyboard.press("End"); await page.keyboard.type(EN ? " both bounds?" : "出上下两边吗？");
@@ -60,9 +60,9 @@ if (!PHONE) {
   await shot(page, "05-sent-text");
   await L("closeModal"); await sleep(80);
   await chips[0].click(); await sleep(100);
-  eq("会读 menu", (await L("menu")).slice(0, 4).map(t => /^(?:✓ )?(Auto|This note|This folder|The whole vault|自动|这一篇|这个文件夹|整个笔记库)/.exec(t)?.[1]), EN ? ["Auto", "This note", "This folder", "The whole vault"] : ["自动", "这一篇", "这个文件夹", "整个笔记库"]);
+  eq("笔记范围 menu", (await L("menu")).slice(0, 4).map(t => /^(?:✓ )?(Auto|This note|This folder|The whole vault|自动|这一篇|这个文件夹|整个笔记库)/.exec(t)?.[1]), EN ? ["Auto", "This note", "This folder", "The whole vault"] : ["自动", "这一篇", "这个文件夹", "整个笔记库"]);
   await L("pick", EN ? "This note" : "只读这里"); await sleep(80);
-  eq("chip says it", (await L("q", ".tl-tab-foot button"))[0], EN ? "Reads: this note ▾" : "会读：这一篇 ▾");
+  eq("chip says it", (await L("q", ".tl-tab-foot button"))[0], EN ? "Notes: this note ▾" : "笔记范围：这一篇 ▾");
   await page.click(".tl-talk.in-tab .tl-talk-input"); await page.keyboard.press("Enter"); await sleep(200);
   ok("whole note went with it", (await L("sent")).at(-1).includes(EN ? "Does it still hold with cos x" : "如果把分子换成 cos x"));
   // close while it is still answering: nothing ends, the answer lands in the record

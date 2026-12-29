@@ -13,7 +13,7 @@
 }
 .tl-src-n:hover { text-decoration: underline; }
 .tl-src-chip {
-  margin-left: 6px;
+  margin-inline: 6px 8px;
   padding: 1px 6px;
   border-radius: 4px;
   font-size: 0.78em;
@@ -27,7 +27,19 @@
 .tl-src-under { margin-top: 2px; }
 .tl-src-under > :first-child { margin-left: 0; }
 .tl-num-bad { padding: 0 3px; border-radius: 3px; font-weight: 600; color: var(--tl-warn); background: color-mix(in srgb, var(--color-orange, #ec7500) 20%, transparent); }
-.tl-srcs, .tl-src-chip, .tl-num-bad { --tl-warn: color-mix(in srgb, var(--color-orange, #ec7500) 72%, var(--text-normal)); }
+/* Right as a sum, only nobody said "每周": dots, and why when the mouse is there */
+.tl-num-soft { border-bottom: 1px dotted var(--text-faint); }
+.tl-num-soft[role="button"], .tl-num-used { cursor: pointer; }
+/* What you took in place of it stands after it (no text of the answer) */
+.tl-num-used { text-decoration: line-through; color: var(--text-faint); }
+.tl-num-used[data-use]::after { content: " " attr(data-use); display: inline-block; margin-left: 0.25em; text-decoration: none; color: var(--text-normal); }
+/* 「用 88 ℃」: takes what the text has */
+.tl-src-fix { margin-left: 8px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--color-orange, #ec7500) 45%, transparent); border-radius: 6px; font-size: 0.94em; color: var(--tl-warn); background: var(--background-primary); white-space: nowrap; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.tl-src-fix:hover { background: color-mix(in srgb, var(--color-orange, #ec7500) 12%, var(--background-primary)); }
+.is-quiet .tl-src-fix { color: var(--text-muted); border-color: var(--background-modifier-border-hover); }
+/* 〔待查〕 behind a number in the note (editor/unchecked-mark.ts) */
+.tl-unchecked { margin: 0 2px; padding: 1px 6px; border-radius: 8px; font-size: 0.75em; font-weight: 400; line-height: 1.2; vertical-align: 0.1em; color: var(--tl-warn); background: color-mix(in srgb, var(--color-orange, #ec7500) 18%, transparent); cursor: pointer; user-select: none; -webkit-user-select: none; }
+.tl-srcs, .tl-src-chip, .tl-src-fix, .tl-unchecked, .tl-num-bad { --tl-warn: color-mix(in srgb, var(--color-orange, #ec7500) 72%, var(--text-normal)); }
 
 /* The list: a sign, the note, the sentence; one line each on a computer */
 .tl-srcs { margin: 6px 0 2px; padding-top: 6px; border-top: 1px solid var(--background-modifier-border); font-size: 0.88em; line-height: 1.7; color: var(--text-muted); }
@@ -39,20 +51,29 @@
 .tl-src-row.is-more { display: none; }
 .tl-src-sign { flex: none; width: 0.9em; font-weight: 600; text-align: center; color: var(--color-green, #15803d); }
 .tl-src-name { flex: 0 1 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-accent); }
+/* The number the answer has for it: apart from the name ("1Smith" read like one word). */
+.tl-src-no { margin-inline-end: 0.5em; font-weight: 600; }
 .tl-src-row.is-dead .tl-src-name { color: var(--text-muted); }
 .tl-src-q { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-src-row:is(.is-say, .is-warn) .tl-src-q { white-space: normal; }
 .tl-src-row.is-warn, .tl-src-row.is-warn :is(.tl-src-sign, .tl-src-name) { color: var(--tl-warn); }
 .tl-src-row.is-quiet { color: var(--text-faint); }
 .tl-src-row.is-quiet .tl-talk-link { color: var(--text-muted); }
+.tl-src-row:is(.tl-src-went, .is-warn) .tl-talk-link { color: var(--text-accent); }
 .tl-src-row.is-quiet .tl-talk-link:hover { color: var(--text-accent); }
+/* Every round that went along, one line each */
+.tl-src-all { margin-left: 0.8em; }
+.tl-src-rounds { margin: 2px 0 2px 1.4em; }
+.tl-src-rounds > div { display: flex; gap: 0.6em; }
+.tl-src-rounds .tl-talk-link { flex: none; min-width: 3.6em; color: var(--text-accent); }
+.tl-src-ask { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
 
 /* Only one line about the whole answer: on the row of the buttons, above them where there is no room for both */
 .tl-talk-round.says-one { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1em; }
 .tl-talk-round.says-one > * { flex: 1 0 100%; min-width: 0; }
 .tl-talk-round.says-one > .tl-talk-a { flex: 1 0 100%; box-sizing: border-box; padding-bottom: 6px; border-bottom: 1px solid var(--background-modifier-border); }
 .tl-talk-round.says-one > .tl-srcs { flex: 0 1 auto; margin: 4px 0 0; padding: 0; border: none; }
-.tl-talk-round.says-one > .tl-talk-actions { flex: 0 0 auto; margin: 4px 0 0 auto; }
+.tl-talk-round.says-one > .tl-talk-actions { flex: 0 0 auto; max-width: 100%; margin: 4px 0 0 auto; }
 
 /* On a phone: the note on one line, its sentence under it, room for a finger */
 .tl-dock .tl-srcs { padding-top: 0; font-size: 14px; line-height: 1.5; }

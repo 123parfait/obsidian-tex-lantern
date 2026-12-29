@@ -39,3 +39,8 @@ await (async () => {
   const m = await answer(`豆子叫山雨。\n\n用 15 g。${s("豆子 15 g，明天再测一次。")}\n\n先少放一点。`);
   eq("between parts that have a source: yours, sourced, nothing", partsOf(m, pickItems(m.answer)).map(p => p.kind), ["yours", "source", "bare"]);
 })();
+
+// Real AI, 12-28: the sentence goes on after a colon that has only a tag behind it
+eq("the words come back in the middle too", [text(`只给出了设置：${s("步长为 0.1 mm。")}并给出上限：${s("最多 40 次。")}这些都不是次数。`), text(`**结论：**${s("水温 92 ℃。")}这很高。`), text(`The note gives: ${s("The step was 0.1 mm.")} and nothing else.`)],
+  ["只给出了设置：「步长为 0.1 mm」，并给出上限：「最多 40 次」，这些都不是次数。", "**结论：**「水温 92 ℃」，这很高。", "The note gives: “The step was 0.1 mm”, and nothing else."]);
+eq("…not where they are said right after the tag, nor in a ratio", [text(`原文给出设置：${s("步长为 0.1 mm。")}步长是 0.1 mm。`), text(`结论：${s("加盖以后降温少得多")}加盖后降温少得多，可以推荐。`), text(`比例 1:${s("水温 92 ℃。")}3`)], ["原文给出设置：步长是 0.1 mm。", "结论：加盖后降温少得多，可以推荐。", "比例 1:3"]);

@@ -7,9 +7,10 @@ import { headingsAt } from "../context/identity";
 import { quoteInNote, readyNote } from "../context/plain-note";
 import { aiOffFor } from "../context/privacy";
 import { findAnchor } from "../core/anchor";
+import { joinedAgain } from "../core/one-line";
 import { type Wrote, aiParts, byAiAt } from "./ai-wrote";
-import type { Source, SourceNow } from "../core/source";
-import type { OtherAsk, StaleAsk } from "./fresh-gate";
+import type { Mark, Source, SourceNow } from "../core/source";
+import type { StaleAsk } from "./fresh-gate";
 import type { NumbersAsk } from "./number-gate";
 export type { SourceNow } from "../core/source";
 
@@ -23,10 +24,12 @@ export interface PlaceHost {
   openText?(path: string): string | undefined;
   /** An answer rests on a sentence that was changed: 按新内容重算, or 仍插入旧答案? */
   askStale?(a: StaleAsk): void;
-  /** A number of the answer is not in the sentence AI quoted for it: 照样写进去, or 先不写? */
-  askOther?(a: OtherAsk): void;
   /** A rewrite that goes in as one piece has other numbers than your text: 照样写进去, or 先不写? (number-gate.ts) */
   askNumbers?(a: NumbersAsk): void;
+  /** The document a card of 整理资料 is about ("" = it is not there any more; null = this note is no card). */
+  docOfCard?(path: string): string | null;
+  /** Open the page a link of a document names. */
+  openLink?(link: string): void;
   /** Open that note and light up these places in it; none = go to the heading. */
   showPlace?(path: string, to: { at?: [number, number][]; heading?: string; say?: "gone" | "changed" | "many" }): void;
 }
@@ -40,7 +43,7 @@ export function whereNow(note: string, s: Source): SourceNow {
     if (f.found === "many") return { is: f.at.length > 1 ? "many" : "same", at: f.at.map(a => [a, a + len]) };
   }
   // Only its marks changed ("**20.1** %"), or no place was kept: still there word for word?
-  const { at } = quoteInNote(readyNote(md), s.quote);
+  const text = readyNote(md), again = joinedAgain(s.quote), as = quoteInNote(text, s.quote).at, at = as.length || again === s.quote ? as : quoteInNote(text, again).at;
   return at.length ? { is: at.length > 1 ? "many" : "same", at: at.map(a => [a.from, a.to]) } : { is: "changed" };
 }
 
@@ -112,9 +115,14 @@ export class SourceFinder {
     return found;
   }
 
+  /** Set by the discussions (task-service.ts). */
+  use?: (all: readonly Mark[], these: readonly { mark: Mark; use?: string }[]) => void;
+
   /** Called whenever a note may have changed (`again`), as long as it says it is still on screen. */
   watch(f: () => boolean) { this.watching.add(f); }
   again() { for (const f of [...this.watching]) if (!f()) this.watching.delete(f); }
+
+  go = (link: string) => { this.host.openLink?.(link); };
 
   /** Go there: the note opens and the sentence is lit; changed since, or never kept = to its heading. */
   async open(s: Source): Promise<void> {

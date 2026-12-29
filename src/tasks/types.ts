@@ -1,5 +1,7 @@
 // AI tasks: each ";;request" (quick) or ";;;request" (deep) you send becomes one task that works in the background
 // while you keep writing. Its answer waits at the request until you come back and take it. No Obsidian, no editor.
+import type { CellBox } from "../core/table";
+import type { AboutThing } from "../core/thing-text";
 
 import type { Sent } from "../context/sent";
 
@@ -41,6 +43,12 @@ export interface Task {
   readonly talk: number;
   /** The selected text this request changes (undefined = it writes something new at its own place). */
   selected?: string;
+  /** Only these cells of the selected table may change (0.5.5); none = all of it. */
+  readonly cells?: CellBox;
+  /** Only these boxes of the selected flowchart (and what is between them) may change; none = all of it. */
+  readonly nodes?: readonly string[];
+  /** It goes on with the discussion of a table or a drawing in the note (services/thing-talk.ts): that one, as it stands now. */
+  thing?: AboutThing;
   /** Asked again because the notes were changed (按新内容重算): what came back before and rested on the old text is not sent (services/task-prompt.ts). */
   fresh?: boolean;
   /** A deep request on a long note: only the part around the request was sent (the rest was too long to read). */
@@ -54,11 +62,13 @@ export interface Task {
   boxed?: boolean;
   /** 思考 as chosen under the box, for ";;;" only (none = 自动: tasks/think.ts decides; ";;" is always quick). */
   think?: ThinkPick;
-  /** Passages of other notes that went along (「会读」, user 12-22), said under its answer as 「读了：…」. */
+  /** Passages of other notes that went along (「笔记范围」, user 12-22), said under its answer as 「读了：…」. */
   read?: readonly ReadPart[];
+  /** Notes that were found and that you took out of the question (×): their papers are not looked through either. */
+  without?: readonly string[];
   /** The texts that went along with what is asked this round, one by one: where its sentences may come from (context/sent.ts). */
   sent?: readonly Sent[];
-  /** The 「会读」 range the request was sent with (a follow-up: the one chosen for it, else the discussion's). */
+  /** The 「笔记范围」 range the request was sent with (a follow-up: the one chosen for it, else the discussion's). */
   scope?: string;
   /** How many changes were asked for on its answer (0 = the first answer). */
   round: number;
@@ -95,8 +105,8 @@ export type Think = "low" | "high";
 /** 思考 as you choose it: 自动, 快, 深入. */
 export type ThinkPick = "auto" | Think;
 /** A passage of another note that went along with a request. */
-export interface ReadPart { path: string; name: string; heading: string }
-export interface TaskSpec { sent?: readonly Sent[]; scope?: string; read?: readonly ReadPart[]; think?: ThinkPick; mode: TaskMode; note: string; source: string; request: string; prompt: string; math: boolean; auto: boolean; selected?: string; partly?: boolean; talk?: number; about?: NoteFacts; loose?: boolean; quote?: string; boxed?: boolean; fresh?: boolean }
+export interface ReadPart { path: string; name: string; heading: string; /** One of your cards: so many of them fitted the question. */ fits?: number; /** A paper searched in full: so many places of it went along (0 = nothing in it, -1 = not read in time). */ bits?: number }
+export interface TaskSpec { without?: readonly string[]; thing?: AboutThing; sent?: readonly Sent[]; scope?: string; read?: readonly ReadPart[]; think?: ThinkPick; mode: TaskMode; note: string; source: string; request: string; prompt: string; math: boolean; auto: boolean; selected?: string; cells?: CellBox; nodes?: readonly string[]; partly?: boolean; talk?: number; about?: NoteFacts; loose?: boolean; quote?: string; boxed?: boolean; fresh?: boolean }
 
 /** A change asked for on a finished answer: the next round of the same task. */
 export interface NextRound { mode: TaskMode; prompt: string; source: string; request: string; quote?: string; sent?: readonly Sent[]; partly?: boolean; selected?: string; fresh?: boolean }

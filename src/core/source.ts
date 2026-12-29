@@ -42,6 +42,28 @@ export const QUOTE_MAX = 300;
 /** The kinds of marks that speak of one number only. */
 export const OF_NUMBER: ReadonlySet<string> = new Set(["number", "other", "new", "unit"]);
 
+/** What shows that a number does not hold, or what is missing. */
+export interface Why {
+  /**
+   *   "sum"    the sum comes to something else (`text` = the sum as it is right)
+   *   "each"   the text gives another amount for the same 每天, or after the same "85.97 ±"
+   *   "unit"   the text has it in another unit
+   *   "whose"  it is the number of something else: `says` = what the answer names, `of` = what it belongs to (row = both are rows of a table)
+   *   "span"   on "soft" words: nobody gave it so (`says` = those words, `right` = what the sum is of, "这 5 天")
+   *   "sides"  only one side of a comparison has a value
+   */
+  is: string;
+  /** The sentence or row that shows it, or the sum. */
+  text: string;
+  /** What stands there instead, as it stands there. */
+  right?: string[];
+  says?: string;
+  of?: string;
+  row?: boolean;
+  /** Which of the texts that went along (only while the answer is compared). */
+  at?: number;
+}
+
 export interface Mark extends Unknown {
   /** The part of the answer it speaks of: [from, to). */
   from: number;
@@ -51,12 +73,16 @@ export interface Mark extends Unknown {
    *   "source"  the sources in `ids`, each compared word for word
    *   "sum"     numbers in it were worked out from sourced ones: `sums` says how (worked out again by the plugin)
    *   "guess"   推断, "known" 常识: AI says so itself
+   *   "absent"  AI says that nothing of it is in what was read or searched: there is no sentence to show for that
    *   "lost"    AI named a sentence that is not there
    *   "number"  this very number (from–to) is neither in a source nor in your question, and was not worked out from those.
    *   "new"     the same in a rewrite of your own text: pointed out there, and it goes in when you take it. With `said`:
    *             your number that lost its amount with a new unit, and what it is in that unit ("18 g", "18000 mg")
    *   "unit"    the same slip with a unit you named yourself: only told, it may be what you want
+   *   "maybe"   you gave this value, and later another one (`was`) without saying which holds: to be looked at
    *   "other"   this very number is not in the sentences AI quoted for it: it stands in `ids` (left out = in your own words)
+   *   "soft"    words nobody gave for a sum that is right ("每周用粉 165 g", 33 g × 5 天): only told, and it goes in as it is
+   *   "half"    words that compare, with a value for one side only behind them (`why`)
    *   "none"    the whole answer: AI did not say what any of it rests on
    *   "yours"   the same, but every number in it is one you typed in this discussion; "before" = or one compared in an
    *             earlier answer. With `said`: the words of the part are your own
@@ -66,6 +92,12 @@ export interface Mark extends Unknown {
   is: string;
   ids?: number[];
   sums?: string[];
+  /** You chose this in its place ("用 88 ℃"): it goes into the note so. The answer itself stays as AI wrote it. */
+  use?: string;
+  /** On a "number": you gave it earlier in this discussion and changed it since: what to (as you wrote it), and in which round (its id; none = in this very question). */
+  was?: { now: string; round?: string; /** It was worked out from this old value. */ calc?: string; /** The note itself says so ("更正：…"). */ note?: true };
+  /** On a "number", "other" or "half": what shows it. */
+  why?: Why;
   /** "yours" for words, not numbers: what you typed, as you typed it. */
   said?: string[];
 }
@@ -90,6 +122,10 @@ export interface SourcesHost {
   now(s: Source): SourceNow | undefined;
   look(list: readonly Source[]): Promise<boolean>;
   open(s: Source): unknown;
+  /** Opens the page a link names (a source that is not in the note yet). */
+  go?: (link: string) => unknown;
   /** Called again whenever a note may have changed, until it answers false (not on screen any more). */
   watch?(f: () => boolean): void;
+  /** Puts these in place of what the marks speak of, or takes that back (none). `all` = the marks of that answer. */
+  use?(all: readonly Mark[], these: readonly { mark: Mark; use?: string }[]): void;
 }

@@ -14,9 +14,10 @@ import { platform } from "../platform";
 import type { TalkView } from "../services/task-talks";
 import { menuTool, refMenu } from "./ask-ctl";
 import { imeKey, isHelp } from "./ime";
-import { press } from "./press";
+import { press, pressMenu } from "./press";
 import { type AskPlace, askKeys, keyTable } from "./key-table";
 import { intoNeed } from "./talk-need";
+import { intoOptions } from "./talk-options";
 import { canRemove, removeByKey } from "./talk-remove";
 import type { TalkBlockHost } from "./talk-block";
 import { attachUi } from "./talk-attach";
@@ -50,17 +51,17 @@ function keysButton(line: HTMLElement, ask: HTMLElement, input: HTMLTextAreaElem
   return turn;
 }
 
-/** 「会读：自动 ⌄」 in the ask line (user 12-26: seen and changed for a follow-up too): the menu of the request box. A tab has it below its line. */
+/** 「笔记范围：自动 ⌄」 in the ask line (user 12-26: seen and changed for a follow-up too): the menu of the request box. A tab has it below its line. */
 function rangeWordIn(line: HTMLElement, talk: number, host: TalkBlockHost) {
-  const el = line.createSpan({ cls: "tl-talk-range", attr: { role: "button", "aria-label": T("下一次追问读哪里（Alt+↓）", "Where the next question reads (Alt+↓)") } }), menus = menuTool();
+  const el = line.createSpan({ cls: "tl-talk-range", attr: { role: "button", "aria-label": T("下一次追问读哪些笔记（Alt+↓）", "Which notes the next question reads (Alt+↓)") } }), menus = menuTool();
   const draw = () => {
     const r = host.range?.(talk);
     el.toggleClass("is-none", !r);
-    if (r) el.setText((platform.touch ? "" : T("会读：", "Reads: ")) + rangeWord(r.current(), r.ask?.on()) + " ⌄");
+    if (r) el.setText((platform.touch ? "" : T("笔记范围：", "Notes: ")) + rangeWord(r.current(), r.ask?.on()) + " ⌄");
   };
   const open = () => { const r = host.range?.(talk); if (r) menus.at(el, m => refMenu(m, r, draw)); };
   el.addEventListener("mousedown", e => e.preventDefault()); // the line keeps the focus
-  press(el, open);
+  pressMenu(el, open);
   return { draw, open, has: menus.has };
 }
 
@@ -81,7 +82,7 @@ function helpTyped(input: HTMLTextAreaElement, show: () => void) {
 /** What there is around the line now: the ? table lists only its keys. */
 function placeOf(box: HTMLElement, talk: number, host: TalkBlockHost): AskPlace {
   const v = host.view(talk);
-  return { answers: v.rounds.some(r => !r.asked), rounds: v.rounds.length, need: !!box.querySelector(".tl-talk-need"), reads: !!host.range?.(talk), notes: !!host.notes, tab: !!box.closest(".in-tab"), remove: canRemove() };
+  return { answers: v.rounds.some(r => !r.asked), rounds: v.rounds.length, need: !!box.querySelector(".tl-talk-need"), options: !!box.querySelector(".tl-option:not(:disabled)"), reads: !!host.range?.(talk), notes: !!host.notes, tab: !!box.closest(".in-tab"), remove: canRemove() };
 }
 
 /** Builds the ask line into `box` (once). */
@@ -129,7 +130,7 @@ export function askLine(box: HTMLElement, view: EditorView, talk: number, host: 
     e.preventDefault(); void cards.addFiles(files);
   });
   input.addEventListener("keydown", e => {
-    if (imeKey(e) || range.has(e)) return; // an input method is still choosing, or 「会读」 is open: its keys are not ours
+    if (imeKey(e) || range.has(e)) return; // an input method is still choosing, or 「笔记范围」 is open: its keys are not ours
     if (e.key === "ArrowDown" && e.altKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); range.open(); return; }
     const v = host.view(talk), empty = !input.value;
     // Delete with nothing typed and nothing put on the question: this discussion goes (a window asks first)
@@ -150,7 +151,7 @@ export function askLine(box: HTMLElement, view: EditorView, talk: number, host: 
     if (!enter && !esc && !tab && !step && !up) return;
     e.preventDefault(); e.stopPropagation();
     if (step) host.pick(talk, e.key === "[" || e.code === "BracketLeft" ? "prev" : "next");
-    else if (up && empty && intoNeed(dom)) return;
+    else if (up && empty && (intoNeed(dom) || intoOptions(dom))) return;
     else if (up) dom.querySelector<HTMLElement>(".tl-talk-body")?.focus({ preventScroll: true });
     else if (tab) petRun(view, dom.closest<HTMLElement>(".tl-talk") ?? dom, () => host.insert(view, talk));
     else if (esc) view.focus();

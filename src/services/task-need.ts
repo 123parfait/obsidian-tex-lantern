@@ -1,4 +1,4 @@
-// 「会读」 layer 2 (user 12-22): AI answered <need>words</need> instead of answering, saying what it lacks from the
+// 「笔记范围」 layer 2 (user 12-22): AI answered <need>words</need> instead of answering, saying what it lacks from the
 // user's other notes. Those are looked for on this computer (never where AI is off), then:
 //   found inside the range chosen under the box (整个笔记库: anywhere; 这个文件夹: that folder) → they go along and the
 //     request is asked again, once, with nothing to click
@@ -46,7 +46,7 @@ export class TaskNeeds {
   private tried = new Set<string>();
   /** Set once the vault can be read (the box host does it); none = nothing is looked for. */
   finder?: FindNeeded;
-  /** How many notes each range has, for the 「会读」 menu of a follow-up (set with the finder). */
+  /** How many notes each range has, for the 「笔记范围」 menu of a follow-up (set with the finder). */
   facts?: (note: string) => RangeFacts;
   /** Whether 自动 asks first (set with the finder; none = it does). */
   ask?: AskFirst;
@@ -104,7 +104,7 @@ export class TaskNeeds {
   /** 不带: AI answers with what it was sent, a gap left where something is missing. */
   private without(t: Task): boolean {
     if (!this.d.mayAsk()) return false;
-    const prompt = withBlock(t.prompt, "The user chose not to share more notes. Answer with only what was sent; leave a short placeholder such as [value?] where something is missing. Do not ask for more.");
+    const prompt = withBlock(t.prompt, "The user chose not to share more notes. Answer with only what was sent, and name what is missing in <missing> as said above. Do not ask for more.");
     const ok = this.d.board().again(t.id, { mode: t.mode, prompt, source: t.source, request: t.asking, ...(t.quote ? { quote: t.quote } : {}) });
     if (ok) this.tried.add(roundKey(t));
     this.d.redraw(t.talk);

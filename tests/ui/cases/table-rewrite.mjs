@@ -1,12 +1,12 @@
-// A rewrite of a selected table goes in as a whole: numbers of yours it changes are named first (user 12-26: 千万不能擅自
+// A rewrite of a table among other words goes in as a whole (a table alone is looked at cell by cell: lantern cases): numbers of yours it changes are named first (user 12-26: 千万不能擅自
 // 改内容). 先不写 has the focus, Esc writes nothing, 照样写进去 writes it.
 // variants: zh en dark
 import { start } from "../kit.mjs";
 const { page, L, sleep, eq, EN, finish } = await start("plugin", { width: 790, height: 560 });
 await L("aiOn");
-const T = "| 方法 | 粉 | 用时 |\n|---|---|---|\n| 手冲 | 15 g | 2 分 30 秒 |\n| 法压壶 | 18 g | 4 分钟 |", doc = T + "\n\n后文。\n", N = T.replace("15 g", "18 g").replace("2 分 30 秒", "150 秒").replace("方法", "冲煮方法");
+const T = "配方：\n\n| 方法 | 粉 | 用时 |\n|---|---|---|\n| 手冲 | 15 g | 2 分 30 秒 |\n| 法压壶 | 18 g | 4 分钟 |", doc = T + "\n\n后文。\n", N = T.replace("15 g", "18 g").replace("2 分 30 秒", "150 秒").replace("方法", "冲煮方法");
 await L("set", doc); await sleep(100); await page.focus(".cm-content");
-await L("cur", 0); await page.keyboard.down("Shift"); for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown"); await page.keyboard.press("End"); await page.keyboard.up("Shift"); await sleep(400);
+await L("cur", 0); await page.keyboard.down("Shift"); for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown"); await page.keyboard.press("End"); await page.keyboard.up("Shift"); await sleep(400);
 await page.keyboard.type(";;"); await sleep(300);
 await page.keyboard.type("表头写清楚一点"); await page.keyboard.press("Enter"); await sleep(400);
 await L("ok", "表头写清楚一点", `<new>\n${N}\n</new>`); await sleep(500);
@@ -25,7 +25,7 @@ const now = await L("doc");
 eq("照样写进去: written, the text after it stays", [now.includes("冲煮方法"), now.includes("150 秒"), now.includes("后文。")], [true, true, true]);
 // a new number: said too
 await L("set", doc); await sleep(100); await page.focus(".cm-content");
-await L("cur", 0); await page.keyboard.down("Shift"); for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown"); await page.keyboard.press("End"); await page.keyboard.up("Shift"); await sleep(400);
+await L("cur", 0); await page.keyboard.down("Shift"); for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown"); await page.keyboard.press("End"); await page.keyboard.up("Shift"); await sleep(400);
 await page.keyboard.type(";;"); await sleep(300); await page.keyboard.type("再简短一点"); await page.keyboard.press("Enter"); await sleep(400);
 await L("ok", "再简短一点", `<new>\n${T.replace("15 g", "17 g")}\n</new>`); await sleep(500);
 await page.focus(".cm-content"); await page.keyboard.press("Tab"); await sleep(400);

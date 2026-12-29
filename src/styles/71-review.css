@@ -1,0 +1,56 @@
+/* 「复核」 (editor/review-rows.ts): the button with its ▾, and what the second look said, under the answer */
+.tl-rev-btn { display: inline-flex; align-items: baseline; white-space: nowrap; }
+.tl-talk .tl-rev-btn button.tl-rev-more { padding: 0 3px 0 1px; font-size: 0.8em; color: var(--text-faint); }
+.tl-talk .tl-rev-btn button.tl-talk-review.is-busy { color: var(--text-faint); }
+.tl-rev { --tl-warn: color-mix(in srgb, var(--color-orange, #ec7500) 72%, var(--text-normal)); margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--background-modifier-border); font-size: 0.88em; line-height: 1.7; color: var(--text-muted); }
+.tl-rev.is-empty { display: none; }
+.tl-rev-run { color: var(--text-muted); }
+.tl-rev-run .tl-talk-link, .tl-rev-item .tl-talk-link { margin-left: 0.6em; color: var(--text-accent); }
+.tl-rev-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.9em; }
+.tl-rev-title { font-weight: 600; color: var(--text-normal); }
+.tl-rev-n.is-yes { color: var(--color-green, #15803d); }
+.tl-rev-n.is-no { color: var(--tl-warn); }
+.tl-rev-n.is-no::before { content: ""; display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.35em; border-radius: 50%; background: var(--color-orange, #ec7500); }
+.tl-rev-n.is-guess, .tl-rev-item.is-guess .tl-rev-tag { color: var(--text-faint); }
+.tl-rev-by { margin-left: auto; color: var(--text-faint); }
+.tl-rev-line.is-warn { color: var(--tl-warn); }
+.tl-rev-line.is-quiet { color: var(--text-faint); }
+.tl-rev-fold { cursor: pointer; }
+.tl-rev-fold::after { content: " ▸"; }
+.tl-rev-fold:hover { color: var(--text-normal); }
+.tl-rev-item { margin: 4px 0; padding: 4px 8px; border-left: 2px solid var(--background-modifier-border); border-radius: 0 4px 4px 0; }
+.tl-rev-item:is(.is-no, .is-old) { border-left-color: var(--color-orange, #ec7500); background: color-mix(in srgb, var(--color-orange, #ec7500) 6%, transparent); }
+.tl-rev-item.is-yes { border-left-color: var(--color-green, #15803d); }
+.tl-rev-item.is-done { background: none; border-left-color: var(--background-modifier-border); }
+.tl-rev-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.7em; }
+.tl-rev-tag { flex: none; font-weight: 600; }
+.tl-rev-item:is(.is-no, .is-old) .tl-rev-tag { color: var(--tl-warn); }
+.tl-rev-item.is-yes .tl-rev-tag { color: var(--color-green, #15803d); }
+.tl-rev-said { flex: 1 1 12em; min-width: 0; color: var(--text-normal); cursor: pointer; }
+.tl-rev-did { color: var(--text-faint); }
+.tl-rev-src { display: flex; gap: 0.6em; align-items: baseline; border-radius: 4px; cursor: pointer; }
+.tl-rev-src:hover { background: var(--background-modifier-hover); }
+.tl-rev-where { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-accent); }
+.tl-rev-q { flex: 1 1 0; min-width: 0; }
+.tl-rev-fix { color: var(--text-normal); }
+.tl-rev-acts { display: flex; flex-wrap: wrap; gap: 0 0.4em; margin-top: 2px; }
+.tl-talk .tl-rev-acts button { padding: 1px 9px; border: 1px solid var(--background-modifier-border); border-radius: 6px; color: var(--text-normal); }
+/* In the answer itself: said otherwise in the material (orange), not settled (dots) */
+.tl-talk-s.tl-rev-no { border-bottom: 2px solid color-mix(in srgb, var(--color-orange, #ec7500) 75%, transparent); }
+.tl-talk-s.tl-rev-open { border-bottom: 1px dotted var(--text-faint); }
+.tl-talk-s.is-whole:is(.tl-rev-no, .tl-rev-open) { border-bottom: none; box-shadow: -3px 0 0 color-mix(in srgb, var(--color-orange, #ec7500) 75%, transparent); }
+.tl-talk-s.is-whole.tl-rev-open { box-shadow: -3px 0 0 var(--background-modifier-border-hover); }
+.tl-talk-s.is-rev-lit { background: color-mix(in srgb, var(--text-highlight-bg, #ffe066) 70%, transparent); border-radius: 3px; }
+.tl-dock .tl-rev { font-size: 14px; line-height: 1.5; }
+.tl-dock .tl-rev-src { display: block; }
+.tl-dock .tl-rev-where { display: block; max-width: none; }
+/* In the sheet of a phone the row is one line: while words or sentences are picked, the buttons for those take its place */
+.tl-dock .tl-talk-actions .tl-rev-btn { display: flex; flex: none; }
+.tl-dock .tl-talk-actions.has-sel .tl-rev-btn { display: none; }
+/* 「复核」 on a card of 整理资料 (services/card-view.ts): among its buttons, what it said under them */
+.tl-card-acts .tl-rev-btn { align-items: stretch; }
+.tl-card-acts .tl-rev-btn button.tl-talk-review:not(:last-child) { border-radius: var(--button-radius) 0 0 var(--button-radius); }
+.tl-card-acts .tl-rev-btn button.tl-rev-more { margin-left: -1px; padding: 0 7px; border-radius: 0 var(--button-radius) var(--button-radius) 0; color: var(--text-muted); }
+.tl-card-acts .tl-rev { flex-basis: 100%; min-width: 0; }
+.tl-card-acts .tl-rev-acts button { height: auto; padding: 1px 9px; font-size: inherit; }
+.tl-card-acts .tl-talk-link { cursor: pointer; }

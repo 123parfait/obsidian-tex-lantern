@@ -241,9 +241,9 @@ export class AiService {
     const keep = s.learnAs;
     if (!keep) return;
     if (s.id.startsWith("remembered")) {
-      const r = memory.list.find(x => x.kind === keep.kind && x.intent === keep.intent);
+      const r = memory.list.find(x => x.kind === keep.kind && x.intent === keep.intent && (x.on ?? "") === (keep.on ?? ""));
       if (r) memory.used(r);
-    } else memory.remember(keep.kind, keep.intent, keep.tex, keep.name);
+    } else memory.remember(keep.kind, keep.intent, keep.tex, keep.name, undefined, keep.on);
     this.host.saveSoon();
   }
 

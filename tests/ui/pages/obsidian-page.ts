@@ -21,10 +21,10 @@ const noop = () => {};
 const files: Record<string, string> = {};
 (window as any).__files = files;
 export const fakeObsidianApp: any = {
-  workspace: { on: () => ({}), onLayoutReady: (cb: () => void) => setTimeout(cb, 0), getLeavesOfType: () => [], getLeaf: () => ({ openFile: async () => {}, view: {} }), detachLeavesOfType: noop, updateOptions: noop, setActiveLeaf: noop, getActiveFile: () => null, getActiveViewOfType: () => null, activeEditor: null },
+  workspace: { containerEl: document.documentElement, iterateAllLeaves: () => {}, on: () => ({}), onLayoutReady: (cb: () => void) => setTimeout(cb, 0), getLeavesOfType: () => [], getLeaf: () => ({ openFile: async () => {}, view: {} }), detachLeavesOfType: noop, updateOptions: noop, setActiveLeaf: noop, getActiveFile: () => null, getActiveViewOfType: () => null, activeEditor: null },
   vault: { configDir: ".obsidian", on: () => ({}), getAbstractFileByPath: () => null, getMarkdownFiles: () => [], getFiles: () => [], cachedRead: async () => "", read: async () => "", modify: async () => {}, create: async () => ({}), createFolder: async () => ({}),
     adapter: { exists: async (p: string) => p in files, read: async (p: string) => files[p] ?? "", write: async (p: string, t: string) => { files[p] = t; }, mkdir: async () => {}, remove: async (p: string) => { delete files[p]; }, getBasePath: () => "/vault" } },
-  metadataCache: { resolvedLinks: {}, getFirstLinkpathDest: () => null, on: () => ({}) },
+  metadataCache: { resolvedLinks: {}, getFirstLinkpathDest: () => null, getFileCache: () => null, on: () => ({}) },
   commands: { executeCommandById: noop },
   setting: { open: noop, openTabById: noop },
 };
@@ -34,8 +34,8 @@ export class Plugin {
   extensions: unknown[] = []; commands: any[] = []; data: any = (window as any).__data ?? null;
   constructor(app?: unknown, manifest?: any) { if (app) this.app = app; if (manifest) this.manifest = manifest; }
   registerEditorExtension(e: unknown) { this.extensions.push(e); }
-  registerMarkdownPostProcessor(_f: unknown) { return {}; }
-  registerEvent() {} registerInterval(n: number) { return n; } registerDomEvent(el: any, ev: string, cb: any, o?: any) { el.addEventListener(ev, cb, o); }
+  registerMarkdownPostProcessor(f: unknown) { ((window as any).__post ??= []).push(f); return f; }
+  registerObsidianProtocolHandler() {} registerEvent() {} registerInterval(n: number) { return n; } registerDomEvent(el: any, ev: string, cb: any, o?: any) { el.addEventListener(ev, cb, o); }
   addCommand(c: any) { this.commands.push(c); return c; } addSettingTab(t: any) { (window as any).__tab = t; } addRibbonIcon() { return document.createElement("div"); }
   addStatusBarItem() { const d = document.createElement("div"); (document.querySelector(".status-bar") ?? document.body).appendChild(d); return d; }
   async loadData() { return this.data; } async saveData(d: unknown) { this.data = d; }
@@ -67,8 +67,9 @@ export class ItemView {
 export class WorkspaceLeaf {} export class TAbstractFile {} export class TFolder {}
 export const moment = () => ({ format: () => "" });
 export const getLanguage = () => "zh";
-export const renderMath = (tex: string, display: boolean) => { const s = document.createElement(display ? "div" : "span"); s.className = "math"; s.textContent = tex; return s; };
-export const finishRenderMath = async () => {};
+// (MathJax itself, as in Obsidian, once lab.mathjax() has loaded it)
+export const renderMath = (tex: string, display: boolean) => { const mj = (window as any).MathJax; if (mj?.tex2chtml) return mj.tex2chtml(tex, { display }) as HTMLElement; const s = document.createElement(display ? "div" : "span"); s.className = "math"; s.textContent = tex; return s; };
+export const finishRenderMath = async () => { const mj = (window as any).MathJax; if (mj?.startup?.document) { mj.startup.document.clear(); mj.startup.document.updateDocument(); } };
 export const loadMathJax = async () => {};
 // A Setting that draws real elements (for screenshots of the settings page and windows)
 const chain = (el: HTMLElement, extra: Record<string, any> = {}) => {
@@ -125,18 +126,20 @@ export class Menu {
     this.at = Math.max(0, this.items.findIndex(it => it.checked));
     this.draw();
     window.addEventListener("keydown", this.key, true);
-    window.setTimeout(() => window.addEventListener("mousedown", this.away, true), 0);
+    // like Obsidian's own: a press beside it closes it, and so does letting go of one (user 12-28, 12-29: a menu opened on the press was gone at once)
+    window.setTimeout(() => { if (this.el) for (const e of ["mousedown", "click"] as const) window.addEventListener(e, this.away, true); }, 0);
   }
   away = (e: MouseEvent) => { if (this.el && !this.el.contains(e.target as Node)) this.hide(); };
   hide() {
     if (!this.el) return;
     this.el.remove(); this.el = null;
     window.removeEventListener("keydown", this.key, true);
-    window.removeEventListener("mousedown", this.away, true);
+    for (const e of ["mousedown", "click"] as const) window.removeEventListener(e, this.away, true);
     for (const f of this.hides) f();
   }
   showAtMouseEvent(e: MouseEvent) { this.showAtPosition({ x: e.clientX, y: e.clientY }); }
 }
+export const displayTooltip = (..._: unknown[]) => {};
 export function setTooltip(el: HTMLElement, text: string, _o?: unknown) { el.setAttribute("aria-label", text); }
 export const getAllTags = (c: { tags?: { tag: string }[] }) => (c.tags ?? []).map(t => t.tag);
 /** A working list modal: the input filters, a click chooses (harness only). */
@@ -153,4 +156,6 @@ export class SuggestModal<T> extends Modal {
     for (const r of rows) { const el = this.resultEl.createDiv({ cls: "suggestion-item" }); this.renderSuggestion(r, el); el.addEventListener("click", () => { this.close(); this.onChooseSuggestion(r); }); } }
   open() { super.open(); this.fill(); this.inputEl.focus(); }
 }
+export class MarkdownRenderChild { constructor(public containerEl: HTMLElement) {} onload() {} onunload() {} }
+export const loadMermaid = async () => undefined;
 export const stripHeadingForLink = (h: string) => h.replace(/[#|^\\:]|%%|\[\[|\]\]/g, " ").replace(/\s+/g, " ").trim();

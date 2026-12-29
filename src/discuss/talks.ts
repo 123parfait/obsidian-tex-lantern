@@ -5,17 +5,20 @@
 
 import type { KeptRound } from "./round-format";
 export type { ReadPart } from "./round-format";
-import { countedRounds } from "./round-count";
+import type { Review } from "../core/review";
+import type { Mark } from "../core/source";
 import { newRoundId, timeOf } from "./round-id";
 import { movedSources } from "./round-merge";
-import { asPut, forNote } from "./to-note";
-import { OF_NUMBER } from "../core/source";
+import { later, markTaken } from "./last-wins";
+import { PINS_MAX, RECALL_ANSWER, clip } from "./choose";
+import { type Recall, type RecallHow, recallOf } from "./recall";
+import { asPut, forNote, stood } from "./to-note";
 
 /** One round: what was asked and what came back (as it is kept, round-format.ts), and the task that asked it. */
 export interface Round extends KeptRound { readonly task: number }
 
 /** More about a round that came back. */
-export interface RoundMore extends Pick<KeptRound, "asked" | "quote" | "read" | "sources" | "marks" | "loose" | "think" | "partly"> { deep?: boolean; scope?: string }
+export interface RoundMore extends Pick<KeptRound, "asked" | "lacks" | "quote" | "read" | "sources" | "marks" | "stands" | "loose" | "think" | "partly" | "along" | "brought" | "lines" | "rules" | "saw"> { deep?: boolean; scope?: string }
 
 export interface Talk {
   readonly id: number;
@@ -31,49 +34,17 @@ export interface Talk {
   pick?: number;
   /** Last time something happened in it (for letting the oldest go first). */
   usedAt: number;
-  /** The 「会读」 range its last request went with (follow-ups go on with it). */
+  /** The 「笔记范围」 range its last request went with (follow-ups go on with it). */
   scope?: string;
 }
 
-/** What goes back to AI from a discussion: these rounds, oldest first. gap = how many rounds right before this one stay behind; cut = the middle of its answer does; bare = it has numbers with nothing behind them. */
-export interface Recall { request: string; answer: string; taken: boolean; asked?: boolean; gap?: number; cut?: boolean; bare?: boolean }
-
-/**
- * Rounds sent back to AI: all of them while they are short together (user 12-26: after 8 short questions AI no longer
- * knew what was said in the 2nd). Past RECALL_WHOLE characters the oldest ones after the first stay behind, never the
- * first and the last few. 6,000 = about 40 short rounds; it is what is read again with every question, at most some
- * 5,000 tokens in Chinese (1,500 in English), a third of what the note itself may take.
- */
-export const RECALL_LAST = 5, RECALL_WHOLE = 6000;
-/** One answer sent back to AI is cut to this many characters, and all of them together to this many. */
-export const RECALL_ANSWER = 3000, RECALL_TOTAL = 12000;
+export { type Recall, bareParts } from "./recall";
+export { PINS_MAX, RECALL_ANSWER, RECALL_LAST, RECALL_TOTAL, RECALL_WHOLE, clip, pickRounds } from "./choose";
 /** All discussions together keep about this many characters in memory; past that the oldest finished ones are let go (what is kept on this device stays). */
 export const KEEP_TOTAL = 3_000_000;
 
-/** A long answer sent back: its start and its end (the middle is left out, and says so). */
-export function clip(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const head = Math.ceil(max * 0.6), tail = max - head;
-  return text.slice(0, head) + "\n[…]\n" + text.slice(text.length - tail);
-}
-
-/**
- * Which rounds go back to AI, by place, oldest first (the rounds between two of them are said to be left out): the
- * first one and the newest ones, from the newest back without a hole, so that what was corrected later is never
- * missing next to the old value. As many as RECALL_WHOLE holds, at least RECALL_LAST, all together RECALL_TOTAL.
- */
-export function pickRounds(rounds: readonly Pick<KeptRound, "request" | "answer">[]): number[] {
-  if (!rounds.length) return [];
-  const long = rounds.map(r => r.request.length + clip(r.answer, RECALL_ANSWER).length);
-  let from = rounds.length, all = long[0];
-  while (from > 1 && all + long[from - 1] <= (rounds.length - from < RECALL_LAST ? RECALL_TOTAL : RECALL_WHOLE)) all += long[--from];
-  if (from === rounds.length && from > 1) from--; // the newest one always goes, however long
-  return [0, ...rounds.map((_r, i) => i).slice(Math.max(1, from))];
-}
-
-/** Where an answer has words or numbers with nothing behind them: general knowledge, a number found nowhere, one that was compared with nothing. */
-export const bareParts = (r: Pick<KeptRound, "marks" | "loose">): (readonly [number, number])[] => [...(r.marks ?? []).filter(m => OF_NUMBER.has(m.is) || m.is === "known").map(m => [m.from, m.to] as const), ...(r.loose ?? [])];
-const hasBare = (r: KeptRound) => !r.asked && bareParts(r).some(([a, b]) => /\d/.test(r.answer.slice(a, b)));
+/** What stands in the note, when that is not the answer itself. */
+export const putAs = (r: Pick<KeptRound, "answer" | "marks">, put?: string) => { const text = put?.trim(); return text && text !== asPut(r) ? text : undefined; };
 
 const sizeOf = (t: Talk) => t.rounds.reduce((n, r) => n + r.request.length + r.answer.length, t.seen.length);
 
@@ -96,8 +67,8 @@ export class Talks {
     if (more.scope) t.scope = more.scope;
     t.pick = undefined; // a new round: it is the one chosen again
     // Always later than the round before it, also when that one came from a device whose clock is ahead
-    t.rounds.push({ id: newRoundId(Math.max(this.now(), ...t.rounds.map(r => timeOf(r) + 1))), task, request, answer, taken: false, ...(more.asked ? { asked: true } : {}), ...(more.quote ? { quote: more.quote } : {}), ...(more.read?.length ? { read: more.read } : {}),
-      ...(more.sources?.length ? { sources: more.sources } : {}), ...(more.marks ? { marks: more.marks } : {}), ...(more.loose?.length ? { loose: more.loose } : {}), ...(more.think ? { think: more.think } : {}), ...(more.partly ? { partly: true } : {}) });
+    t.rounds.push({ id: newRoundId(Math.max(this.now(), ...t.rounds.map(r => timeOf(r) + 1))), task, request, answer, taken: false, ...(more.asked ? { asked: true } : {}), ...(more.lacks ? { lacks: more.lacks } : {}), ...(more.quote ? { quote: more.quote } : {}), ...(more.read?.length ? { read: more.read } : {}),
+      ...(more.sources?.length ? { sources: more.sources } : {}), ...(more.marks ? { marks: more.marks } : {}), ...(more.stands?.length ? { stands: more.stands } : {}), ...(more.loose?.length ? { loose: more.loose } : {}), ...(more.think ? { think: more.think } : {}), ...(more.partly ? { partly: true } : {}), ...(more.along?.length ? { along: more.along } : {}), ...(more.brought?.length ? { brought: more.brought } : {}), ...(more.lines?.length ? { lines: more.lines } : {}), ...(more.rules ? { rules: more.rules } : {}), ...(more.saw ? { saw: more.saw } : {}) });
     t.usedAt = this.now();
     this.told(id);
     this.trim(id);
@@ -111,24 +82,31 @@ export class Talks {
   }
 
   /** A task's answer went into the note: its last round counts as taken (the answer kept, the request line gone). */
-  taken(id: number, task: number, answer?: string) {
+  taken(id: number, task: number, answer?: string, put?: string) {
     const t = this.talks.get(id);
     if (!t) return;
     for (let i = t.rounds.length - 1; i >= 0; i--) {
       const r = t.rounds[i];
       if (r.task !== task) continue;
       // A piece taken first: the round that is taken is the answer as it stood (what went in counts)
-      if (answer === undefined || r.answer.endsWith(answer) || r.answer === answer) { r.taken = true; break; }
+      if (answer === undefined || r.answer.endsWith(answer) || r.answer === answer) { markTaken(r, true, this.now(), putAs(r, put)); break; }
     }
     t.usedAt = this.now();
     this.told(id);
   }
 
+  /** This round went into the note from the box (`put` = as it stands there), in place of `out`: kept at once, so that it does not wait there again after a restart. */
+  wentIn(id: number, r: { taken: boolean } & Pick<KeptRound, "answer" | "marks">, put?: string, out: readonly { taken: boolean }[] = []) {
+    for (const x of out) if (x !== r) markTaken(x, false, this.now());
+    markTaken(r, true, this.now(), putAs(r, put));
+    this.told(id);
+  }
+
   /** Rounds (by id) whose words stand in the note from now on, and those that do not any more: kept that way, so after a restart none is taken for an answer that still waits. */
-  stands(id: number, on: readonly string[], off: readonly string[]) {
+  stands(id: number, on: readonly string[], off: readonly string[], puts: Readonly<Record<string, string>> = {}) {
     const t = this.talks.get(id);
     if (!t) return;
-    for (const r of t.rounds) if (r.id && (on.includes(r.id) || off.includes(r.id))) r.taken = on.includes(r.id);
+    for (const r of t.rounds) if (r.id && (on.includes(r.id) || off.includes(r.id))) markTaken(r, on.includes(r.id), this.now(), puts[r.id]);
     t.usedAt = this.now();
     this.told(id);
   }
@@ -138,7 +116,7 @@ export class Talks {
     const t = this.talks.get(id);
     const r = t && [...t.rounds].reverse().find(x => x.task === task && x.taken);
     if (!r) return;
-    r.taken = false;
+    markTaken(r, false, this.now());
     this.told(id);
   }
 
@@ -155,23 +133,8 @@ export class Talks {
     this.told(id);
   }
 
-  /** What a discussion sends back to AI: every round while they are short, else the first and the newest ones, each cut short, all together capped (said = what is sent for an answer instead of just its words). */
-  recall(id: number, skip?: (r: Round) => boolean, said?: (r: Round, answer: string) => string): Recall[] {
-    const t = this.talks.get(id);
-    if (!t) return [];
-    const rounds = countedRounds(t.rounds).filter(r => !skip?.(r));
-    if (!rounds.length) return [];
-    const at = pickRounds(rounds);
-    const out: Recall[] = at.map((k, i) => {
-      const r = rounds[k], gap = i ? k - at[i - 1] - 1 : 0;
-      return { request: r.request, answer: said?.(r, clip(r.answer, RECALL_ANSWER)) ?? clip(r.answer, RECALL_ANSWER), taken: r.taken, ...(r.asked ? { asked: true } : {}), ...(r.answer.length > RECALL_ANSWER ? { cut: true } : {}), ...(hasBare(r) ? { bare: true } : {}), ...(gap ? { gap } : {}) };
-    });
-    // Still too long all together (the first and the newest one always go): the first one is cut shorter
-    const size = out.reduce((n, r) => n + r.request.length + r.answer.length, 0);
-    const first = size > RECALL_TOTAL ? clip(out[0].answer, Math.max(200, RECALL_TOTAL - size + out[0].answer.length)) : out[0].answer;
-    if (first !== out[0].answer) out[0] = { ...out[0], answer: first, cut: true }; // (long questions alone cut nothing)
-    return out;
-  }
+  /** What a discussion sends back to AI with a question (recall.ts). */
+  recall(id: number, how: RecallHow<Round> = {}): Recall[] { return recallOf(this.talks.get(id)?.rounds ?? [], how); }
 
   /** Which round is chosen: the one you picked, else the newest answer (-1 = it has no answer yet). */
   picked(id: number): number {
@@ -190,6 +153,39 @@ export class Talks {
     return true;
   }
 
+  /** 固定: this round goes along with every question (again: no longer). "full" = there are PINS_MAX already. */
+  pin(id: number, index: number): "on" | "off" | "full" | "no" {
+    const t = this.talks.get(id), r = t?.rounds[index];
+    if (!t || !r) return "no";
+    if (!r.pin && t.rounds.filter(x => x.pin).length >= PINS_MAX) return "full";
+    t.rounds[index] = { ...r, pin: !r.pin, pinAt: later(this.now(), r.pinAt) };
+    this.told(id);
+    return r.pin ? "off" : "on";
+  }
+
+  /** 「用 88 ℃」: what goes in in place of a marked number. One that is in the note already stays there as it is. Which discussion it was, or none. */
+  use(all: readonly Mark[], these: readonly { mark: Mark; use?: string }[]): number | undefined {
+    for (const t of this.talks.values()) {
+      const i = t.rounds.findIndex(r => r.marks === all), r = t.rounds[i];
+      if (!r) continue;
+      const marks = all.map(m => { const x = these.find(y => y.mark === m); if (!x) return m; const { use: _, ...rest } = m; return x.use ? { ...rest, use: x.use } : rest; });
+      t.rounds[i] = { ...r, marks, ...(r.taken ? { put: stood(r) } : {}) };
+      this.told(t.id);
+      return t.id;
+    }
+    return undefined;
+  }
+
+  /** 「复核」: what a second look said of a round (by its id), or none any more. One that is in the note already stays there as it is. */
+  reviewed(id: number, round: string, review: Review | undefined): boolean {
+    const t = this.talks.get(id), i = t?.rounds.findIndex(r => r.id === round) ?? -1, r = t?.rounds[i];
+    if (!t || !r) return false;
+    const { review: _, ...rest } = r;
+    t.rounds[i] = { ...rest, ...(review ? { review } : {}), ...(r.taken ? { put: stood(r) } : {}) };
+    this.told(id);
+    return true;
+  }
+
   /** An answer came back in the box of a discussion (not at a request line): said on its line until you open it. */
   unread(id: number, on: boolean) { const t = this.talks.get(id); if (t) t.unread = on; }
 
@@ -200,12 +196,16 @@ export class Talks {
   /** The answer taken last in a discussion, as it went into the note (to find it again when that is opened again), or "". */
   lastTaken(id: number): string {
     const t = this.talks.get(id);
-    for (let i = (t?.rounds.length ?? 0) - 1; i >= 0; i--) if (t?.rounds[i].taken && !t.rounds[i].asked) return asPut(t.rounds[i]);
+    for (let i = (t?.rounds.length ?? 0) - 1; i >= 0; i--) if (t?.rounds[i].taken && !t.rounds[i].asked) return stood(t.rounds[i]);
     return "";
   }
 
   /** The round of a task that gave this answer (what it rests on), and that answer as it goes into a note. */
   roundOf(id: number, task: number, answer: string): Round | undefined { return this.talks.get(id)?.rounds.find(r => r.task === task && !r.asked && r.answer === answer); }
+  /** For a task: the round of the answer it shows, and the last one in which AI only said something. */
+  ofTask<T extends { id: number; talk: number }>(answerOf: (t: T) => string) {
+    return { roundOf: (t: T) => this.roundOf(t.talk, t.id, answerOf(t)), askedOf: (t: T) => this.talks.get(t.talk)?.rounds.filter(r => r.task === t.id && r.asked).pop() };
+  }
   forNote(id: number, task: number, answer: string): string { return forNote(answer, this.roundOf(id, task, answer) ?? { answer }); }
 
   inNote(note: string): Talk[] { return this.list().filter(t => t.note === note); }

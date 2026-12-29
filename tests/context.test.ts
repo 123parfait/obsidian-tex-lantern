@@ -46,7 +46,7 @@ const doc = (text: string) => EditorState.create({ doc: text }).doc;
 // Prompt rules: honest about what was not sent
 {
   const p = askPrompt("写一段", "", false, []), d = deepPrompt("分析", "前", "后", false, []);
-  eq("rules: subject from the note, gaps shown, nothing claimed about pictures", [p, d].map(x => [/from the note itself/.test(x), /\[value\?\]/.test(x), /never say you saw a picture/.test(x)]), [[true, true, true], [true, true, true]]);
+  eq("rules: subject from the note, what is missing named apart, nothing claimed about pictures", [p, d].map(x => [/from the note, where one was sent/.test(x), /<missing>/.test(x) && !/value\?/.test(x), /never say you saw a picture/.test(x)]), [[true, true, true], [true, true, true]]);
 }
 
 // Settings: what goes along is kept, broken values fall back

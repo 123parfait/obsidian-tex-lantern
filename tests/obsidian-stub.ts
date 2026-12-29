@@ -5,6 +5,7 @@ export class Modal { constructor(..._a: unknown[]) {} }
 export class Notice { constructor(..._a: unknown[]) {} }
 export const Platform = { isMobile: false, isDesktop: true };
 export class App {}
+export const loadMermaid = async (): Promise<unknown> => undefined;
 export const addIcon = (..._a: unknown[]) => {};
 export class ItemView { contentEl = { addClass() {} }; constructor(readonly leaf: unknown) {} }
 
@@ -60,6 +61,7 @@ export class Menu {
   hide() { return this; }
 }
 export function setTooltip(_el: unknown, _text: string, _o?: unknown) { /* none in tests */ }
+export function displayTooltip(_el: unknown, _text: unknown, _o?: unknown) { /* none in tests */ }
 /** The note an editor shows: tests set it with editorInfoField.init(() => ({ file })). */
 export const editorInfoField = StateField.define<{ file: { name: string } | null } | null>({ create: () => null, update: v => v });
 export class MarkdownView {}
@@ -68,6 +70,8 @@ export const editorLivePreviewField = StateField.define<boolean>({ create: () =>
 /** Web requests: tests replace the provider's transport (setPost in ai/providers/openai.ts); a real request is an error. */
 export const requestUrl = () => { throw new Error("no network in tests"); };
 export class TFile { path = ""; name = ""; basename = ""; }
+export class TFolder { path = ""; name = ""; children: unknown[] = []; }
+export class FileSystemAdapter { getBasePath() { return "/vault"; } }
 export class FuzzySuggestModal<T> extends Modal {
   constructor(public app: unknown) { super(app); }
   setPlaceholder(_p: string) {}
@@ -86,3 +90,6 @@ export class SuggestModal<T> extends Modal {
 export const getAllTags = (c: { tags?: { tag: string }[] }) => (c.tags ?? []).map(t => t.tag);
 export const getLinkpath = (link: string) => link.replace(/[#|].*$/, "");
 export const setIcon = (_el: unknown, _name: string) => {};
+export const normalizePath = (p: string) => p.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
+export const stringifyYaml = (o: unknown) => JSON.stringify(o);
+export const loadPdfJs = async () => ({});

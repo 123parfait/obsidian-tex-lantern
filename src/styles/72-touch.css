@@ -129,7 +129,12 @@ body.tl-keys-own .mobile-toolbar { visibility: hidden; }
 .tl-dock .tl-talk .tl-talk-actions button { flex: none; display: flex; align-items: center; justify-content: center; margin: 0; min-height: 42px; padding: 0 16px; border-radius: 21px; font-size: 16px; font-weight: 500; color: var(--text-normal); background: var(--background-modifier-hover); }
 .tl-dock .tl-talk .tl-talk-actions button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-dock .tl-talk .tl-talk-actions button:not(.tl-talk-insert) { flex-shrink: 1; min-width: 56px; }
-.tl-dock .tl-talk .tl-talk-actions button.tl-talk-insert { flex: 1 0 auto; max-width: calc(100% - 130px); min-width: 0; overflow: hidden; color: var(--text-on-accent, #fff); background: var(--interactive-accent); }
+/* 固定: the pin alone, the row is full */
+.tl-dock .tl-talk .tl-talk-actions.has-sel button.tl-talk-keep { display: none; }
+.tl-dock .tl-talk .tl-talk-actions button.tl-talk-keep { min-width: 42px; padding: 0; flex-shrink: 0; }
+.tl-dock .tl-talk .tl-talk-actions button.tl-talk-keep > span:last-child { display: none; }
+.tl-dock .tl-talk-actions .tl-talk-pin-i { margin: 0; }
+.tl-dock .tl-talk .tl-talk-actions button.tl-talk-insert { flex: 1 0 auto; max-width: calc(100% - 182px); min-width: 0; overflow: hidden; color: var(--text-on-accent, #fff); background: var(--interactive-accent); }
 .tl-dock .tl-talk-ask { flex: none; margin-top: auto; padding: 6px 0 0; border-top: none; }
 .tl-dock .tl-talk .tl-talk-line { align-items: center; gap: 4px; min-height: 46px; padding: 0 4px 0 14px; border: 1px solid var(--background-modifier-border); border-radius: 24px; background: var(--background-primary); }
 .tl-dock .tl-talk .tl-talk-line:focus-within { border-color: color-mix(in srgb, var(--interactive-accent) 60%, var(--background-modifier-border)); }
@@ -141,4 +146,10 @@ body.tl-keys-own .mobile-toolbar { visibility: hidden; }
 .cm-editor > .tl-dock.is-line { height: auto; padding-top: 6px; }
 .tl-dock.is-line :is(.tl-dock-grab, .tl-dock-head, .tl-talk-body) { display: none; }
 .tl-dock.is-line .tl-talk { flex: none; }
-.cm-editor[data-tl-docked="below"]:has(> .tl-dock.is-line) > .cm-scroller { margin-bottom: calc(66px + var(--tl-dock-under, 0px)); }
+.cm-editor[data-tl-docked="below"][data-tl-dock-line] > .cm-scroller { margin-bottom: calc(66px + var(--tl-dock-under, 0px)); }
+
+/* Boxes and bars of a drawing, for fingers (0.5.5): a long press selects none of its words; the line to type in is big
+   enough that an iPhone does not zoom in on it. Obsidian's own row of buttons at the bottom makes room for our bar */
+.is-mobile .cm-lang-mermaid :is(.pele-flowchart, .pele-gantt) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.is-mobile .cm-editor .tl-flow-input { font-size: 16px; }
+body.tl-keys-own .mobile-navbar { visibility: hidden; }

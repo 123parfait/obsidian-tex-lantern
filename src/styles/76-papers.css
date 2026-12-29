@@ -1,0 +1,134 @@
+/* 整理资料 (ui/paper-modal.ts): one document, and its card before it is made */
+.tl-paper-file { color: var(--text-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
+.tl-paper-say { margin: 10px 0 4px; line-height: var(--line-height-normal); }
+.tl-paper-row { display: grid; grid-template-columns: minmax(84px, 24%) 1fr; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--background-modifier-border); }
+.tl-paper-k { color: var(--text-muted); font-size: var(--font-ui-small); padding-top: 2px; }
+.tl-paper-v { min-width: 0; line-height: var(--line-height-normal); overflow-wrap: anywhere; }
+.tl-paper-row.is-new { background: color-mix(in srgb, var(--color-green, #16a34a) 9%, transparent); }
+.tl-paper-none { color: var(--text-faint); }
+.tl-paper .tl-paper-quote { display: block; width: 100%; height: auto; margin-top: 6px; padding: 6px 8px; white-space: normal; text-align: left; line-height: var(--line-height-normal); font-size: var(--font-ui-small); font-weight: normal; color: var(--text-muted); background: none; box-shadow: none; border-left: 2px solid var(--background-modifier-border); border-radius: 0; }
+.tl-paper .tl-paper-quote:hover { color: var(--text-normal); }
+.tl-paper-page { color: var(--text-accent); margin-right: 8px; }
+.tl-paper .tl-paper-link, .tl-paper .tl-paper-more { height: auto; padding: 0; background: none; box-shadow: none; color: var(--text-accent); font-weight: normal; }
+.tl-paper-sub { color: var(--text-muted); font-size: var(--font-ui-small); }
+.tl-paper-tag { padding: 1px 9px; margin-right: 8px; border-radius: 10px; background: color-mix(in srgb, var(--interactive-accent) 12%, transparent); color: var(--text-accent); }
+.tl-paper .tl-paper-link { max-width: 100%; white-space: normal; text-align: left; line-height: var(--line-height-normal); }
+.tl-line { margin: 2px 0; }
+.tl-line > :not(:last-child) { margin-right: 8px; }
+.tl-line.is-off .tl-line-say { text-decoration: line-through; color: var(--text-faint); }
+.tl-line-new { display: inline-block; padding: 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--color-green, #16a34a) 18%, transparent); font-size: var(--font-ui-smaller); }
+.tl-line-now { margin: 0 0 4px; color: var(--text-muted); font-size: var(--font-ui-small); }
+.tl-line-now button { margin-left: 8px; }
+.tl-paper-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; margin-top: 12px; color: var(--text-muted); font-size: var(--font-ui-small); }
+.tl-paper .tl-paper-more { font-size: inherit; }
+.tl-paper .modal-button-container { flex-direction: row; justify-content: flex-end; gap: 10px; }
+/* 整理成表格 (ui/papers-many-modal.ts): the numbers of a folder, how far it is, the list to tick */
+.tl-many-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--background-modifier-border); color: var(--text-muted); }
+.tl-many-more summary { cursor: pointer; list-style: none; }
+.tl-many-more summary span:first-child::after { content: " ▸"; color: var(--text-faint); }
+.tl-many-more[open] summary span:first-child::after { content: " ▾"; }
+.tl-many-more .tl-paper-file { padding: 4px 0 4px 12px; }
+.tl-many-bar { width: 100%; height: 6px; margin: 10px 0; appearance: none; border: none; border-radius: 3px; overflow: hidden; background: var(--background-modifier-border); }
+.tl-many-bar::-webkit-progress-bar { background: var(--background-modifier-border); }
+.tl-many-bar::-webkit-progress-value { background: var(--interactive-accent); border-radius: 3px; }
+.tl-many-list { max-height: 55vh; overflow-y: auto; }
+.tl-many-one { display: flex; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--background-modifier-border); }
+.tl-many-one input { margin-top: 4px; flex: none; }
+.tl-many-title { font-size: 1.05em; font-weight: var(--font-semibold); }
+.tl-many-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 1px 0 4px; }
+.tl-many-file { margin-top: 4px; color: var(--text-faint); font-size: var(--font-ui-smaller); overflow-wrap: anywhere; }
+.tl-many-takes { margin-top: 14px; }
+.tl-many-takes .tl-many-row { color: var(--text-normal); }
+.tl-many-top { margin: 0 0 6px; }
+.tl-many-like { color: var(--color-orange, #b45309); font-size: var(--font-ui-small); }
+.tl-many .modal-button-container { flex-wrap: wrap; justify-content: flex-start; }
+/* A card in its note (services/card-view.ts): Obsidian's own properties, laid out to be read; its topic stays a tag as Obsidian draws them */
+.tl-source-card .metadata-properties-heading, .tl-source-card .metadata-add-button, .tl-source-card .metadata-property:is([data-property-key="cssclasses" i], [data-property-key="文件指纹" i], [data-property-key="File fingerprint" i], [data-property-key="资料编号" i], [data-property-key="Source number" i], [data-property-key="核对记录" i], [data-property-key="Compared" i]) { display: none; }
+.tl-source-card .metadata-container { border: 1px solid var(--background-modifier-border); border-radius: 12px; padding: 14px 18px; margin-bottom: 12px; }
+.tl-source-card .metadata-property { display: block; border: none; padding: 5px 0; }
+.tl-source-card .metadata-property-key { width: auto; max-width: none; flex: none; }
+.tl-source-card .metadata-property-key .metadata-property-icon { display: none; }
+.tl-source-card .metadata-property-key-input { height: 18px; padding: 0 0 0 6px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.tl-source-card .metadata-property-value { width: 100%; }
+.tl-source-card .metadata-property:not([data-property-key="tags" i]) .metadata-property-value .multi-select-container { flex-direction: column; align-items: flex-start; gap: 4px; }
+.tl-source-card .metadata-property:not([data-property-key="tags" i]) .metadata-property-value .multi-select-pill { max-width: 100%; height: auto; padding: 0 2px; border: none; background: none; }
+.tl-source-card .metadata-property:not([data-property-key="tags" i]) .metadata-property-value .multi-select-pill-remove-button { display: none; }
+.tl-source-card .metadata-property:not([data-property-key="tags" i]) .multi-select-pill-content { white-space: normal; overflow: visible; }
+.tl-source-card .metadata-property:is([data-property-key="资料" i], [data-property-key="Source" i], [data-property-key="论文" i], [data-property-key="Paper" i], [data-property-key="作者和年份" i], [data-property-key="Author and year" i]) .metadata-property-key { display: none; }
+.tl-source-card .metadata-property:is([data-property-key="资料" i], [data-property-key="Source" i], [data-property-key="论文" i], [data-property-key="Paper" i]) :is(.metadata-link-inner, .external-link) { font-size: 1.15em; font-weight: var(--font-semibold); white-space: normal; }
+.tl-source-card .metadata-property:is([data-property-key="作者和年份" i], [data-property-key="Author and year" i]) .metadata-input-longtext { color: var(--text-muted); }
+.tl-source-card .metadata-property:is([data-property-key="原文依据" i], [data-property-key="Quoted from" i], [data-property-key="读了哪几页" i], [data-property-key="Pages read" i], [data-property-key="原文件" i], [data-property-key="Original file" i]) .metadata-property-value { font-size: var(--font-ui-smaller); }
+.tl-source-card .metadata-property[data-tl-yours]::after { content: attr(data-tl-yours); display: block; padding: 0 0 2px 8px; font-size: var(--font-ui-smaller); color: var(--color-orange, #b45309); }
+.tl-source-card .metadata-property:not([data-property-key="tags" i]) :is(.metadata-link-inner, .internal-link, .external-link, .multi-select-pill-content) { text-decoration: none; }
+.tl-source-card .metadata-property:not([data-property-key="tags" i]) :is(.metadata-link-inner, .internal-link, .external-link, .multi-select-pill-content):not(:hover) { color: var(--text-normal); }
+/* Version 2 (services/card-layout.ts): what is read first at the top, every other part on a line that opens on a click, nothing shown of a part that is empty */
+.tl-source-card .metadata-properties { display: flex; flex-direction: column; }
+.tl-source-card .metadata-property[data-tl-at="1"] { order: 1; }
+.tl-source-card .metadata-property[data-tl-at="2"] { order: 2; }
+.tl-source-card .metadata-property[data-tl-at="3"] { order: 3; }
+.tl-source-card .metadata-property[data-tl-at="4"] { order: 4; }
+.tl-source-card .metadata-property[data-tl-at="5"] { order: 5; }
+.tl-source-card .metadata-property[data-tl-at="6"] { order: 6; }
+.tl-source-card .metadata-property[data-tl-at="7"] { order: 7; }
+.tl-source-card .metadata-property[data-tl-at="8"] { order: 8; }
+.tl-source-card .metadata-property[data-tl-at="9"] { order: 9; }
+.tl-source-card .metadata-property[data-tl-at="10"] { order: 10; }
+.tl-source-card .metadata-property[data-tl-at="11"] { order: 11; }
+.tl-source-card .metadata-property[data-tl-at="12"] { order: 12; }
+.tl-source-card .metadata-property[data-tl-at="13"] { order: 13; }
+.tl-source-card .metadata-property[data-tl-at="14"] { order: 14; }
+.tl-source-card .metadata-property[data-tl-at="15"] { order: 15; }
+.tl-source-card .metadata-property[data-tl-at="16"] { order: 16; }
+.tl-source-card .metadata-property[data-tl-at="17"] { order: 17; }
+.tl-source-card .metadata-property[data-tl-at="18"] { order: 18; }
+.tl-source-card .metadata-property[data-tl-at="19"] { order: 19; }
+.tl-source-card .metadata-property:not([data-tl-at]) { order: 20; }
+.tl-source-card .metadata-property[data-tl-empty], .tl-source-card .metadata-property[data-tl-fold="shut"][data-tl-sub] { display: none; }
+.tl-source-card .metadata-property[data-tl-at="3"] { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--background-modifier-border); border-radius: 8px; }
+.tl-source-card .metadata-property[data-tl-mine] { margin: 6px 0 8px; padding: 6px 10px; border-left: 3px solid var(--interactive-accent); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--interactive-accent) 7%, transparent); }
+.tl-source-card .metadata-property[data-tl-mine]::before { content: attr(data-tl-mine); display: block; padding-left: 6px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.tl-source-card .metadata-property[data-tl-mine] .metadata-property-key { display: none; }
+.tl-source-card .metadata-property[data-tl-fold]:not([data-tl-sub]) { padding: 7px 0; border-top: 1px solid var(--background-modifier-border); }
+.tl-source-card .metadata-property[data-tl-fold]:not([data-tl-sub]) .metadata-property-key, .tl-source-card .metadata-property[data-tl-fold="shut"] .metadata-property-value { display: none; }
+.tl-source-card .metadata-property[data-tl-fold="open"] { padding-left: 12px; }
+.tl-source-card .metadata-property[data-tl-fold="open"] .tl-card-fold { margin-left: -12px; }
+.tl-source-card button.tl-card-fold { display: flex; align-items: baseline; justify-content: flex-start; gap: 8px; width: 100%; height: auto; padding: 0 0 0 4px; border: none; background: none; box-shadow: none; color: var(--text-normal); font-size: var(--font-ui-medium); font-weight: normal; text-align: left; cursor: pointer; }
+.tl-source-card button.tl-card-fold:hover .tl-card-fold-name { color: var(--text-accent); }
+.tl-card-fold::before { content: "▸"; flex: none; width: 0.9em; color: var(--text-muted); font-size: 0.85em; }
+[data-tl-fold="open"] > .tl-card-fold::before { content: "▾"; color: var(--text-accent); }
+[data-tl-fold="open"] > .tl-card-fold .tl-card-fold-name { color: var(--text-accent); }
+.tl-card-fold-name { flex: none; }
+.tl-card-fold-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: var(--font-ui-small); }
+.tl-card-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tl-card-lost { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 2px 0 2px 8px; color: var(--color-orange, #b45309); font-size: var(--font-ui-small); }
+/* The line of 主题: Obsidian calls it "tags" */
+.tl-source-card .metadata-property[data-tl-name]:not([data-tl-fold="shut"]) .metadata-property-key { display: none; }
+.tl-source-card .metadata-property[data-tl-name]:not([data-tl-fold="shut"]) .metadata-property-value { flex-wrap: wrap; }
+.tl-source-card .metadata-property-value[data-tl-name]::before { content: attr(data-tl-name); flex: 0 0 100%; padding-left: 6px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.tl-source-card .multi-select-input[data-tl-hint]:empty::before { content: attr(data-tl-hint); color: var(--text-faint); font-size: var(--font-ui-small); pointer-events: none; }
+/* The text of a card is yours: no word there of what to put in */
+.tl-source-card .tl-lantern-hint { display: none; }
+/* 研究流程 in the colours of the card, not a big blue block */
+.tl-source-card .callout[data-callout="note"] { --callout-color: var(--mono-rgb-100, 128, 128, 128); border: 1px solid var(--background-modifier-border); border-radius: 12px; background: none; }
+.tl-source-card .callout[data-callout="note"] .callout-title { color: var(--text-normal); }
+/* A page of a PDF that is not in the vault (ui/page-view.ts) */
+.tl-page.view-content { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.tl-page-bar { display: flex; flex: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--background-modifier-border); }
+.tl-page-n { min-width: 7em; text-align: center; font-size: var(--font-ui-small); color: var(--text-muted); }
+.tl-page-body { flex: 1; overflow: auto; padding: 16px; text-align: center; background: var(--background-secondary); }
+.tl-page-body:focus { outline: none; }
+.tl-page-paper { position: relative; display: inline-block; }
+.tl-page-lit { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h); background: var(--text-highlight-bg, rgba(255, 208, 0, 0.4)); mix-blend-mode: multiply; pointer-events: none; }
+.tl-page-body canvas { width: var(--tl-page-w); height: auto; background: #ffffff; box-shadow: var(--shadow-s); }
+.tl-page-say { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 20vh auto 0; max-width: 460px; padding: 0 16px; text-align: center; color: var(--text-muted); }
+/* The table (Obsidian's own, its row height is "medium"): three lines in each cell, what does not fit ends in "…"; titles in the colour of text (user 12-27) */
+.mod-multiline .bases-td:is([data-property="note.资料"], [data-property="note.Source"], [data-property="note.论文"], [data-property="note.Paper"]) .metadata-link-inner { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow: hidden; }
+.mod-multiline .bases-td:is([data-property="note.资料"], [data-property="note.Source"], [data-property="note.论文"], [data-property="note.Paper"]) .metadata-link-inner:not(:hover) { color: var(--text-normal); }
+.mod-multiline .bases-td:is([data-property="note.资料"], [data-property="note.Source"], [data-property="note.论文"], [data-property="note.Paper"]) .metadata-link-inner, .mod-multiline .bases-td:is([data-property="note.资料"], [data-property="note.Source"], [data-property="note.论文"], [data-property="note.Paper"]) .metadata-link-inner:hover { text-decoration: none; }
+/* The name of a file is often one long word */
+.mod-multiline .bases-td[data-property="formula.file"] .bases-rendered-value { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; border-block: var(--size-4-1, 4px) solid transparent; padding-block: 0; }
+/* (the room above and below is a border: in a padding the upper half of a fourth line would show) */
+.mod-multiline .bases-td:is([data-property="note.核心结论"], [data-property="note.研究方法"], [data-property="note.Main result"], [data-property="note.Method"]) .metadata-input-longtext:not(:focus) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; border-block: var(--size-4-1, 4px) solid transparent; padding-block: 0; }
+.external-link[data-href^="obsidian://tex-lantern-source"] { background-image: none; padding-inline-end: 0; }
+/* (Obsidian draws a gray box of its own around properties on phones: the card is the box) */
+.is-mobile .tl-source-card .metadata-content { width: auto; padding: 0; background: none; transform: none; }

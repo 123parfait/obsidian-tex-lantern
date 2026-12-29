@@ -5,9 +5,11 @@
 import { noteSum } from "../core/anchor";
 import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { Notice } from "obsidian";
 import { setEffect } from "../editor/state";
 import { talkAnchors } from "../editor/talk-anchors";
 import { talkUi } from "../editor/talk-ui";
+import { T } from "../i18n";
 import { TaskMark, markAt, markTask, taskChanged, taskMarks, unmarkTask } from "../editor/task-marks";
 import type { TaskBoard } from "../tasks/board";
 import { AROUND, Around, Place, locate, locatePoint } from "../tasks/locate";
@@ -60,6 +62,8 @@ export class TaskPlaces {
       if (!t || (t.note && t.note !== note) || this.heldElsewhere(id, view)) continue;
       // Its place went with the text around it: the discussion stays kept, as lost (design baseline 1.0)
       if (t.versions.length) this.gone?.(t.talk);
+      // You changed the words it was about: said, or you would wait for an answer that never comes
+      if (t.selected !== undefined && !settledBefore(t)) new Notice(T("你改了选中的内容，这次请求停了，笔记没有动", "You changed what was selected: this request was stopped, your note is as you left it"), 5000);
       board.remove(id);
     }
   }
@@ -134,7 +138,7 @@ export class TaskPlaces {
       const m = v.state.field(taskMarks, false)?.find(x => x.id === t.id);
       // A request asked in a discussion box shows in that box, under the answer of its discussion
       if (!m && !(t.loose && v.state.field(talkAnchors, false)?.some(a => a.talk === t.talk))) continue;
-      if (m && onlyPartial && markAt([m], v.state.selection.main.head) === null && !v.state.field(talkUi, false)?.open.includes(t.talk)) continue;
+      if (m && onlyPartial && markAt([m], v.state.selection.main.head, v.state.doc) === null && !v.state.field(talkUi, false)?.open.includes(t.talk)) continue;
       try { v.dispatch({ effects: removed ? [unmarkTask.of(t.id), taskChanged.of(t.id)] : taskChanged.of(t.id) }); } catch { /* that editor is closing */ }
     }
   }
@@ -191,6 +195,8 @@ export class TaskPlaces {
   /** Plugin off: forget every place. */
   clear() { this.views.clear(); this.where.clear(); this.around.clear(); this.states.clear(); this.kept.clear(); this.orphans.clear(); }
 }
+
+const settledBefore = (t: Task) => t.state !== "queued" && t.state !== "running";
 
 /** A place in a note as it is kept: `at` (where it begins), the text before it and after `end`, the headings above. */
 function placeIn(doc: Text, at: number, end: number, quote?: string): KeptPlace {

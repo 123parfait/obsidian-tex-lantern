@@ -1,5 +1,6 @@
 // Changes to one kept discussion asked for in its tab (stage 3 S7): its name, and the note it belongs to.
 import type { KeptTalk } from "../discuss/history";
+import { later } from "../discuss/last-wins";
 import { mayKeep } from "./history-host";
 import type { TaskHistory } from "./task-history";
 
@@ -9,6 +10,7 @@ export function renameKept(h: TaskHistory, key: string, title: string) {
   if (!rec) return;
   const next: KeptTalk = { ...rec }, t = title.trim().slice(0, 200);
   if (t) next.title = t; else delete next.title;
+  next.titleAt = later(Date.now(), rec.titleAt);
   h.store.put(next);
   h.saveSoon();
 }
